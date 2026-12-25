@@ -9,7 +9,8 @@
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "test": "tsx --test tests/*.test.ts",
     "assets": "blender -b -P scripts/make_assets.py",
-    "playtest": "node scripts/playtest.mjs"
+    "playtest": "node scripts/playtest.mjs",
+    "audit": "tsx scripts/audit-mechanics.mjs"
   },
   "dependencies": {
     "@types/three": "^0.188.0",

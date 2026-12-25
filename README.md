@@ -13,16 +13,18 @@ npm run dev
 
 Open the local URL. Add `?fast=1` to run stage clocks at 8x.
 
-Pick an operator, map, tier, and optional challenge, then Deploy. Tier 1 plays one stage, Tier 2 plays two, Tier 3 plays three. After the last stage you fight the final boss, then take the portal.
+Pick an operator, map, tier, and optional challenge, then Deploy. Locker equips hats and skins. Armory spends Silver, including Boombox music after every yard boombox is on. Tier 1 plays one stage, Tier 2 plays two, Tier 3 plays three. After the last stage you fight the final boss, then take the portal. Hats and skins are cosmetic. Rank uses 2000 XP per rank because the source pages do not give the rank formula. Character buy prices are the same kind of labeled default.
 
-Touch: left stick moves, Jump, Slam, Use. Desktop: WASD, Space, Shift, E, F.
+Touch: left stick moves, Jump, Slam, Use, and Flex on Titan. Desktop: WASD, Space, Shift, E, F.
 
 ## Checks
 
 ```bash
 npm test
+npm run audit
 npm run build
 npm run assets
+npm run playtest
 ```
 
 `npm run assets` needs Blender. Models land in `public/models`.

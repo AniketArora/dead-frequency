@@ -3,6 +3,7 @@ import { CHALLENGES } from "./data/challenges";
 import { CHARACTERS } from "./data/characters";
 import { ITEM_BY_ID, ITEMS } from "./data/items";
 import { MAPS, type MapId } from "./data/maps";
+import { HATS, SKINS, TRACKS } from "./data/cosmetics";
 import { QUESTS, SHOP } from "./data/quests";
 import { TOME_BY_ID } from "./data/tomes";
 import { WEAPON_BY_ID } from "./data/weapons";
@@ -23,7 +24,7 @@ import {
   type Input,
 } from "./sim/game";
 import type { GameState } from "./sim/types";
-import { loadSave, writeSave, type SaveData } from "./save";
+import { buyReadyChar, completeQuest, hasUnlock, loadSave, rankOf, skinUnlocked, writeSave, type SaveData } from "./save";
 import { View } from "./render";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
@@ -58,19 +59,21 @@ function menu(): void {
         <button class="card" data-tier="3">Tier 3 · 3 stages</button>
       </div>
       <div class="row scroll" id="chals"></div>
-      <p class="muted">Silver ${Math.floor(save.silver)} · Quests ${save.quests.length}/${QUESTS.length} · Challenges ${save.challenges} · Runs ${save.runs}</p>
+      <p class="muted">Silver ${Math.floor(save.silver)} · Quests ${save.quests.length}/${QUESTS.length} · Challenges ${save.challenges} · Runs ${save.runs} · Rank ${rankOf(save, charId)}</p>
       <div class="row">
         <button class="card" id="go">Deploy</button>
         <button class="card" id="shop">Armory</button>
+        <button class="card" id="locker">Locker</button>
       </div>
     </div>`;
   const chars = hud.querySelector("#chars")!;
   for (const c of CHARACTERS) {
     const locked = c.unlock !== "default" && !save.unlocks.includes(`char:${c.id}`);
+    const ready = save.unlocks.includes(`ready:${c.id}`) && locked;
     const b = document.createElement("button");
     b.className = "card" + (c.id === charId ? " sel" : "");
-    b.textContent = locked ? `${c.name} locked` : c.name;
-    b.disabled = locked;
+    b.textContent = ready ? `${c.name} buy` : locked ? `${c.name} locked` : `${c.name} r${rankOf(save, c.id)}`;
+    b.disabled = locked && !ready;
     b.onclick = () => {
       charId = c.id;
       menu();
@@ -108,7 +111,7 @@ function menu(): void {
   };
   chals.append(none);
   for (const c of CHALLENGES.filter((row) => row.map === mapId && row.tier === tier)) {
-    const locked = save.challenges < c.needs;
+    const locked = save.challenges < c.needs || (c.prev !== "" && (save.counters[c.prev] ?? 0) < 1);
     const b = document.createElement("button");
     b.className = "card" + (c.id === challengeId ? " sel" : "");
     b.textContent = locked ? `${c.name} locked` : `${c.name} ×${c.bonus}`;
@@ -121,12 +124,15 @@ function menu(): void {
   }
   hud.querySelector("#go")!.addEventListener("click", deploy);
   hud.querySelector("#shop")!.addEventListener("click", armory);
+  hud.querySelector("#locker")!.addEventListener("click", locker);
 }
 
 function armory(): void {
   hud.innerHTML = `<div class="panel"><h2>Armory</h2><p class="muted">Silver ${Math.floor(save.silver)}</p><div class="row" id="shop"></div><button class="card" id="back">Back</button></div>`;
   const root = hud.querySelector("#shop")!;
   for (const item of SHOP) {
+    if (item.id === "toggler" && !hasUnlock(save, "shop:toggler") && save.purchased < 40) continue;
+    if (item.id === "boombox" && !hasUnlock(save, "shop:boombox")) continue;
     const lvl = save.shop[item.id] ?? 0;
     const price = item.prices[lvl];
     const b = document.createElement("button");
@@ -137,10 +143,55 @@ function armory(): void {
       if (item.unlockQuests[lvl] && save.quests.length < item.unlockQuests[lvl]) return;
       save.silver -= price;
       save.shop[item.id] = lvl + 1;
+      save.purchased++;
+      if (save.purchased >= 40) completeQuest(save, "q-shop-toggler");
       writeSave(save);
       armory();
     };
     root.append(b);
+    if (item.refund && lvl > 0) {
+      const back = document.createElement("button");
+      back.className = "card";
+      back.textContent = `Refund ${item.name}`;
+      back.onclick = () => {
+        const paid = item.prices[lvl - 1] ?? 0;
+        save.shop[item.id] = lvl - 1;
+        save.silver += paid;
+        writeSave(save);
+        armory();
+      };
+      root.append(back);
+    }
+  }
+  for (const c of CHARACTERS) {
+    if (!hasUnlock(save, `ready:${c.id}`) || hasUnlock(save, `char:${c.id}`)) continue;
+    const price = { gambler: 35, sparks: 20, broker: 20, hex: 35, leech: 20, brute: 12, flex: 12, sprint: 12, aegis: 20, reaper: 35 }[c.id] ?? 20;
+    const b = document.createElement("button");
+    b.className = "card";
+    b.textContent = `Buy ${c.name} ${price}`;
+    b.onclick = () => {
+      if (!buyReadyChar(save, c.id)) return;
+      writeSave(save);
+      armory();
+    };
+    root.append(b);
+  }
+  if ((save.shop.boombox ?? 0) > 0) {
+    const tracks = document.createElement("div");
+    tracks.className = "row scroll";
+    for (const t of TRACKS) {
+      const b = document.createElement("button");
+      b.className = "card" + (save.music === t.id ? " sel" : "");
+      b.textContent = t.name;
+      b.onclick = () => {
+        save.music = t.id;
+        writeSave(save);
+        playTrack(save.music);
+        armory();
+      };
+      tracks.append(b);
+    }
+    hud.querySelector(".panel")!.insertBefore(tracks, hud.querySelector("#back"));
   }
   hud.querySelector("#back")!.addEventListener("click", menu);
   if ((save.shop.toggler ?? 0) > 0) {
@@ -162,9 +213,72 @@ function armory(): void {
   }
 }
 
+function locker(): void {
+  hud.innerHTML = `<div class="panel menu"><h2>Locker</h2><p class="muted">${CHARACTERS.find((c) => c.id === charId)?.name}</p><div class="row scroll" id="hats"></div><div class="row scroll" id="skins"></div><button class="card" id="back">Back</button></div>`;
+  const hats = hud.querySelector("#hats")!;
+  const none = document.createElement("button");
+  none.className = "card" + (!save.hat ? " sel" : "");
+  none.textContent = "No hat";
+  none.onclick = () => {
+    save.hat = "";
+    writeSave(save);
+    locker();
+  };
+  hats.append(none);
+  for (const h of HATS) {
+    const locked = !hasUnlock(save, `hat:${h.id}`);
+    const b = document.createElement("button");
+    b.className = "card" + (save.hat === h.id ? " sel" : "");
+    b.textContent = locked ? `${h.name} locked` : h.name;
+    b.disabled = locked;
+    b.onclick = () => {
+      save.hat = h.id;
+      writeSave(save);
+      locker();
+    };
+    hats.append(b);
+  }
+  const skins = hud.querySelector("#skins")!;
+  for (const s of SKINS.filter((row) => row.charId === charId)) {
+    const locked = !skinUnlocked(save, s.id);
+    const b = document.createElement("button");
+    b.className = "card" + (save.skins[charId] === s.id ? " sel" : "");
+    b.textContent = locked ? `${s.name} locked` : s.name;
+    b.disabled = locked;
+    b.onclick = () => {
+      save.skins[charId] = s.id;
+      writeSave(save);
+      locker();
+    };
+    skins.append(b);
+  }
+  hud.querySelector("#back")!.addEventListener("click", menu);
+}
+
+let audio: AudioContext | null = null;
+let drone: OscillatorNode | null = null;
+function playTrack(id: string): void {
+  if (!audio) audio = new AudioContext();
+  drone?.stop();
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  const freq = id === "dust" ? 92 : id === "fog" ? 74 : id === "swarm" ? 110 : 82;
+  osc.type = "sawtooth";
+  osc.frequency.value = freq;
+  gain.gain.value = 0.03;
+  osc.connect(gain);
+  gain.connect(audio.destination);
+  osc.start();
+  drone = osc;
+}
+
 function deploy(): void {
   game = startRun({ map: mapId, tier, charId, save, clock, challenge: challengeId });
+  const skin = SKINS.find((s) => s.id === save.skins[charId]);
+  const hat = HATS.find((h) => h.id === save.hat);
+  view.dress(skin?.color ?? 0x3f4a30, hat?.color ?? 0);
   view.buildMap(game);
+  if ((save.shop.boombox ?? 0) > 0) playTrack(save.music);
   paintHud();
 }
 
@@ -187,11 +301,19 @@ function paintHud(): void {
     <button class="jump" id="jump">JUMP</button>
     <button class="use" id="use">USE</button>
     <button class="slam" id="slam">SLAM</button>
+    <button class="flex" id="flex">FLEX</button>
     <div id="over"></div>`;
   bindStick();
   hud.querySelector("#jump")!.addEventListener("pointerdown", () => (input.jump = true));
   hud.querySelector("#slam")!.addEventListener("pointerdown", () => (input.slam = true));
-  hud.querySelector("#use")!.addEventListener("click", () => game && tryUse(game, save));
+  const flexBtn = hud.querySelector("#flex") as HTMLButtonElement;
+  flexBtn.style.display = game.charId === "flex" ? "" : "none";
+  flexBtn.addEventListener("pointerdown", () => (input.flex = true));
+  hud.querySelector("#use")!.addEventListener("click", () => {
+    if (!game) return;
+    tryUse(game, save);
+    writeSave(save);
+  });
   overlayPainted = "none";
   refreshHud();
 }
@@ -246,6 +368,7 @@ function paintOverlay(): void {
       b.innerHTML = `<b>${name}</b><div class="muted">${o.kind} · ${o.rarity}</div>`;
       b.onclick = () => {
         pickOffer(g, i, save);
+        writeSave(save);
         overlayPainted = "force";
         refreshHud();
       };
@@ -288,9 +411,27 @@ function paintOverlay(): void {
     root.innerHTML = `<div class="panel"><h2>${item?.name ?? g.overlay.item}</h2><p class="muted">${g.overlay.kind === "chest" ? g.overlay.rarity : "item"}</p><button class="card" id="ok">Take</button></div>`;
     root.querySelector("#ok")!.addEventListener("click", () => {
       closeOverlay(g);
+      writeSave(save);
       overlayPainted = "force";
       refreshHud();
     });
+    if (g.overlay.kind === "chest") {
+      const ban = document.createElement("button");
+      ban.className = "card";
+      const banLeft = (save.shop.banish ?? 0) + (save.runs >= 9 ? 1 : 0) - g.banishUsed;
+      ban.textContent = banLeft <= 0 ? "Banish locked" : "Banish";
+      ban.disabled = banLeft <= 0;
+      const itemId = g.overlay.item;
+      ban.onclick = () => {
+        if (banLeft <= 0) return;
+        g.banned.push(itemId);
+        g.banishUsed++;
+        closeOverlay(g);
+        overlayPainted = "force";
+        refreshHud();
+      };
+      root.querySelector(".panel")!.append(ban);
+    }
   } else if (g.overlay.kind === "stats") {
     root.innerHTML = `<div class="panel"><h2>Charge reward</h2><div class="row" id="st"></div></div>`;
     g.overlay.offers.forEach((o, i) => {
@@ -384,14 +525,21 @@ function bindStick(): void {
 window.addEventListener("keydown", (e) => {
   keys.add(e.key.toLowerCase());
   if (e.key === " ") input.jump = true;
-  if (e.key.toLowerCase() === "e" && game) tryUse(game, save);
+  if (e.key.toLowerCase() === "e" && game) {
+    tryUse(game, save);
+    writeSave(save);
+  }
   if (e.key.toLowerCase() === "f") input.flex = true;
   if (e.key === "Shift") input.slam = true;
 });
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+window.addEventListener("pagehide", () => writeSave(save));
+window.addEventListener("beforeunload", () => writeSave(save));
 
 let last = performance.now();
 let hudTick = 0;
+let savedQuests = save.quests.length;
+let savedUnlocks = save.unlocks.length;
 function loop(now: number): void {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -424,10 +572,17 @@ function loop(now: number): void {
     if (hudTick > 0.12) {
       hudTick = 0;
       refreshHud();
+      if (save.quests.length !== savedQuests || save.unlocks.length !== savedUnlocks) {
+        savedQuests = save.quests.length;
+        savedUnlocks = save.unlocks.length;
+        writeSave(save);
+      }
     }
   }
   requestAnimationFrame(loop);
 }
+
+(window as unknown as { __df: () => { game: GameState | null; save: SaveData } }).__df = () => ({ game, save });
 
 menu();
 requestAnimationFrame(loop);

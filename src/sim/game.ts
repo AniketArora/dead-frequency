@@ -1,5 +1,6 @@
 import { CHALLENGE_BY_ID, type ChallengeDef } from "../data/challenges";
 import { CHAR_BY_ID } from "../data/characters";
+import { SKINS } from "../data/cosmetics";
 import { ITEM_BY_ID, ITEMS } from "../data/items";
 import { MAP_BY_ID, MINIBOSS, STAGE_EVENTS, SWARM_GHOSTS, type MapId } from "../data/maps";
 import { CHAOS_STATS, TOME_BY_ID, TOMES } from "../data/tomes";
@@ -29,7 +30,7 @@ import {
   type OfferRarity,
   type StatId,
 } from "../math";
-import { completeQuest, grant, hasUnlock, tomeSlots, weaponSlots, type SaveData } from "../save";
+import { addCharXp, completeQuest, grant, grantHat, grantSkin, hasUnlock, rankOf, tomeSlots, weaponSlots, type SaveData } from "../save";
 import type { Enemy, GameState, Interact, Offer, Pickup, Shot, WeaponInst, Zone } from "./types";
 
 const MOVE = 8.5;
@@ -145,6 +146,46 @@ function applyOfferStat(g: GameState, stat: StatId, rarityMul: number): void {
   else addPct(g.stats, stat, v);
 }
 
+function bossSpecial(g: GameState, e: Enemy, save: SaveData): void {
+  const d = Math.hypot(g.px - e.x, g.pz - e.z);
+  const phase = e.kind === "final" ? g.bossPhase : 0;
+  const gap = e.kind === "final" ? (g.map === "yard" ? [3, 2.5, 2.25][phase] ?? 2.25 : g.map === "dune" ? [7, 4.2, 2.5][phase] ?? 2.5 : 4) : 2.5;
+  const place = (x: number, z: number, r: number, mul: number, life: number) => {
+    g.zones.push({ x, z, r, life, dmg: e.dmg * mul, kind: "hazard", weapon: e.kind, proc: 0 });
+  };
+  if (e.kind === "final" && g.map === "yard") {
+    if (d < 15) {
+      place(g.px, g.pz, 3.2 + phase * 0.4, phase === 2 ? 0.85 : 1, 1.1);
+    } else {
+      const lead = 0.8;
+      place(g.px + g.vx * lead, g.pz + g.vz * lead, 2.4 + phase * 0.5, phase === 2 ? 0.85 : 1, 1.4);
+    }
+    e.specCd = phase === 0 ? 10 : 8;
+  } else if (e.kind === "final" && g.map === "dune") {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      place(g.px + Math.cos(a) * 4, g.pz + Math.sin(a) * 4, 1.8, 0.75, 1.2);
+    }
+    e.specCd = 15;
+  } else if (e.kind === "final" && g.map === "fog") {
+    place(g.px, g.pz, 6, 0.85, 1.6);
+    place(g.px + 3, g.pz - 2, 2.2, 0.8, 1.5);
+    e.specCd = 18;
+  } else if (e.kind === "bandit" && d < 15) {
+    hurtPlayer(g, e.dmg * 0.8, true, save);
+    e.specCd = 10;
+  } else if (e.kind === "bush") {
+    hurtPlayer(g, e.dmg * 0.8, true, save);
+    e.specCd = 12;
+  } else if (e.miniboss) {
+    place(g.px, g.pz, 2.6, 0.8, 1);
+    e.specCd = 5;
+  } else {
+    e.specCd = 8;
+  }
+  e.specGap = gap;
+}
+
 function nearest(g: GameState, x: number, z: number, max = 40): Enemy | null {
   let best: Enemy | null = null;
   let bd = max * max;
@@ -198,6 +239,8 @@ function spawnEnemy(
     airborne: 0,
     hitCd: 0,
     attackCd: 2,
+    specGap: 0,
+    specCd: 4,
     challenge: extra.challenge ?? false,
     ally: extra.ally ?? false,
     life: extra.life ?? 0,
@@ -339,6 +382,7 @@ function placeWorld(g: GameState, rng: () => number): void {
     const key = spot();
     g.interact.push({ kind: "cryptkey", x: key.x, z: key.z });
     g.interact.push({ kind: "crypt", x: 8, z: -6, used: false });
+    g.interact.push({ kind: "oldmask", x: -24, z: 18 });
   }
   if (g.map === "yard") {
     g.interact.push({ kind: "secret", x: 22, z: -18, id: "disc", used: false });
@@ -360,6 +404,20 @@ function placeWorld(g: GameState, rng: () => number): void {
       g.interact.push({ kind: "tumble", x: p.x, z: p.z, vx: (rng() - 0.5) * 8, vz: (rng() - 0.5) * 8 });
     }
     g.interact.push({ kind: "secret", x: 18, z: -36, id: "dgrave", used: false });
+    for (let i = 0; i < 4; i++) {
+      const p = spot();
+      g.zones.push({
+        x: p.x,
+        z: p.z,
+        r: 3.2,
+        life: 1e9,
+        dmg: 0,
+        kind: "lift",
+        weapon: "wind",
+        proc: 0,
+        ang: rng() * Math.PI * 2,
+      });
+    }
   }
   for (let i = 0; i < 2; i++) {
     const p = spot();
@@ -471,6 +529,8 @@ export function startRun(opts: {
     miniSpawnAt: 0,
     bossSpawnAt: 0,
     bossTookDamage: false,
+    runTookDamage: false,
+    chestsBought: 0,
     vaultLeft: 0,
     vaultOpened: false,
     cryptKey: false,
@@ -479,6 +539,17 @@ export function startRun(opts: {
     eggFrogs: [],
     boomOn: 0,
     inVault: false,
+    xpGained: 0,
+    armorBlocked: 0,
+    cryptT: 0,
+    wallSaves: 0,
+    killWeapons: [],
+    vendorRarity: "",
+    hat: opts.save.hat,
+    skin: opts.save.skins[opts.charId] ?? "",
+    finalAt: 0,
+    realT: 0,
+    carried: false,
   };
   const c = chal(g);
   if (c) {
@@ -539,6 +610,12 @@ function hurtPlayer(g: GameState, raw: number, boss: boolean, save: SaveData): v
     armor = Math.min(0.95, armor + Math.min(0.4 * g.items.gasmask, 0.005 * poisoned));
   }
   if (boss) armor *= g.phase === "bossmap" ? 0.75 : 0.5;
+  const blocked = raw * armor;
+  if (g.charId === "warden") {
+    g.armorBlocked += blocked;
+    save.counters.armorBlock = (save.counters.armorBlock ?? 0) + blocked;
+    if ((save.counters.armorBlock ?? 0) >= 500) completeQuest(save, "q-aegisw");
+  }
   let dmg = Math.max(1, raw * (1 - armor));
   if (g.shield > 0) {
     const take = Math.min(g.shield, dmg);
@@ -552,6 +629,7 @@ function hurtPlayer(g: GameState, raw: number, boss: boolean, save: SaveData): v
   g.hp -= dmg;
   g.noHitT = 0;
   g.bossTookDamage = true;
+  g.runTookDamage = true;
   if (g.items.gshield) g.gold += 6 * g.items.gshield * S(g, "goldGain");
   if (g.items.barrel) {
     for (const e of g.enemies) {
@@ -606,6 +684,10 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
   save.counters[`c:${g.charId}`] = (save.counters[`c:${g.charId}`] ?? 0) + 1;
   save.counters[`e:${e.kind}`] = (save.counters[`e:${e.kind}`] ?? 0) + 1;
   if (!g.grounded) save.counters.air = (save.counters.air ?? 0) + 1;
+  if (weapon === "tornado" && g.carried && g.map === "dune") {
+    save.counters.tornadoAir = (save.counters.tornadoAir ?? 0) + 1;
+    if ((save.counters.tornadoAir ?? 0) >= 100) completeQuest(save, "q-glider");
+  }
   if (g.idleT > 0.4) save.counters.idle = (save.counters.idle ?? 0) + 1;
   const c = chal(g);
   const xp = (e.elite ? 10 : 1) * S(g, "xpGain") * (c?.xp ?? 1);
@@ -652,7 +734,6 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
   if (weapon === "poison" || weapon === "flask" || (weapon === "dot" && e.poison > 0)) {
     save.counters.poison = (save.counters.poison ?? 0) + 1;
     if ((save.counters.poison ?? 0) >= 2000) completeQuest(save, "q-barrel");
-    if ((save.counters.poison ?? 0) >= 50000) completeQuest(save, "q-plague");
   }
   if (weapon === "aegis") save.counters.aegisHits = (save.counters.aegisHits ?? 0) + 1;
   if ((save.counters.aegisHits ?? 0) >= 250) completeQuest(save, "q-thorns");
@@ -675,17 +756,38 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
   if (e.kind === "lang") completeQuest(save, "q-marksman");
   if (e.kind === "final" && g.map === "fog" && weapon === "boblight") completeQuest(save, "q-boblight");
   if (e.kind === "stageboss") {
-    if (g.runT - g.bossSpawnAt < 30) completeQuest(save, "q-buster");
+    if (g.realT - g.bossSpawnAt < 30) completeQuest(save, "q-buster");
     if (g.runT < 300) completeQuest(save, "q-cursed");
     if (g.hp / S(g, "maxHp") < 0.1) completeQuest(save, "q-goggles");
     if (!g.usedItem && !g.usedPower && !g.usedShrine) completeQuest(save, "q-hero");
-    if (!g.bossTookDamage) completeQuest(save, "q-holy");
+    if (g.stage === 1 && !g.runTookDamage) completeQuest(save, "q-holy");
     if (g.charId === "aegis" && weapon === "aegis") completeQuest(save, "q-quin");
+    if (g.stage === 1 && g.realT < 360) {
+      const skin = SKINS.find((s) => s.charId === g.charId && s.unlock !== "default" && s.unlock.kind === "speed");
+      if (skin) grantSkin(save, skin.id);
+    }
   }
-  if (e.miniboss && g.runT - g.miniSpawnAt < 25) completeQuest(save, "q-glasses");
+  if (e.miniboss && g.realT - g.miniSpawnAt < 25) completeQuest(save, "q-glasses");
+  if ((e.boss || e.miniboss) && g.charId === "sparks") {
+    const since = e.miniboss ? g.realT - g.miniSpawnAt : g.realT - (e.kind === "final" ? g.finalAt : g.bossSpawnAt);
+    if (since < 1) grantHat(save, "sheriff");
+  }
+  if (e.boss || e.miniboss) g.interact.push({ kind: "chest", x: e.x, z: e.z, free: true });
+  if (!g.killWeapons.includes(weapon)) g.killWeapons.push(weapon);
+  if (g.charId === "aegis" && (g.items.quin ?? 0) > 0 && weapon === "quin") {
+    save.counters.clown = (save.counters.clown ?? 0) + 1;
+    if ((save.counters.clown ?? 0) >= 500) grantHat(save, "clown");
+  }
+  if (g.charId === "glider" && weapon === "mine" && !g.grounded) {
+    save.counters.pilot = (save.counters.pilot ?? 0) + 1;
+    if ((save.counters.pilot ?? 0) >= 1000) grantHat(save, "pilot");
+  }
   if (g.eggFrogs.includes(e.id)) {
     g.eggFrogs = g.eggFrogs.filter((id) => id !== e.id);
-    if (!g.eggFrogs.length) g.interact.push({ kind: "chest", x: e.x, z: e.z, free: true });
+    if (!g.eggFrogs.length) {
+      g.interact.push({ kind: "chest", x: e.x, z: e.z, free: true });
+      if (g.map === "yard") grantHat(save, g.stage === 1 ? "froggreen" : g.stage === 2 ? "frogblue" : "frogred");
+    }
   }
   if (CHAR_BY_ID[g.charId].verb === "plague" && e.poison > 0) {
     const r = 4 + 0.05 * (g.level - 1);
@@ -742,8 +844,13 @@ function onHitItems(g: GameState, e: Enemy, dmg: number, weapon: WeaponInst, sav
       const n = g.items.cheese * 0.4;
       const guaranteed = Math.floor(n);
       const left = n - guaranteed;
-      e.poison += guaranteed + (Math.random() < left * def.proc ? 1 : 0);
+      const added = guaranteed + (Math.random() < left * def.proc ? 1 : 0);
+      e.poison += added;
       e.poisonT = 5 * S(g, "duration");
+      if (added > 0) {
+        save.counters.cheesePoison = (save.counters.cheesePoison ?? 0) + 1;
+        if ((save.counters.cheesePoison ?? 0) >= 50000) completeQuest(save, "q-plague");
+      }
     }
     if (g.items.snek) {
       e.poison += 4 * g.items.snek;
@@ -895,6 +1002,10 @@ function deal(
   if (CHAR_BY_ID[g.charId].verb === "speedScale") {
     dmg *= 1 + 0.5 * Math.max(0, S(g, "moveSpeed") - 1);
   }
+  if (CHAR_BY_ID[g.charId].verb === "lowHp" && g.hp / S(g, "maxHp") < 0.5) {
+    const missing = 1 - g.hp / S(g, "maxHp");
+    dmg *= 1 + Math.min(1, missing * 2) * 0.01 * (g.level - 1);
+  }
   dmg *= 1 + g.flexStacks * 0.025;
   if (g.items.idle) dmg *= 1 + g.stillDmg;
   if (g.items.beefy) dmg *= 1 + 0.002 * S(g, "maxHp") * g.items.beefy;
@@ -920,6 +1031,8 @@ function deal(
   }
   if (g.items.kevin && Math.random() < 0.25 * g.items.kevin) {
     g.hp = Math.max(1, g.hp - 4);
+    save.counters.kevinPunch = (save.counters.kevinPunch ?? 0) + 1;
+    if ((save.counters.kevinPunch ?? 0) >= 100000) grantHat(save, "kevin");
   }
   if (g.items.demonblade && S(g, "lifesteal") > 0 && Math.random() < 0.25 * g.items.demonblade) {
     g.hp = Math.min(S(g, "maxHp") * (1 + S(g, "overheal")), g.hp + 4);
@@ -1098,6 +1211,7 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
         const d = Math.hypot(dx, dz);
         if (d < 40 && (dx * dirx + dz * dirz) / (d || 1) > 0.92) {
           deal(g, e, dmgBase(), save, w.id, w.kb, true);
+          if (CHAR_BY_ID[g.charId].verb === "mark") e.mark += 1;
           pierced++;
           if (pierced >= def.pierce * qty) break;
         }
@@ -1114,6 +1228,7 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
           if (hit.has(current.id)) break;
           hit.add(current.id);
           deal(g, current, dmgBase(), save, w.id, w.kb, true);
+          save.counters.chains = (save.counters.chains ?? 0) + 1;
           const next = g.enemies.find(
             (e) => e.hp > 0 && !hit.has(e.id) && dist2(current!.x, current!.z, e.x, e.z) < 64,
           );
@@ -1146,6 +1261,7 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
           weapon: w.id,
           proc: def.proc,
         });
+        save.counters.patches = (save.counters.patches ?? 0) + 1;
       }
       break;
     }
@@ -1193,6 +1309,22 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
       }
       break;
     }
+    case "tornado": {
+      for (let n = 0; n < qty; n++) {
+        g.zones.push({
+          x: g.px + dirx * 4,
+          z: g.pz + dirz * 4,
+          r: 2.4 * size,
+          life: Math.min(def.durCap, w.dur * durMul),
+          dmg: dmgBase(),
+          kind: "tornado",
+          weapon: w.id,
+          proc: def.proc,
+          ang: Math.atan2(dirx, dirz),
+        });
+      }
+      break;
+    }
     case "hole": {
       for (let n = 0; n < qty; n++) {
         g.zones.push({
@@ -1227,12 +1359,14 @@ function weaponCycle(def: WeaponDef, w: WeaponInst, g: GameState): number {
   let as = Math.max(0.2, S(g, "attackSpeed"));
   if (g.items.skates && Math.hypot(g.vx, g.vz) > 4) as *= 1 + Math.min(0.4 * g.items.skates, 0.4 * g.items.skates);
   const qty = def.usesQty ? w.proj + Math.floor(S(g, "quantity")) : 1;
-  return def.cd / as + (def.kind === "revolver" ? qty * 0.05 : 0);
+  const extra = Math.max(0, qty - def.freeBurst);
+  return def.cd / as + extra * 0.08 / as;
 }
 
 function gainXp(g: GameState, amount: number, save: SaveData): void {
   if (g.level >= 9999) return;
   g.xp += amount;
+  g.xpGained += amount;
   while (g.xp >= xpToNext(g.level) && g.level < 9999) {
     g.xp -= xpToNext(g.level);
     g.level++;
@@ -1355,6 +1489,7 @@ function grantItem(g: GameState, id: string, save: SaveData): void {
   if (n >= def.cap) return;
   g.items[id] = n + 1;
   g.usedItem = true;
+  if (id === "steelpot" && g.charId === "reaper" && g.items.steelpot >= 4) grantHat(save, "headpot");
   if (def.stats) {
     for (const s of def.stats) {
       if (s.flat) addFlat(g.stats, s.id, s.flat);
@@ -1392,6 +1527,7 @@ function openChest(g: GameState, save: SaveData, free: boolean): void {
     if (Math.random() >= freeChance) {
       if (g.gold < price) return;
       g.gold -= price;
+      g.chestsBought++;
     }
   }
   g.chestsOpened++;
@@ -1449,12 +1585,28 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       g.phase = "bossmap";
       g.bossPhase = 0;
       const hp = map.boss.hp[0];
+      g.finalAt = g.realT;
       spawnEnemy(g, "final", scaleHp(g, hp, false, true, false), scaleDmg(g, map.boss.dmg, false), 7, {
         boss: true,
         flying: g.map === "fog",
         executable: g.map !== "fog",
         kb: 2,
       });
+      if (g.map === "fog") {
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2;
+          g.zones.push({
+            x: Math.cos(a) * 8,
+            z: Math.sin(a) * 8,
+            r: 3.2,
+            life: 1e9,
+            dmg: 40,
+            kind: "lamp",
+            weapon: "boblight",
+            proc: 0,
+          });
+        }
+      }
     } else {
       g.stage++;
       g.phase = "stage";
@@ -1488,7 +1640,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       g.silverRun += (it.silver ? 2 : 1) * reward;
     }
     if (g.potsBroken >= 20) completeQuest(save, "q-xp");
-    if (g.map === "fog" && g.charId === "sprint") {
+    if (g.map === "fog" && g.charId === "reaper") {
       const left = g.interact.filter((x) => x.kind === "pot" && x.pumpkin).length;
       if (left === 0) completeQuest(save, "q-pumpkin");
     }
@@ -1511,6 +1663,12 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     openVault(g, save);
     return;
   }
+  if (it.kind === "oldmask") {
+    g.interact = g.interact.filter((x) => x !== it);
+    grant(save, "item:oldmask");
+    completeQuest(save, "q-mask");
+    return;
+  }
   if (it.kind === "egg" && !it.used) {
     it.used = true;
     g.eggFrogs = [];
@@ -1523,12 +1681,15 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
   if (it.kind === "boom" && !it.used) {
     it.used = true;
     g.boomOn++;
-    if (g.boomOn >= 3) grant(save, "shop:boombox");
+    if (g.boomOn >= 3) {
+      grant(save, "shop:boombox");
+      completeQuest(save, "q-shop-boom");
+    }
     return;
   }
   if (it.kind === "present" && !it.used) {
     it.used = true;
-    grant(save, "hat:santa");
+    grantHat(save, "santa");
     return;
   }
   if (it.kind === "tumble") {
@@ -1640,6 +1801,12 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     });
     return;
   }
+  if (it.kind === "micro" && it.uses <= 0) {
+    g.interact = g.interact.filter((x) => x !== it);
+    save.counters.microBoom = (save.counters.microBoom ?? 0) + 1;
+    if ((save.counters.microBoom ?? 0) >= 50) grantHat(save, "micro");
+    return;
+  }
   if (it.kind === "micro" && it.uses > 0) {
     const price = chestPrice(g.chestsOpened, S(g, "chestPrice"));
     if (g.gold < price) return;
@@ -1671,7 +1838,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
   if (it.kind === "vendor") {
     const stock = [];
     for (let n = 0; n < 3; n++) {
-      const rolled = rollItemRarity(S(g, "luck") * 0.5, Math.random);
+      const rolled = rollItemRarity(0, Math.random);
       const rarity = ITEM_RANK[rolled] > ITEM_RANK[it.rarity] ? rolled : it.rarity;
       const pool = ITEMS.filter(
         (i) => (i.defaultUnlock || hasUnlock(save, `item:${i.id}`)) && i.rarity === rarity && i.id !== "ring",
@@ -1685,6 +1852,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       });
     }
     g.overlay = { kind: "vendor", stock };
+    g.vendorRarity = it.rarity;
     return;
   }
   if (it.kind === "secret" && !it.used) {
@@ -1710,13 +1878,14 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     if (it.id === "bandit") spawnEnemy(g, "bandit", 11000, 50, 10, { miniboss: true });
     if (it.id === "statue") spawnEnemy(g, "undead", scaleHp(g, 4000, false, true, false), scaleDmg(g, 40, false), 6, { boss: true });
     if (it.id === "dgrave") spawnEnemy(g, "dgrave", scaleHp(g, 1800, false, true, false), scaleDmg(g, 30, false), 6, { boss: true });
-    if (it.id === "steve") spawnEnemy(g, "steve", 50000, 80, 6.5, { boss: true, executable: false, kb: 50 });
+    if (it.id === "steve") spawnEnemy(g, "steve", 2147483647, 2147483647, 6.5, { boss: true, executable: false, kb: 1e10 });
   }
 }
 
 function openVault(g: GameState, save: SaveData): void {
   g.inVault = true;
   g.vaultOpened = true;
+  g.cryptT = 0;
   g.px = 0;
   g.pz = 0;
   const pots = 16 + Math.floor(Math.random() * 5);
@@ -1746,6 +1915,8 @@ function checkVault(g: GameState, save: SaveData): void {
   if (!g.inVault) return;
   if (g.vaultLeft > 0) return;
   completeQuest(save, "q-steelpot");
+  const skin = SKINS.find((s) => s.charId === g.charId && s.unlock !== "default" && s.unlock.kind === "crypt");
+  if (skin && skin.unlock !== "default" && skin.unlock.kind === "crypt" && g.cryptT <= skin.unlock.sec) grantSkin(save, skin.id);
   const c = chal(g);
   if (c?.vault) {
     g.overlay = { kind: "won" };
@@ -1760,6 +1931,12 @@ export function buyVendor(g: GameState, id: string, price: number, save: SaveDat
   g.gold -= price;
   grantItem(g, id, save);
   g.overlay = { kind: "none" };
+  const rarity = g.vendorRarity || "common";
+  save.counters[`vendor:${rarity}`] = (save.counters[`vendor:${rarity}`] ?? 0) + 1;
+  if ((save.counters["vendor:common"] ?? 0) >= 100) grantHat(save, "shadyblack");
+  if ((save.counters["vendor:rare"] ?? 0) >= 80) grantHat(save, "shadyblue");
+  if ((save.counters["vendor:epic"] ?? 0) >= 60) grantHat(save, "shadypink");
+  if ((save.counters["vendor:legendary"] ?? 0) >= 50) grantHat(save, "shadygold");
 }
 
 export function pickStat(g: GameState, index: number): void {
@@ -1830,7 +2007,7 @@ function tickScript(g: GameState, save: SaveData): void {
         fire(`ev${i}`, () => {
           if (ev.kind === "mini") {
             g.miniEventUntil = t + ev.dur;
-            g.miniSpawnAt = g.runT;
+            g.miniSpawnAt = g.realT;
             if (!g.minibossDeck.length) g.minibossDeck = [...MAP_BY_ID[g.map].miniboss];
             const id = g.minibossDeck.shift() ?? MAP_BY_ID[g.map].miniboss[0];
             const def = MINIBOSS[id];
@@ -1851,7 +2028,7 @@ function tickScript(g: GameState, save: SaveData): void {
     const bossAt = Math.min(timer * 0.45, 270, (chal(g)?.timeLimit || 1e9) * 0.4);
     if (!g.stageBossUp && t >= bossAt) {
       g.stageBossUp = true;
-      g.bossSpawnAt = g.runT;
+      g.bossSpawnAt = g.realT;
       g.bossTookDamage = false;
       const n = 1 + g.bossCurses;
       for (let k = 0; k < n; k++) {
@@ -1882,11 +2059,24 @@ function tickScript(g: GameState, save: SaveData): void {
     } else if (!g.interact.some((it) => it.kind === "portal")) {
       g.interact.push({ kind: "portal", x: g.px + 4, z: g.pz });
       if (g.map === "yard") completeQuest(save, g.tier === 1 ? "q-sparks" : g.tier === 2 ? "q-broker" : "q-hex");
-      if (g.map === "yard" && g.tier === 2) completeQuest(save, "q-bow");
-      if (g.map === "dune") completeQuest(save, g.tier === 1 ? "q-shade" : g.tier === 2 ? "q-leech" : "q-leech");
+      if (g.map === "dune" && g.tier === 1) completeQuest(save, "q-shade");
+      if (g.map === "dune" && g.tier === 2) completeQuest(save, "q-leech");
       if (g.map === "fog") completeQuest(save, "q-scythe");
-      if (g.map === "dune" && g.charId === "sprint" && g.tier === 2) completeQuest(save, "q-fog");
       save.counters.finals = (save.counters.finals ?? 0) + 1;
+      const t3 = g.tier === 3 || g.map === "fog";
+      if (t3) {
+        const skin = SKINS.find((s) => s.charId === g.charId && s.unlock !== "default" && s.unlock.kind === "t3final");
+        if (skin) grantSkin(save, skin.id);
+      }
+      if (g.charId === "plague" && t3 && (g.items.cheese ?? 0) >= 8 && (g.items.snek ?? 0) >= 1) grantHat(save, "cheesy");
+      if (g.charId === "warden" && g.map === "yard" && g.tier === 3) {
+        const have = ["sword", "hero", "corrupt", "scythe"];
+        if (have.every((id) => g.weapons.some((w) => w.id === id) || g.killWeapons.includes(id))) grantHat(save, "iron");
+      }
+      if (g.charId === "sprint" && g.map === "fog" && g.realT - g.finalAt < 60) grantHat(save, "shades");
+      if (g.charId === "flex" && g.map === "yard" && g.tier === 3 && g.hat === "kevin" && g.realT - g.finalAt < 60) {
+        grantSkin(save, "titan-kevin");
+      }
       if ((save.counters.finals ?? 0) >= 2) completeQuest(save, "q-energy");
     }
   }
@@ -1895,6 +2085,7 @@ function tickScript(g: GameState, save: SaveData): void {
 
 function startSwarm(g: GameState, save?: SaveData): void {
   if (g.phase === "swarm") return;
+  if (save && g.map === "dune" && g.stage === 1 && g.charId === "shade" && g.bossCurses >= 2) grantHat(save, "headset");
   g.phase = "swarm";
   g.swarmT = 0;
   g.interact.push({ kind: "portal", x: g.px + 6, z: g.pz + 2 });
@@ -1969,6 +2160,8 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   const dt = dtRaw * (g.powerT.freeze || g.powerT.time ? 0.15 : g.powerT.speedboi ? 0.3 : 1);
   const c = chal(g);
   g.stageT += dtRaw * g.clock;
+  g.realT += dtRaw;
+  if (g.inVault) g.cryptT += dtRaw;
   if (g.phase !== "bossmap") g.runT += dtRaw * g.clock;
   if (g.phase === "swarm") g.swarmT += dtRaw * g.clock;
   if (c?.timeLimit && g.runT > c.timeLimit && !g.over) {
@@ -1979,7 +2172,11 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   g.noHitT += dtRaw;
   if (g.noHitT >= 120) completeQuest(save, "q-aura");
 
-  const speed = MOVE * S(g, "moveSpeed") * (g.powerT.haste ? 1.75 : 1) * (g.powerT.cloak ? 1.3 : 1);
+  const speed =
+    (MOVE + (g.powerT.feathers ? 2.2 * (g.items.feathers ?? 0) : 0)) *
+    S(g, "moveSpeed") *
+    (g.powerT.haste ? 1.75 : 1) *
+    (g.powerT.cloak ? 1.3 : 1);
   let wishX = input.mx;
   let wishZ = input.mz;
   if (c?.invert) {
@@ -1989,6 +2186,21 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   if (c?.afk) {
     wishX = 0;
     wishZ = 0;
+  }
+  g.carried = false;
+  for (const z of g.zones) {
+    if (z.kind !== "lift") continue;
+    z.x += Math.sin(z.ang ?? 0) * 4 * dt;
+    z.z += Math.cos(z.ang ?? 0) * 4 * dt;
+    if (Math.abs(z.x) > 40) z.ang = (z.ang ?? 0) + Math.PI;
+    if (Math.abs(z.z) > 40) z.ang = (z.ang ?? 0) + Math.PI;
+    if (dist2(g.px, g.pz, z.x, z.z) < z.r * z.r) {
+      g.carried = true;
+      g.grounded = false;
+      g.px += Math.sin(z.ang ?? 0) * 6 * dt;
+      g.pz += Math.cos(z.ang ?? 0) * 6 * dt;
+      g.py = Math.max(g.py, heightAt(g.seed, g.px, g.pz) + 2.4);
+    }
   }
   const moving = Math.hypot(wishX, wishZ) > 0.1;
   if (moving) {
@@ -2011,19 +2223,39 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     if (!g.grounded) g.jumpsLeft--;
     g.vy = 6 + S(g, "jump") * 0.55;
     g.grounded = false;
+    if (g.items.feathers) g.powerT.feathers = 0.8;
   }
   if (CHAR_BY_ID[g.charId].verb === "float" && input.jump && !g.grounded) g.vy = Math.max(g.vy, 1.5);
   if (input.slam && !g.grounded) g.vy = -22;
+  if (input.slam && CHAR_BY_ID[g.charId].verb === "charge" && g.charge >= 20) {
+    const burst = 8 + g.charge * 0.35;
+    for (const e of g.enemies) {
+      if (dist2(g.px, g.pz, e.x, e.z) < 36) deal(g, e, burst * S(g, "damage"), save, "dagger", 2, false);
+    }
+    g.charge = 0;
+  }
   g.vy -= GRAV * dt;
   g.px = clamp(g.px + g.vx * dt, -WORLD, WORLD);
   g.pz = clamp(g.pz + g.vz * dt, -WORLD, WORLD);
+  if (CHAR_BY_ID[g.charId].verb === "climb" && g.grounded && moving) {
+    const wall = Math.abs(g.px) > WORLD - 1.6 || Math.abs(g.pz) > WORLD - 1.6;
+    if (wall) {
+      g.vy = 5 + S(g, "jump") * 0.4;
+      g.grounded = false;
+    }
+  }
   g.py += g.vy * dt;
   if (g.py <= ground + 0.05) {
     if (!g.grounded && g.vy < -16) {
       const slammed = g.vy <= -21;
+      const hug = Math.abs(Math.hypot(g.px, g.pz) - 42) < 2.4;
       if (!slammed) {
         const fall = (-g.vy - 16) * (1 - S(g, "fallReduce"));
-        if (fall > 0) hurtPlayer(g, fall, false, save);
+        if (fall > 0 && hug) {
+          g.wallSaves++;
+          save.counters.wall = (save.counters.wall ?? 0) + 1;
+          if ((save.counters.wall ?? 0) >= 10) completeQuest(save, "q-wall");
+        } else if (fall > 0) hurtPlayer(g, fall, false, save);
       }
       for (const e of g.enemies) {
         if (dist2(g.px, g.pz, e.x, e.z) < 9) deal(g, e, 12 * S(g, "damage"), save, "slam", 3, false);
@@ -2040,6 +2272,15 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     g.flexCd = Math.max(0.6, 4 - 0.2 * (g.level - 1));
   }
   g.flexCd -= dt;
+  g.markCd -= dt;
+  if (CHAR_BY_ID[g.charId].verb === "mark" && g.markCd <= 0) {
+    g.markCd = Math.max(1, 8 * Math.pow(0.96, g.level - 1));
+    for (const e of g.enemies) {
+      if (e.mark <= 0 || e.hp <= 0) continue;
+      deal(g, e, e.mark * 0.75 * (8 + g.level) * S(g, "damage"), save, "sniper", 1, false);
+      e.mark = 0;
+    }
+  }
 
   if (g.items.speedCd) g.items.speedCd -= dt;
   g.hp = Math.min(S(g, "maxHp") * (1 + S(g, "overheal")), g.hp + (S(g, "regen") / 60) * dt);
@@ -2186,6 +2427,10 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       z.x = g.px + Math.cos(z.ang) * 2.4 * S(g, "size");
       z.z = g.pz + Math.sin(z.ang) * 2.4 * S(g, "size");
     }
+    if (z.kind === "tornado") {
+      z.x += Math.sin(z.ang ?? 0) * 10 * dt;
+      z.z += Math.cos(z.ang ?? 0) * 10 * dt;
+    }
     if (z.kind === "hole") {
       for (const e of g.enemies) {
         const dx = z.x - e.x;
@@ -2196,6 +2441,19 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
           e.z += (dz / d) * 6 * dt;
         }
       }
+    }
+    if (z.kind === "hazard") {
+      if (dist2(z.x, z.z, g.px, g.pz) < z.r * z.r) hurtPlayer(g, z.dmg * dt * 2, true, save);
+      continue;
+    }
+    if (z.kind === "lamp") {
+      for (const e of g.enemies) {
+        if (e.hp <= 0) continue;
+        if (dist2(z.x, z.z, e.x, e.z) < (z.r + e.r) * (z.r + e.r)) {
+          deal(g, e, z.dmg * dt, save, "boblight", 0, false);
+        }
+      }
+      continue;
     }
     for (const e of g.enemies) {
       if (e.hp <= 0) continue;
@@ -2281,10 +2539,13 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     }
     if ((e.boss || e.miniboss) && e.hp > 0) {
       e.attackCd -= dt;
+      e.specGap -= dt;
+      e.specCd -= dt;
       if (e.attackCd <= 0 && d < 18) {
         hurtPlayer(g, e.dmg * (e.kind === "final" ? 1.4 : 1.1), true, save);
         e.attackCd = e.kind === "final" ? 2.4 : 3.2;
       }
+      if (e.specGap <= 0 && e.specCd <= 0) bossSpecial(g, e, save);
     }
   }
   g.enemies = g.enemies.filter((e) => e.hp > 0);
@@ -2358,7 +2619,8 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         it.kind === "cryptkey" ||
         it.kind === "goldkey" ||
         it.kind === "tumble" ||
-        it.kind === "egg"
+        it.kind === "egg" ||
+        it.kind === "oldmask"
       ) {
         useInteract(g, it, save);
       }
@@ -2387,10 +2649,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   if (g.phase === "swarm" && g.swarmT >= 360) completeQuest(save, "q-souls");
   if (S(g, "difficulty") >= 0.4) completeQuest(save, "q-skuleg");
   if (S(g, "maxHp") >= 500) completeQuest(save, "q-chonk");
-  if (g.gold >= 1000) completeQuest(save, "q-other-gold");
   if (g.projectilesFired >= 5000) completeQuest(save, "q-qty");
-  if (g.runT >= 600) completeQuest(save, "q-other-survive");
-  if (g.chestsOpened >= 10) completeQuest(save, "q-other-chests");
   if ((g.items.leechcrystal ?? 0) >= 3) completeQuest(save, "q-kevin");
   const cool = g.tomes.find((t) => t.id === "cooldown");
   const agi = g.tomes.find((t) => t.id === "agility");
@@ -2412,10 +2671,7 @@ function tickQuests(g: GameState, save: SaveData): void {
   const e = (id: string) => save.counters[`e:${id}`] ?? 0;
   const tome = (id: string) => g.tomes.find((t) => t.id === id)?.level ?? 0;
   const wep = (id: string) => g.weapons.find((w) => w.id === id)?.level ?? 0;
-  if (e("bonewalker") >= 1000) {
-    completeQuest(save, "q-sprint");
-    completeQuest(save, "q-bone");
-  }
+  if (e("bonewalker") >= 1000) completeQuest(save, "q-sprint");
   if (e("shambler") >= 15000) completeQuest(save, "q-brute");
   if (k("sword") >= 2000) completeQuest(save, "q-axe");
   if (k("sword") >= 5000) completeQuest(save, "q-knuckles");
@@ -2429,7 +2685,7 @@ function tickQuests(g: GameState, save: SaveData): void {
   if (c("sparks") >= 15000) completeQuest(save, "q-rocket");
   if (c("glider") >= 10000) completeQuest(save, "q-eagle");
   if (c("plague") >= 5000) completeQuest(save, "q-gasmask");
-  if ((save.counters.air ?? 0) >= 100) completeQuest(save, "q-glider");
+  if ((save.counters.tornadoAir ?? 0) >= 100) completeQuest(save, "q-glider");
   if ((save.counters.idle ?? 0) >= 500) completeQuest(save, "q-idle");
   if (tome("damage") >= 7) completeQuest(save, "q-flex");
   if (tome("knockback") >= 10) completeQuest(save, "q-hole");
@@ -2440,12 +2696,22 @@ function tickQuests(g: GameState, save: SaveData): void {
   if (tome("thorns") >= 9) completeQuest(save, "q-aegis");
   if (tome("cursed") >= 20 && g.runT < 600) completeQuest(save, "q-corrupt");
   if (wep("axe") >= 10) completeQuest(save, "q-dur");
-  if (g.weapons.some((w) => w.id === "orbit")) completeQuest(save, "q-orbit");
-  if (g.map === "dune" && g.charId === "sprint" && g.tier === 2 && g.phase === "bossmap") completeQuest(save, "q-fog");
+  if (g.map === "yard" && g.kills >= 100000) grantHat(save, "tophat");
+  if (g.map === "yard" && g.kills >= 300000) grantHat(save, "longhat");
+  if (g.charId === "scout") {
+    const fire = g.weapons.find((w) => w.id === "fireball")?.level ?? 0;
+    const bolt = g.weapons.find((w) => w.id === "lightning")?.level ?? 0;
+    const blood = g.weapons.find((w) => w.id === "blood")?.level ?? 0;
+    if (fire >= 40 && bolt >= 40 && blood >= 40) grantHat(save, "magic");
+  }
   if (g.map === "dune" && g.charId === "arc" && g.tier === 2 && g.overlay.kind === "won") completeQuest(save, "q-beam");
   if (save.quests.length >= 100) completeQuest(save, "q-gambler");
   if (save.challenges >= 2) completeQuest(save, "q-arc");
+  if (save.challenges >= 5) completeQuest(save, "q-chal-5");
   if (save.challenges >= 6) completeQuest(save, "q-void");
+  if (save.challenges >= 10) completeQuest(save, "q-chal-10");
+  if (save.challenges >= 20) completeQuest(save, "q-chal-20");
+  if (save.challenges >= 30) completeQuest(save, "q-chal-30");
 }
 
 export function tryUse(g: GameState, save: SaveData): void {
@@ -2480,7 +2746,7 @@ export function endRun(g: GameState, save: SaveData): void {
     grant(save, "item:doll");
     completeQuest(save, "q-doll");
   }
-  save.counters.chests = (save.counters.chests ?? 0) + g.chestsOpened;
+  save.counters.chests = (save.counters.chests ?? 0) + g.chestsBought;
   save.counters.pots = (save.counters.pots ?? 0) + g.potsBroken;
   if ((save.counters.chests ?? 0) >= 25) completeQuest(save, "q-key");
   if ((save.counters.pots ?? 0) >= 150) completeQuest(save, "q-sneakers");
@@ -2491,5 +2757,12 @@ export function endRun(g: GameState, save: SaveData): void {
   if (save.quests.length >= 35) completeQuest(save, "q-shop-t1");
   if (save.quests.length >= 40) completeQuest(save, "q-shop-banish");
   if (save.quests.length >= 45) completeQuest(save, "q-shop-w2");
-  if (g.map === "fog") grant(save, "item:oldmask");
+  if (save.quests.length >= 55) completeQuest(save, "q-shop-t2");
+  if (save.purchased >= 40) completeQuest(save, "q-shop-toggler");
+  addCharXp(save, g.charId, g.xpGained);
+  for (const s of SKINS) {
+    if (s.charId !== g.charId || s.unlock === "default") continue;
+    if (s.unlock.kind === "kills" && (save.counters[`c:${g.charId}`] ?? 0) >= s.unlock.n) grantSkin(save, s.id);
+    if (s.unlock.kind === "rank" && rankOf(save, g.charId) >= s.unlock.n) grantSkin(save, s.id);
+  }
 }

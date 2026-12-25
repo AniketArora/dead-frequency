@@ -47,6 +47,8 @@ export type Enemy = {
   airborne: number;
   hitCd: number;
   attackCd: number;
+  specGap: number;
+  specCd: number;
   challenge: boolean;
   ally: boolean;
   life: number;
@@ -79,7 +81,7 @@ export type Zone = {
   r: number;
   life: number;
   dmg: number;
-  kind: "fire" | "poison" | "mine" | "hole" | "orbit";
+  kind: "fire" | "poison" | "mine" | "hole" | "orbit" | "hazard" | "tornado" | "lift" | "lamp";
   weapon: string;
   proc: number;
   ang?: number;
@@ -115,7 +117,8 @@ export type Interact =
   | { kind: "boom"; x: number; z: number; used: boolean }
   | { kind: "present"; x: number; z: number; used: boolean }
   | { kind: "tumble"; x: number; z: number; vx: number; vz: number }
-  | { kind: "goldkey"; x: number; z: number };
+  | { kind: "goldkey"; x: number; z: number }
+  | { kind: "oldmask"; x: number; z: number };
 
 export type OverlayBalance = {
   up: StatId;
@@ -227,6 +230,8 @@ export type GameState = {
   miniSpawnAt: number;
   bossSpawnAt: number;
   bossTookDamage: boolean;
+  runTookDamage: boolean;
+  chestsBought: number;
   vaultLeft: number;
   vaultOpened: boolean;
   cryptKey: boolean;
@@ -235,4 +240,15 @@ export type GameState = {
   eggFrogs: number[];
   boomOn: number;
   inVault: boolean;
+  xpGained: number;
+  armorBlocked: number;
+  cryptT: number;
+  wallSaves: number;
+  killWeapons: string[];
+  vendorRarity: string;
+  hat: string;
+  skin: string;
+  finalAt: number;
+  realT: number;
+  carried: boolean;
 };

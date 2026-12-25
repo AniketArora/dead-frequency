@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultSave } from "../src/save.ts";
-import { startRun, step, tryUse } from "../src/sim/game.ts";
+import { buyReadyChar, completeQuest, defaultSave } from "../src/save.ts";
+import { pickOffer, startRun, step, tryUse } from "../src/sim/game.ts";
 
 test("run starts with a weapon and spawns the horde", () => {
   const save = defaultSave();
@@ -40,12 +40,51 @@ test("fresh saves keep Boss Curse shrines off the map", () => {
   assert.equal(g.interact.some((it) => it.kind === "curse"), false);
 });
 
-test("Fog Cemetery places pumpkins, a crypt key, and a crypt", () => {
+test("Fog Cemetery places pumpkins, a crypt key, a crypt, and the elite mask", () => {
   const save = defaultSave();
   const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 9 });
   assert.equal(g.interact.filter((it) => it.kind === "pot" && it.pumpkin).length, 105);
   assert.ok(g.interact.some((it) => it.kind === "cryptkey"));
   assert.ok(g.interact.some((it) => it.kind === "crypt"));
+  assert.ok(g.interact.some((it) => it.kind === "oldmask"));
+});
+
+test("yard places a present, three boomboxes, and frog eggs", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 2 });
+  assert.ok(g.interact.some((it) => it.kind === "present"));
+  assert.equal(g.interact.filter((it) => it.kind === "boom").length, 3);
+  assert.equal(g.interact.filter((it) => it.kind === "egg").length, 2);
+});
+
+test("the Fog Cemetery mask unlocks when you walk onto it", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 9 });
+  const mask = g.interact.find((it) => it.kind === "oldmask")!;
+  g.px = mask.x;
+  g.pz = mask.z;
+  step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  assert.ok(save.quests.includes("q-mask"));
+  assert.ok(save.unlocks.includes("item:oldmask"));
+});
+
+test("present grants the Santa hat", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 2 });
+  const present = g.interact.find((it) => it.kind === "present")!;
+  g.px = present.x;
+  g.pz = present.z;
+  tryUse(g, save);
+  assert.ok(save.unlocks.includes("hat:santa"));
+});
+
+test("quest-then-buy characters stay locked until silver is spent", () => {
+  const save = defaultSave();
+  save.silver = 40;
+  save.unlocks.push("ready:sparks");
+  assert.equal(save.unlocks.includes("char:sparks"), false);
+  assert.equal(buyReadyChar(save, "sparks"), true);
+  assert.ok(save.unlocks.includes("char:sparks"));
 });
 
 test("a mid-stage swarm replaces the normal spawn pool", () => {
@@ -58,6 +97,112 @@ test("a mid-stage swarm replaces the normal spawn pool", () => {
   step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
   assert.ok(g.enemies.length > 0);
   assert.ok(g.enemies.every((e) => e.kind === "shambler"));
+});
+
+test("Dust Relay places tornadoes that can carry the player", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "dune", tier: 1, charId: "scout", save, clock: 1, seed: 8 });
+  const wind = g.zones.filter((z) => z.kind === "lift");
+  assert.ok(wind.length >= 4);
+  g.px = wind[0].x;
+  g.pz = wind[0].z;
+  step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  assert.equal(g.carried, true);
+});
+
+test("Juno climbs when she walks into the yard wall", () => {
+  const save = defaultSave();
+  save.unlocks.push("char:climber");
+  const g = startRun({ map: "yard", tier: 1, charId: "climber", save, clock: 1, seed: 6 });
+  g.px = 89.5;
+  g.pz = 0;
+  step(g, { mx: 1, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  assert.equal(g.grounded, false);
+  assert.ok(g.vy > 0);
+});
+
+test("Nyx stays locked until the katana is owned", () => {
+  const save = defaultSave();
+  completeQuest(save, "q-shade");
+  assert.equal(save.unlocks.includes("char:shade"), false);
+  completeQuest(save, "q-katana");
+  assert.ok(save.unlocks.includes("char:shade"));
+});
+
+test("Brakk stays locked until the hatchet is owned", () => {
+  const save = defaultSave();
+  completeQuest(save, "q-brute");
+  assert.equal(save.unlocks.includes("ready:brute"), false);
+  completeQuest(save, "q-axe");
+  assert.ok(save.unlocks.includes("ready:brute"));
+});
+
+test("Rhea stays locked until Riot Plate and Spike Vest are owned", () => {
+  const save = defaultSave();
+  completeQuest(save, "q-aegis");
+  assert.equal(save.unlocks.includes("ready:aegis"), false);
+  completeQuest(save, "q-aegisw");
+  assert.equal(save.unlocks.includes("ready:aegis"), false);
+  completeQuest(save, "q-thorns");
+  assert.ok(save.unlocks.includes("ready:aegis"));
+});
+
+test("Mold Ration poison counts toward the Nox unlock", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 2 });
+  g.items.cheese = 5;
+  for (let i = 0; i < 40 && g.enemies.length === 0; i++) {
+    step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  }
+  const foe = g.enemies[0];
+  assert.ok(foe);
+  foe.hp = 9999;
+  foe.maxHp = 9999;
+  foe.x = g.px + 1;
+  foe.z = g.pz;
+  for (let i = 0; i < 90; i++) step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  assert.ok((save.counters.cheesePoison ?? 0) > 0);
+});
+
+test("breaking every pumpkin as Moth completes the pumpkin quest", () => {
+  const save = defaultSave();
+  save.unlocks.push("char:reaper", "wep:scythe");
+  const g = startRun({ map: "fog", tier: 3, charId: "reaper", save, clock: 1, seed: 9 });
+  for (let n = 0; n < 120; n++) {
+    const pot = g.interact.find((it) => it.kind === "pot" && it.pumpkin);
+    if (!pot) break;
+    g.px = pot.x;
+    g.pz = pot.z;
+    g.hp = 80;
+    tryUse(g, save);
+    while (g.overlay.kind === "offer") pickOffer(g, 0, save);
+  }
+  assert.ok(save.quests.includes("q-pumpkin"));
+});
+
+test("a paid chest counts toward the key quest, a free chest does not", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 2 });
+  const paid = g.interact.find((it) => it.kind === "chest" && !it.free)!;
+  g.gold = 0;
+  g.px = paid.x;
+  g.pz = paid.z;
+  tryUse(g, save);
+  assert.equal(g.chestsBought, 0);
+  g.gold = 1000;
+  tryUse(g, save);
+  assert.equal(g.chestsBought, 1);
+});
+
+test("Fog Cemetery last portal places boss-room lamps", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 9 });
+  g.vaultOpened = true;
+  g.phase = "swarm";
+  g.interact.push({ kind: "portal", x: g.px, z: g.pz });
+  tryUse(g, save);
+  assert.equal(g.phase, "bossmap");
+  assert.equal(g.zones.filter((z) => z.kind === "lamp").length, 4);
 });
 
 test("challenge shrine fights pay a chest only after the pack dies", () => {

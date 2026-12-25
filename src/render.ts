@@ -30,10 +30,15 @@ export class View {
   bolts = new THREE.Group();
   orbs = new THREE.Group();
   lamp: THREE.PointLight;
+  hatMesh: THREE.Mesh | null = null;
+  skinColor = 0x3f4a30;
+  hatColor = 0;
   world = new THREE.Group();
   loader = new GLTFLoader();
   models: Record<string, THREE.Object3D> = {};
   ready = false;
+  hemi: THREE.HemisphereLight;
+  sun: THREE.DirectionalLight;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
@@ -62,18 +67,18 @@ export class View {
       this.orbs.add(mesh);
     }
     this.scene.add(this.horde, this.bolts, this.orbs, this.props, this.world);
-    const hemi = new THREE.HemisphereLight(0xc5d2b0, 0x3a2c18, 1.05);
-    const sun = new THREE.DirectionalLight(0xffe2b8, 1.15);
-    sun.position.set(18, 28, 8);
+    this.hemi = new THREE.HemisphereLight(0xc5d2b0, 0x3a2c18, 1.05);
+    this.sun = new THREE.DirectionalLight(0xffe2b8, 1.15);
+    this.sun.position.set(18, 28, 8);
     this.lamp = new THREE.PointLight(0xffb060, 2.2, 28);
-    this.scene.add(hemi, sun, this.lamp);
+    this.scene.add(this.hemi, this.sun, this.lamp);
     this.resize();
     window.addEventListener("resize", () => this.resize());
     void this.loadModels();
   }
 
   async loadModels(): Promise<void> {
-    const names = ["soldier", "zombie", "chest", "wall", "tower", "barrel", "crate"];
+    const names = ["soldier", "zombie", "chest", "wall", "tower", "barrel", "crate", "grave", "pumpkin", "mask"];
     for (const name of names) {
       try {
         const gltf = await this.loader.loadAsync(`/models/${name}.glb`);
@@ -82,12 +87,15 @@ export class View {
         /* procedural fallback stays in place */
       }
     }
-    if (this.models.soldier && this.player.children.length === 0) {
+    if (this.models.soldier) {
+      while (this.player.children.length) this.player.remove(this.player.children[0]);
+      this.hatMesh = null;
       const body = this.models.soldier.clone(true);
       body.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false;
       });
       this.player.add(body);
+      this.dress(this.skinColor, this.hatColor);
     }
     if (this.player.children.length === 0) {
       const body = new THREE.Mesh(
@@ -115,6 +123,33 @@ export class View {
     this.ready = true;
   }
 
+  dress(skin: number, hat: number): void {
+    this.skinColor = skin;
+    this.hatColor = hat;
+    if (this.player.children.length === 0) return;
+    this.player.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || mesh === this.hatMesh) return;
+      const src = mesh.material as THREE.MeshStandardMaterial;
+      if (!src || !("color" in src)) return;
+      const mat = src.clone();
+      mat.color = src.color.clone().lerp(new THREE.Color(skin), 0.45);
+      mesh.material = mat;
+    });
+    if (this.hatMesh) {
+      this.player.remove(this.hatMesh);
+      this.hatMesh = null;
+    }
+    if (!hat) return;
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.28, 0.22, 8),
+      new THREE.MeshStandardMaterial({ color: hat }),
+    );
+    mesh.position.y = 1.72;
+    this.player.add(mesh);
+    this.hatMesh = mesh;
+  }
+
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -127,7 +162,26 @@ export class View {
     const map = MAP_BY_ID[g.map];
     const chal = g.challenge ? CHALLENGE_BY_ID[g.challenge] : null;
     this.scene.background = new THREE.Color(map.sky);
-    this.scene.fog = new THREE.Fog(map.fog, chal?.blind ? 8 : 22, chal?.blind ? 32 : 92);
+    this.scene.fog = new THREE.Fog(map.fog, chal?.blind ? 8 : g.map === "fog" ? 10 : 22, chal?.blind ? 32 : g.map === "fog" ? 48 : 92);
+    if (g.map === "fog") {
+      this.hemi.color.setHex(0x8aa0b8);
+      this.hemi.groundColor.setHex(0x1a1c18);
+      this.sun.color.setHex(0xb8c8dc);
+      this.sun.intensity = 0.7;
+      this.lamp.color.setHex(0xc8d4e8);
+    } else if (g.map === "dune") {
+      this.hemi.color.setHex(0xe0c090);
+      this.hemi.groundColor.setHex(0x4a3818);
+      this.sun.color.setHex(0xffd090);
+      this.sun.intensity = 1.25;
+      this.lamp.color.setHex(0xffc070);
+    } else {
+      this.hemi.color.setHex(0xc5d2b0);
+      this.hemi.groundColor.setHex(0x3a2c18);
+      this.sun.color.setHex(0xffe2b8);
+      this.sun.intensity = 1.15;
+      this.lamp.color.setHex(0xffb060);
+    }
     while (this.world.children.length) this.world.remove(this.world.children[0]);
     const geo = new THREE.PlaneGeometry(200, 200, 56, 56);
     geo.rotateX(-Math.PI / 2);
@@ -218,6 +272,21 @@ export class View {
     });
 
     this.props.clear();
+    for (const z of g.zones) {
+      if (z.kind !== "hazard" && z.kind !== "lift" && z.kind !== "tornado" && z.kind !== "lamp") continue;
+      const color = z.kind === "hazard" ? 0x8f1d1d : z.kind === "lamp" ? 0xe8d48a : 0xb8c4d0;
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(z.r * 0.35, z.r, z.kind === "hazard" ? 0.12 : 3.4, 10),
+        new THREE.MeshStandardMaterial({
+          color,
+          emissive: z.kind === "hazard" ? 0x4a1010 : z.kind === "lamp" ? 0x8a7020 : 0x3a4858,
+          transparent: true,
+          opacity: 0.55,
+        }),
+      );
+      mesh.position.set(z.x, terrainY(g, z.x, z.z) + (z.kind === "hazard" ? 0.08 : 1.7), z.z);
+      this.props.add(mesh);
+    }
     for (const it of g.interact) {
       const color =
         it.kind === "chest"
@@ -232,7 +301,11 @@ export class View {
                 ? 0x6fbf7a
                 : it.kind === "crypt" || it.kind === "cryptkey"
                   ? 0x6a88aa
-                  : 0x886644;
+                  : it.kind === "oldmask"
+                    ? 0xd8d0c0
+                    : it.kind === "grave" || it.kind === "coffin"
+                      ? 0x6a7068
+                      : 0x886644;
       let mesh: THREE.Object3D;
       if (it.kind === "chest" && this.models.chest) {
         mesh = this.models.chest.clone(true);
@@ -241,6 +314,12 @@ export class View {
           new THREE.TorusGeometry(1.15, 0.12, 8, 18),
           new THREE.MeshStandardMaterial({ color, emissive: 0x224466 }),
         );
+      } else if (it.kind === "grave" && this.models.grave) {
+        mesh = this.models.grave.clone(true);
+      } else if (it.kind === "pot" && it.pumpkin && this.models.pumpkin) {
+        mesh = this.models.pumpkin.clone(true);
+      } else if (it.kind === "oldmask" && this.models.mask) {
+        mesh = this.models.mask.clone(true);
       } else {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(0.75, 0.75, 0.75),

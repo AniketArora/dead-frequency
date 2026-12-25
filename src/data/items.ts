@@ -31,7 +31,7 @@ export const ITEMS: ItemDef[] = [
   I("anvil", "Field Anvil", "legendary", "anvil", { cap: 1 }),
   I("bigbonk", "Haymaker", "legendary", "bigbonk", { defaultUnlock: true }),
   I("cleaver", "Blood Cleaver", "legendary", "cleaver"),
-  I("chonk", "Trauma Weave", "legendary", "chonk", { stats: [{ id: "lifesteal", flat: 0.2 }, { id: "overheal", flat: 0.75 }] }),
+  I("chonk", "Trauma Weave", "legendary", "none", { stats: [{ id: "lifesteal", flat: 0.2 }, { id: "overheal", flat: 0.75 }] }),
   I("dragonfire", "Napalm Core", "legendary", "dragonfire"),
   I("energy", "Arc Cell", "legendary", "energy"),
   I("fork", "Giant Fork", "legendary", "fork", { stats: [{ id: "crit", flat: 0.15 }], defaultUnlock: true }),

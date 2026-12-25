@@ -7,6 +7,8 @@ import { CHARACTERS } from "../src/data/characters.ts";
 import { armorBlock, chestPrice, evadeChance, xpToNext } from "../src/math.ts";
 import { CHALLENGES } from "../src/data/challenges.ts";
 import { QUESTS } from "../src/data/quests.ts";
+import { HATS, SKIN_QUESTS } from "../src/data/cosmetics.ts";
+import { rankFromXp } from "../src/data/cosmetics.ts";
 
 test("catalog counts", () => {
   assert.equal(WEAPONS.length, 30);
@@ -15,6 +17,13 @@ test("catalog counts", () => {
   assert.equal(CHARACTERS.length, 21);
   assert.equal(CHALLENGES.length, 55);
   assert.equal(QUESTS.length, 117);
+  assert.equal(HATS.length, 22);
+  assert.equal(SKIN_QUESTS.length, 112);
+});
+
+test("rank 100 uses 2000 xp per rank", () => {
+  assert.equal(rankFromXp(199999), 99);
+  assert.equal(rankFromXp(200000), 100);
 });
 
 test("xp curve", () => {
