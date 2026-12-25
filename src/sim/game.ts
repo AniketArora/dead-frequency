@@ -81,6 +81,10 @@ function chal(g: GameState): ChallengeDef | null {
   return g.challenge ? CHALLENGE_BY_ID[g.challenge] ?? null : null;
 }
 
+function rollElite(g: GameState, can: boolean): boolean {
+  return can && Math.random() < 0.006 * S(g, "eliteSpawns");
+}
+
 function shuffleDeck(ids: string[], rng: () => number): string[] {
   const rows = [...ids];
   for (let i = rows.length - 1; i > 0; i--) {
@@ -997,7 +1001,7 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
     x: e.x + 0.25,
     z: e.z - 0.2,
     kind: "gold",
-    value: 1 * S(g, "goldGain") * (c?.gold ?? 1) * (g.powerT.stonks ? 2 : 1),
+    value: 1 * S(g, "goldGain") * (c?.gold ?? 1) * (g.powerT.stonks ? 2 * S(g, "powerupBoost") : 1),
   });
   if (g.items.echo && Math.random() < 0.15) g.pickups.push({ x: e.x + 0.4, z: e.z, kind: "xp", value: xp });
   if (g.items.goldglove) {
@@ -1358,7 +1362,7 @@ function deal(
   if (g.items.knuckles && dist2(g.px, g.pz, e.x, e.z) < Math.pow(8 + 2 * g.items.knuckles, 2)) {
     dmg *= 1 + 0.25 * g.items.knuckles;
   }
-  if (g.powerT.rage) dmg *= 1.5;
+  if (g.powerT.rage) dmg *= 1.5 * S(g, "powerupBoost");
   if (g.powerT.speedboi) dmg *= 2;
   e.hp -= dmg;
   const resist = e.kb >= 999 ? 0 : 1 / (1 + e.kb);
@@ -2529,8 +2533,10 @@ function tickScript(g: GameState, save: SaveData): void {
             const def = MINIBOSS[id];
             const n = 1 + g.bossCurses;
             for (let k = 0; k < n; k++) {
-              spawnEnemy(g, id, scaleHp(g, def.hp, false, true, false), scaleDmg(g, def.dmg, false), def.speed, {
+              const elite = rollElite(g, def.elite);
+              spawnEnemy(g, id, scaleHp(g, def.hp, elite, true, false), scaleDmg(g, def.dmg, elite), def.speed, {
                 miniboss: true,
+                elite,
                 kb: def.kb,
                 flying: def.flying ?? false,
               });
@@ -2655,8 +2661,10 @@ function spawnTick(g: GameState, dt: number): void {
       for (const row of SWARM_GHOSTS) if (g.swarmT >= row.from) ghost = row;
       if (g.spawnBudget < 1) break;
       g.spawnBudget -= 1;
-      spawnEnemy(g, ghost.id, scaleHp(g, ghost.hp, false, false, false, true), scaleDmg(g, ghost.dmg, false), ghost.speed * 1.2, {
+      const elite = rollElite(g, ghost.elite);
+      spawnEnemy(g, ghost.id, scaleHp(g, ghost.hp, elite, false, false, true), scaleDmg(g, ghost.dmg, elite), ghost.speed * 1.2, {
         flying: true,
+        elite,
         executable: ghost.executable,
         kb: ghost.kb,
       });
@@ -2664,8 +2672,10 @@ function spawnTick(g: GameState, dt: number): void {
       const def = map.enemies.find((e) => e.id === g.swarmEventEnemy) ?? map.enemies[0];
       if (g.spawnBudget < def.credits) break;
       g.spawnBudget -= def.credits;
-      spawnEnemy(g, def.id, scaleHp(g, def.hp, false, false, false), scaleDmg(g, def.dmg, false), def.speed, {
+      const elite = rollElite(g, def.elite);
+      spawnEnemy(g, def.id, scaleHp(g, def.hp, elite, false, false), scaleDmg(g, def.dmg, elite), def.speed, {
         flying: def.flying,
+        elite,
         executable: def.executable,
         kb: def.kb,
       });
@@ -2674,7 +2684,7 @@ function spawnTick(g: GameState, dt: number): void {
       const def = pool[Math.floor(Math.random() * pool.length)] ?? map.enemies[0];
       if (g.spawnBudget < def.credits) break;
       g.spawnBudget -= def.credits;
-      const elite = Math.random() < 0.006 * S(g, "eliteSpawns");
+      const elite = rollElite(g, def.elite);
       spawnEnemy(
         g,
         def.id,
@@ -2716,7 +2726,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   const speed =
     (MOVE + (g.powerT.feathers ? 2.2 * (g.items.feathers ?? 0) : 0)) *
     S(g, "moveSpeed") *
-    (g.powerT.haste ? 1.75 : 1) *
+    (g.powerT.haste ? 1.75 * S(g, "powerupBoost") : 1) *
     (g.powerT.cloak ? 1 + 0.3 * Math.max(1, g.cloakStacks) : 1) *
     (g.powerT.shroud ? 1.3 : 1);
   let wishX = input.mx;

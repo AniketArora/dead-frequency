@@ -2724,6 +2724,122 @@ test("Officer Saber upgrades projectile speed instead of knockback", () => {
   ]);
 });
 
+test("final-swarm ghosts, swarm-event enemies, and eligible minibosses can spawn as elites", () => {
+  const save = defaultSave();
+  const spawn = (setup: (g: GameState) => void) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 7 });
+    g.enemies = [];
+    g.interact = [];
+    g.stats.eliteSpawns.mul = 1000;
+    setup(g);
+    for (let i = 0; i < 40; i++) step(g, idle, 1 / 30, save);
+    return g.enemies.filter((e) => e.hp > 0 && !e.ally);
+  };
+  const swarm = spawn((g) => {
+    g.phase = "swarm";
+    g.swarmT = 10;
+    g.spawnBudget = 8;
+  });
+  assert.ok(swarm.length > 0);
+  assert.ok(swarm.every((e) => e.elite));
+  const event = spawn((g) => {
+    g.stageT = 250;
+    g.swarmEventUntil = 280;
+    g.swarmEventEnemy = "shambler";
+    g.spawnBudget = 20;
+  });
+  assert.ok(event.length > 0);
+  assert.ok(event.every((e) => e.elite));
+  const mini = spawn((g) => {
+    g.stageT = 180;
+    g.minibossDeck = ["brute"];
+    g.spawnBudget = 0;
+    g.stats.enemyAmount.mul = 0;
+  });
+  const brute = mini.find((e) => e.miniboss);
+  assert.ok(brute);
+  assert.equal(brute.elite, true);
+});
+
+test("Ghostham never rolls elite", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 7 });
+  g.enemies = [];
+  g.interact = [];
+  g.stats.eliteSpawns.mul = 1000;
+  g.stats.enemyAmount.mul = 0;
+  g.stageT = 180;
+  g.minibossDeck = ["ghostham"];
+  g.spawnBudget = 0;
+  step(g, idle, 1 / 30, save);
+  const ham = g.enemies.find((e) => e.kind === "ghostham");
+  assert.ok(ham);
+  assert.equal(ham.elite, false);
+});
+
+test("Powerup boost scales Haste, Rage, and Stonks strength", () => {
+  const save = defaultSave();
+  const moved = (boost: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.powerupBoost.mul = boost;
+    g.pickups.push({ x: g.px, z: g.pz, kind: "power", value: 1, power: "haste" });
+    step(g, idle, 1 / 30, save);
+    const x0 = g.px;
+    for (let i = 0; i < 30; i++) step(g, { mx: 1, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+    return g.px - x0;
+  };
+  const hasteRatio = moved(4) / moved(1);
+  assert.ok(Math.abs(hasteRatio - 4) < 0.05);
+
+  const hit = (boost: number, rage: boolean) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.powerupBoost.mul = boost;
+    g.stats.crit.mul = 0;
+    g.weapons = [{ id: "scythe", level: 1, dmg: 11, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0.5, kb: 1, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    if (rage) {
+      g.pickups.push({ x: g.px, z: g.pz, kind: "power", value: 1, power: "rage" });
+      step(g, idle, 1 / 30, save);
+      g.weapons[0].cd = 0;
+    }
+    const foe = dummy(g, g.px + 1, g.pz, { hp: 5000, speed: 0 });
+    const rand = Math.random;
+    Math.random = () => 0.99;
+    try {
+      step(g, idle, 1 / 30, save);
+    } finally {
+      Math.random = rand;
+    }
+    return 5000 - foe.hp;
+  };
+  const plain = hit(1, false);
+  assert.ok(plain > 0);
+  assert.ok(Math.abs(hit(1, true) / plain - 1.5) < 0.05);
+  assert.ok(Math.abs(hit(4, true) / plain - 6) < 0.05);
+
+  const gold = (boost: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.powerupBoost.mul = boost;
+    g.pickups.push({ x: g.px, z: g.pz, kind: "power", value: 1, power: "stonks" });
+    step(g, idle, 1 / 30, save);
+    g.weapons = [{ id: "scythe", level: 1, dmg: 40, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0.5, kb: 1, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    dummy(g, g.px + 1, g.pz, { hp: 1, speed: 0 });
+    const gold0 = g.gold;
+    const rand = Math.random;
+    Math.random = () => 0.99;
+    try {
+      step(g, idle, 1 / 30, save);
+    } finally {
+      Math.random = rand;
+    }
+    return g.gold - gold0;
+  };
+  assert.equal(gold(1), 2);
+  assert.equal(gold(4), 8);
+});
+
 test("Hemorrhage Bolt mid-run proc rate matches 5.88 shots a second", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });

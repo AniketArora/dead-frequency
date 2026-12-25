@@ -156,10 +156,10 @@ export const MAPS: MapDef[] = [
 export const MAP_BY_ID = Object.fromEntries(MAPS.map((m) => [m.id, m])) as Record<MapId, MapDef>;
 
 export const SWARM_GHOSTS = [
-  { id: "ghost", hp: 10, dmg: 10, speed: 6, executable: true, kb: 0, from: 0 },
-  { id: "greater", hp: 20, dmg: 13, speed: 7, executable: true, kb: 1, from: 60 },
-  { id: "purple", hp: 40, dmg: 20, speed: 8, executable: false, kb: 5, from: 360 },
-  { id: "red", hp: 100, dmg: 30, speed: 10, executable: false, kb: 50, from: 720 },
+  { id: "ghost", hp: 10, dmg: 10, speed: 6, executable: true, kb: 0, from: 0, elite: true },
+  { id: "greater", hp: 20, dmg: 13, speed: 7, executable: true, kb: 1, from: 60, elite: true },
+  { id: "purple", hp: 40, dmg: 20, speed: 8, executable: false, kb: 5, from: 360, elite: true },
+  { id: "red", hp: 100, dmg: 30, speed: 10, executable: false, kb: 50, from: 720, elite: true },
 ];
 
 export type StageEvent =
@@ -221,11 +221,11 @@ export const STAGE_EVENTS: Record<MapId, StageEvent[][]> = {
   ],
 };
 
-export const MINIBOSS: Record<string, { name: string; hp: number; dmg: number; speed: number; kb: number; flying?: boolean }> = {
-  golem: { name: "Yard Golem", hp: 250, dmg: 40, speed: 6, kb: 4 },
-  brute: { name: "Yard Brute", hp: 250, dmg: 40, speed: 6, kb: 3 },
-  sandgolem: { name: "Dust Golem", hp: 250, dmg: 40, speed: 6, kb: 4 },
-  scorp: { name: "Ridge Queen", hp: 250, dmg: 35, speed: 7, kb: 3.5 },
-  ghostham: { name: "Ghostham", hp: 320, dmg: 45, speed: 6.5, kb: 3, flying: true },
-  calcium: { name: "Ash Father", hp: 320, dmg: 40, speed: 8, kb: 4 },
+export const MINIBOSS: Record<string, { name: string; hp: number; dmg: number; speed: number; kb: number; flying?: boolean; elite: boolean }> = {
+  golem: { name: "Yard Golem", hp: 250, dmg: 40, speed: 6, kb: 4, elite: true },
+  brute: { name: "Yard Brute", hp: 250, dmg: 40, speed: 6, kb: 3, elite: true },
+  sandgolem: { name: "Dust Golem", hp: 250, dmg: 40, speed: 6, kb: 4, elite: true },
+  scorp: { name: "Ridge Queen", hp: 250, dmg: 35, speed: 7, kb: 3.5, elite: true },
+  ghostham: { name: "Ghostham", hp: 320, dmg: 45, speed: 6.5, kb: 3, flying: true, elite: false },
+  calcium: { name: "Ash Father", hp: 320, dmg: 40, speed: 8, kb: 4, elite: true },
 };
