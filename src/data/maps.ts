@@ -1,0 +1,159 @@
+export type MapId = "yard" | "dune" | "fog";
+
+export type EnemyDef = {
+  id: string;
+  name: string;
+  hp: number;
+  dmg: number;
+  speed: number;
+  credits: number;
+  flying: boolean;
+  elite: boolean;
+  executable: boolean;
+  kb: number;
+  fromSec: number;
+};
+
+export type MapDef = {
+  id: MapId;
+  name: string;
+  stages: number;
+  timers: number[];
+  chestMul: number;
+  shrineSlots: number;
+  charges: number;
+  greeds: number;
+  pots: number;
+  pumpkins: boolean;
+  fog: number;
+  ground: number;
+  sky: number;
+  enemies: EnemyDef[];
+  miniboss: string[];
+  boss: { name: string; hp: number[]; dmg: number };
+  unlock: string;
+};
+
+const E = (
+  id: string,
+  name: string,
+  hp: number,
+  dmg: number,
+  speed: number,
+  credits: number,
+  fromSec: number,
+  extra: Partial<EnemyDef> = {},
+): EnemyDef => ({
+  id,
+  name,
+  hp,
+  dmg,
+  speed,
+  credits,
+  flying: extra.flying ?? false,
+  elite: extra.elite ?? true,
+  executable: extra.executable ?? true,
+  kb: extra.kb ?? 0,
+  fromSec,
+});
+
+export const MAPS: MapDef[] = [
+  {
+    id: "yard",
+    name: "Blackout Yard",
+    stages: 3,
+    timers: [600, 540, 480],
+    chestMul: 1,
+    shrineSlots: 14,
+    charges: 15,
+    greeds: 8,
+    pots: 55,
+    pumpkins: false,
+    fog: 0x243024,
+    ground: 0x3d4a32,
+    sky: 0x121810,
+    miniboss: ["golem", "brute"],
+    boss: { name: "Root Warden", hp: [9000, 8000, 10000], dmg: 40 },
+    unlock: "default",
+    enemies: [
+      E("shambler", "Shambler", 7, 15, 5, 1, 0),
+      E("runner", "Runner", 6, 8, 6.5, 0.75, 0),
+      E("crawler", "Crawler", 10, 15, 6.5, 1, 0, { flying: true }),
+      E("bloater", "Bloater", 18, 30, 6, 1.5, 0),
+      E("bonewalker", "Bonewalker", 20, 20, 5.5, 1, 0),
+      E("ghoul", "Ghoul", 9, 12, 9, 1, 0),
+      E("husk", "Husk", 20, 20, 5, 1.5, 90, { kb: 1 }),
+      E("plated", "Plated Dead", 30, 25, 4, 1.5, 90),
+      E("tank", "Riot Corpse", 40, 30, 5, 2, 180, { kb: 1 }),
+      E("brute", "Yard Brute", 15, 25, 5.5, 1.25, 0),
+    ],
+  },
+  {
+    id: "dune",
+    name: "Dust Relay",
+    stages: 3,
+    timers: [600, 540, 480],
+    chestMul: 1,
+    shrineSlots: 14,
+    charges: 15,
+    greeds: 8,
+    pots: 55,
+    pumpkins: false,
+    fog: 0x3a3224,
+    ground: 0x6a5838,
+    sky: 0x1c160e,
+    miniboss: ["sandgolem", "scorp"],
+    boss: { name: "Sand Pharaoh", hp: [8000, 8000, 8000], dmg: 40 },
+    unlock: "dune",
+    enemies: [
+      E("mummy", "Wrapped Dead", 8, 13, 5.5, 1, 0),
+      E("scorpion", "Ash Scorpion", 16, 20, 7, 1.2, 0),
+      E("dustbone", "Dust Bone", 16, 22, 6.5, 2, 0),
+      E("tumble", "Bone Roller", 7, 9, 11, 1, 0),
+      E("wisp", "Sand Wisp", 8, 13, 7.5, 1, 0, { flying: true }),
+      E("spitter", "Cactus Spit", 15, 30, 5, 1, 0),
+      E("wraparmor", "Plated Wrap", 25, 16, 4.5, 3, 90),
+      E("mummyTank", "Tomb Tank", 45, 30, 5, 2, 180, { kb: 1 }),
+      E("midsorp", "Ridge Scorpion", 30, 30, 6.5, 1.1, 180),
+      E("ancient", "Ancient Wrap", 70, 40, 5, 2.5, 360, { kb: 1 }),
+    ],
+  },
+  {
+    id: "fog",
+    name: "Fog Cemetery",
+    stages: 1,
+    timers: [960],
+    chestMul: 1.5,
+    shrineSlots: 28,
+    charges: 22,
+    greeds: 12,
+    pots: 105,
+    pumpkins: true,
+    fog: 0x1c2428,
+    ground: 0x2c3834,
+    sky: 0x0c1014,
+    miniboss: ["ghostham", "calcium"],
+    boss: { name: "The Broadcast", hp: [500000], dmg: 40 },
+    unlock: "fog",
+    enemies: [
+      E("ghost", "Pale Ghost", 10, 10, 6, 1, 0, { flying: true }),
+      E("head", "Lost Head", 12, 8, 7, 1, 0, { flying: true }),
+      E("zombie", "Grave Dead", 12, 20, 6.5, 1, 0),
+      E("bonewalker", "Bonewalker", 20, 20, 5.5, 1, 0),
+      E("ghoul", "Ghoul", 9, 12, 9, 1, 0),
+      E("plated", "Plated Dead", 30, 25, 4, 1.5, 90),
+      E("greater", "Black Ghost", 20, 13, 7, 1.5, 180, { flying: true, kb: 1 }),
+      E("purple", "Violet Ghost", 40, 20, 8, 1.5, 420, { flying: true, executable: false, kb: 5 }),
+      E("red", "Red Ghost", 100, 30, 10, 1.5, 720, { flying: true, executable: false, kb: 50 }),
+    ],
+  },
+];
+
+export const MAP_BY_ID = Object.fromEntries(MAPS.map((m) => [m.id, m])) as Record<MapId, MapDef>;
+
+export const SWARM_GHOSTS = [
+  { id: "ghost", hp: 10, dmg: 10, speed: 6, executable: true, kb: 0, from: 0 },
+  { id: "greater", hp: 20, dmg: 13, speed: 7, executable: true, kb: 1, from: 60 },
+  { id: "purple", hp: 40, dmg: 20, speed: 8, executable: false, kb: 5, from: 360 },
+  { id: "red", hp: 100, dmg: 30, speed: 10, executable: false, kb: 50, from: 720 },
+];

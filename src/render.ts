@@ -1,0 +1,231 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { CHALLENGE_BY_ID } from "./data/challenges";
+import { MAP_BY_ID } from "./data/maps";
+import type { GameState } from "./sim/types";
+import { terrainY } from "./sim/game";
+
+export class View {
+  renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(58, 1, 0.1, 240);
+  player: THREE.Group;
+  enemyPool: THREE.Mesh[] = [];
+  shamblerMat = new THREE.MeshStandardMaterial({
+    color: 0x8aa35c,
+    roughness: 0.75,
+    emissive: 0x314018,
+    emissiveIntensity: 0.45,
+  });
+  eliteMat = new THREE.MeshStandardMaterial({
+    color: 0xc44838,
+    roughness: 0.6,
+    emissive: 0x5a1810,
+    emissiveIntensity: 0.5,
+  });
+  shotPool: THREE.Mesh[] = [];
+  pickupPool: THREE.Mesh[] = [];
+  props = new THREE.Group();
+  horde = new THREE.Group();
+  bolts = new THREE.Group();
+  orbs = new THREE.Group();
+  lamp: THREE.PointLight;
+  world = new THREE.Group();
+  loader = new GLTFLoader();
+  models: Record<string, THREE.Object3D> = {};
+  ready = false;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.renderer.shadowMap.enabled = false;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.45;
+    this.player = new THREE.Group();
+    this.scene.add(this.player);
+    for (let i = 0; i < 120; i++) {
+      const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.78, 3, 6), this.shamblerMat);
+      mesh.visible = false;
+      this.enemyPool.push(mesh);
+      this.horde.add(mesh);
+    }
+    for (let i = 0; i < 80; i++) {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
+      mesh.visible = false;
+      this.shotPool.push(mesh);
+      this.bolts.add(mesh);
+    }
+    for (let i = 0; i < 160; i++) {
+      const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.18), new THREE.MeshBasicMaterial({ color: 0x8fd4ff }));
+      mesh.visible = false;
+      this.pickupPool.push(mesh);
+      this.orbs.add(mesh);
+    }
+    this.scene.add(this.horde, this.bolts, this.orbs, this.props, this.world);
+    const hemi = new THREE.HemisphereLight(0xc5d2b0, 0x3a2c18, 1.05);
+    const sun = new THREE.DirectionalLight(0xffe2b8, 1.15);
+    sun.position.set(18, 28, 8);
+    this.lamp = new THREE.PointLight(0xffb060, 2.2, 28);
+    this.scene.add(hemi, sun, this.lamp);
+    this.resize();
+    window.addEventListener("resize", () => this.resize());
+    void this.loadModels();
+  }
+
+  async loadModels(): Promise<void> {
+    const names = ["soldier", "zombie", "chest", "wall", "tower", "barrel", "crate"];
+    for (const name of names) {
+      try {
+        const gltf = await this.loader.loadAsync(`/models/${name}.glb`);
+        this.models[name] = gltf.scene;
+      } catch {
+        /* procedural fallback stays in place */
+      }
+    }
+    if (this.models.soldier && this.player.children.length === 0) {
+      const body = this.models.soldier.clone(true);
+      body.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false;
+      });
+      this.player.add(body);
+    }
+    if (this.player.children.length === 0) {
+      const body = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.35, 0.8, 4, 8),
+        new THREE.MeshStandardMaterial({ color: 0x3f4a30 }),
+      );
+      body.position.y = 0.8;
+      const helm = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x23261e }),
+      );
+      helm.position.y = 1.45;
+      this.player.add(body, helm);
+    }
+    this.ready = true;
+  }
+
+  resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  buildMap(g: GameState): void {
+    const map = MAP_BY_ID[g.map];
+    const chal = g.challenge ? CHALLENGE_BY_ID[g.challenge] : null;
+    this.scene.background = new THREE.Color(map.sky);
+    this.scene.fog = new THREE.Fog(map.fog, chal?.blind ? 8 : 22, chal?.blind ? 32 : 92);
+    while (this.world.children.length) this.world.remove(this.world.children[0]);
+    const geo = new THREE.PlaneGeometry(200, 200, 56, 56);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      pos.setY(i, terrainY(g, pos.getX(i), pos.getZ(i)));
+    }
+    geo.computeVertexNormals();
+    const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: map.ground, roughness: 0.96 }));
+    this.world.add(ground);
+    const wallModel = this.models.wall;
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2;
+      const x = Math.cos(a) * 42;
+      const z = Math.sin(a) * 42;
+      if (wallModel) {
+        const wall = wallModel.clone(true);
+        wall.position.set(x, terrainY(g, x, z), z);
+        wall.rotation.y = a;
+        this.world.add(wall);
+      } else {
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(6.2, 3.4, 1.1),
+          new THREE.MeshStandardMaterial({ color: 0x3a3428 }),
+        );
+        wall.position.set(x, terrainY(g, x, z) + 1.7, z);
+        wall.rotation.y = a;
+        this.world.add(wall);
+      }
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + 0.3;
+      const x = Math.cos(a) * 18;
+      const z = Math.sin(a) * 22;
+      const src = i % 3 === 0 ? this.models.barrel : i % 3 === 1 ? this.models.crate : this.models.tower;
+      if (!src) continue;
+      const p = src.clone(true);
+      p.position.set(x, terrainY(g, x, z), z);
+      this.world.add(p);
+    }
+  }
+
+  sync(g: GameState): void {
+    this.player.position.set(g.px, g.py, g.pz);
+    this.player.rotation.y = g.yaw;
+    this.lamp.position.set(g.px, g.py + 3.2, g.pz);
+    this.camera.position.set(g.px - Math.sin(g.yaw) * 8.2, g.py + 6.4, g.pz - Math.cos(g.yaw) * 8.2);
+    this.camera.lookAt(g.px, g.py + 1.15, g.pz);
+
+    const live = [...g.enemies.filter((e) => e.hp > 0)].sort((a, b) => {
+      const da = (a.x - g.px) ** 2 + (a.z - g.pz) ** 2;
+      const db = (b.x - g.px) ** 2 + (b.z - g.pz) ** 2;
+      return da - db;
+    });
+    this.enemyPool.forEach((mesh, i) => {
+      const e = live[i];
+      if (!e) {
+        mesh.visible = false;
+        return;
+      }
+      mesh.visible = true;
+      mesh.material = e.elite || e.boss || e.miniboss ? this.eliteMat : this.shamblerMat;
+      mesh.position.set(e.x, e.y + 0.75, e.z);
+      const s = e.boss ? 2.6 : e.miniboss ? 1.7 : e.elite ? 1.3 : 1;
+      mesh.scale.setScalar(s);
+    });
+
+    this.shotPool.forEach((mesh, i) => {
+      const s = g.shots[i];
+      mesh.visible = Boolean(s);
+      if (s) mesh.position.set(s.x, s.y, s.z);
+    });
+
+    this.pickupPool.forEach((mesh, i) => {
+      const p = g.pickups[i];
+      mesh.visible = Boolean(p);
+      if (p) mesh.position.set(p.x, terrainY(g, p.x, p.z) + 0.45, p.z);
+    });
+
+    this.props.clear();
+    for (const it of g.interact) {
+      const color =
+        it.kind === "chest"
+          ? 0xc4a15a
+          : it.kind === "portal"
+            ? 0x66ccff
+            : it.kind === "pot"
+              ? 0x8a5a32
+              : it.kind === "charge"
+                ? 0x6fbf7a
+                : 0x886644;
+      let mesh: THREE.Object3D;
+      if (it.kind === "chest" && this.models.chest) {
+        mesh = this.models.chest.clone(true);
+      } else if (it.kind === "portal") {
+        mesh = new THREE.Mesh(
+          new THREE.TorusGeometry(1.15, 0.12, 8, 18),
+          new THREE.MeshStandardMaterial({ color, emissive: 0x224466 }),
+        );
+      } else {
+        mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.75, 0.75, 0.75),
+          new THREE.MeshStandardMaterial({ color }),
+        );
+      }
+      mesh.position.set(it.x, terrainY(g, it.x, it.z) + 0.45, it.z);
+      this.props.add(mesh);
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+}

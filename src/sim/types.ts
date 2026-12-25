@@ -1,0 +1,199 @@
+import type { OfferRarity, StatId, Bracket } from "../math";
+import type { MapId } from "../data/maps";
+
+export type WeaponInst = {
+  id: string;
+  level: number;
+  dmg: number;
+  size: number;
+  proj: number;
+  kb: number;
+  dur: number;
+  spd: number;
+  bounce: number;
+  crit: number;
+  critDmg: number;
+  cd: number;
+  diceCrit: number;
+  bloodHp: number;
+};
+
+export type TomeInst = { id: string; level: number };
+
+export type Enemy = {
+  id: number;
+  kind: string;
+  x: number;
+  y: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  dmg: number;
+  speed: number;
+  r: number;
+  flying: boolean;
+  elite: boolean;
+  executable: boolean;
+  kb: number;
+  boss: boolean;
+  miniboss: boolean;
+  poison: number;
+  poisonT: number;
+  burnT: number;
+  freezeT: number;
+  stunT: number;
+  mark: number;
+  cursed: number;
+  airborne: number;
+  hitCd: number;
+};
+
+export type Shot = {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  dmg: number;
+  r: number;
+  pierce: number;
+  bounce: number;
+  kb: number;
+  weapon: string;
+  proc: number;
+  homing: boolean;
+  returning: boolean;
+  explode: number;
+  hit: number[];
+};
+
+export type Zone = {
+  x: number;
+  z: number;
+  r: number;
+  life: number;
+  dmg: number;
+  kind: "fire" | "poison" | "mine" | "hole" | "orbit";
+  weapon: string;
+  proc: number;
+  ang?: number;
+};
+
+export type Pickup = {
+  x: number;
+  z: number;
+  kind: "xp" | "gold" | "power";
+  value: number;
+  power?: string;
+};
+
+export type Interact =
+  | { kind: "chest"; x: number; z: number; free: boolean }
+  | { kind: "pot"; x: number; z: number; big: boolean; silver: boolean }
+  | { kind: "charge"; x: number; z: number; charge: number; used: boolean }
+  | { kind: "greed"; x: number; z: number; used: boolean }
+  | { kind: "moai"; x: number; z: number; used: boolean }
+  | { kind: "curse"; x: number; z: number; used: boolean }
+  | { kind: "magnet"; x: number; z: number; used: boolean }
+  | { kind: "challenge"; x: number; z: number; used: boolean }
+  | { kind: "balance"; x: number; z: number; used: boolean }
+  | { kind: "grave"; x: number; z: number; used: boolean }
+  | { kind: "coffin"; x: number; z: number; used: boolean; idx: number }
+  | { kind: "micro"; x: number; z: number; rarity: "common" | "rare" | "epic" | "legendary"; uses: number }
+  | { kind: "vendor"; x: number; z: number; rarity: "common" | "rare" | "epic" | "legendary"; stock: string[] }
+  | { kind: "portal"; x: number; z: number }
+  | { kind: "secret"; x: number; z: number; id: string; used: boolean };
+
+export type Offer =
+  | { kind: "newWeapon"; id: string; rarity: OfferRarity }
+  | { kind: "weapon"; id: string; rarity: OfferRarity }
+  | { kind: "newTome"; id: string; rarity: OfferRarity }
+  | { kind: "tome"; id: string; rarity: OfferRarity };
+
+export type Overlay =
+  | { kind: "none" }
+  | { kind: "level"; offers: Offer[] }
+  | { kind: "chest"; item: string; rarity: string }
+  | { kind: "stats"; offers: { stat: StatId; amount: number; rarity: OfferRarity; bracket: "flat" | "pct" }[] }
+  | { kind: "item"; item: string }
+  | { kind: "vendor"; stock: { id: string; price: number }[] }
+  | { kind: "pause" }
+  | { kind: "dead" }
+  | { kind: "won" };
+
+export type RunPhase = "stage" | "swarm" | "bossmap";
+
+export type GameState = {
+  map: MapId;
+  tier: 1 | 2 | 3;
+  stage: number;
+  seed: number;
+  charId: string;
+  stats: Record<StatId, Bracket>;
+  hp: number;
+  shield: number;
+  level: number;
+  xp: number;
+  gold: number;
+  silverRun: number;
+  kills: number;
+  weapons: WeaponInst[];
+  tomes: TomeInst[];
+  items: Record<string, number>;
+  banned: string[];
+  px: number;
+  py: number;
+  pz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  yaw: number;
+  grounded: boolean;
+  jumpsLeft: number;
+  enemies: Enemy[];
+  shots: Shot[];
+  zones: Zone[];
+  pickups: Pickup[];
+  interact: Interact[];
+  overlay: Overlay;
+  phase: RunPhase;
+  stageT: number;
+  runT: number;
+  swarmT: number;
+  bossCurses: number;
+  chestsOpened: number;
+  potsBroken: number;
+  lastKillChest: number;
+  lastPower: number;
+  refreshUsed: number;
+  skipUsed: number;
+  banishUsed: number;
+  nextEnemy: number;
+  spawnBudget: number;
+  scriptFired: string[];
+  minibossDeck: string[];
+  firstEliteChest: boolean;
+  usedItem: boolean;
+  usedPower: boolean;
+  usedShrine: boolean;
+  noHitT: number;
+  flexStacks: number;
+  flexCd: number;
+  charge: number;
+  markCd: number;
+  hoardT: number;
+  hoardGap: number;
+  idleT: number;
+  stillDmg: number;
+  powerT: Record<string, number>;
+  fatalSaves: number;
+  microwaveStreak: string;
+  microwaveCount: number;
+  clock: number;
+  over: boolean;
+  challenge: string | null;
+  bossPhase: number;
+  stageBossUp: boolean;
+};

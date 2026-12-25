@@ -1,0 +1,20 @@
+{
+  "name": "dead-frequency",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "tsx --test tests/*.test.ts",
+    "assets": "blender -b -P scripts/make_assets.py"
+  },
+  "dependencies": {
+    "@types/three": "^0.188.0",
+    "three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
