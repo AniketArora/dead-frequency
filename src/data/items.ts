@@ -54,7 +54,7 @@ export const ITEMS: ItemDef[] = [
   I("bob", "Ghost Buddy", "epic", "bob"),
   I("boblight", "Sweep Lamp", "epic", "boblight"),
   I("ccgreen", "Green Card", "epic", "ccgreen", { defaultUnlock: true }),
-  I("cursedgloves", "Hex Gloves", "epic", "cursedgloves", { stats: [{ id: "difficulty", flat: 0.1 }, { id: "maxHp", pct: -0.2 }] }),
+  I("cursedgloves", "Hex Gloves", "epic", "cursedgloves", { stats: [{ id: "difficulty", flat: 0.1 }] }),
   I("demonsoul", "Kill Brand", "epic", "demonsoul"),
   I("eagle", "Launch Claw", "epic", "eagle"),
   I("goggles", "Panic Sights", "epic", "goggles"),

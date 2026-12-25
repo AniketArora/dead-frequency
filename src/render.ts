@@ -127,15 +127,17 @@ export class View {
     this.skinColor = skin;
     this.hatColor = hat;
     if (this.player.children.length === 0) return;
-    this.player.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || mesh === this.hatMesh) return;
-      const src = mesh.material as THREE.MeshStandardMaterial;
-      if (!src || !("color" in src)) return;
-      const mat = src.clone();
-      mat.color = src.color.clone().lerp(new THREE.Color(skin), 0.45);
-      mesh.material = mat;
-    });
+    if (skin !== 0x3f4a30) {
+      this.player.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || mesh === this.hatMesh) return;
+        const src = mesh.material as THREE.MeshStandardMaterial;
+        if (!src || !("color" in src)) return;
+        const mat = src.clone();
+        mat.color = src.color.clone().lerp(new THREE.Color(skin), 0.45);
+        mesh.material = mat;
+      });
+    }
     if (this.hatMesh) {
       this.player.remove(this.hatMesh);
       this.hatMesh = null;
@@ -249,11 +251,6 @@ export class View {
       } else {
         mesh.position.set(e.x, e.y, e.z);
         mesh.rotation.y = Math.atan2(g.px - e.x, g.pz - e.z);
-        mesh.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) {
-            (o as THREE.Mesh).material = e.elite || e.boss || e.miniboss ? this.eliteMat : this.shamblerMat;
-          }
-        });
       }
       const s = (e.boss ? 2.6 : e.miniboss ? 1.7 : e.elite ? 1.3 : 1) * (g.challenge ? (CHALLENGE_BY_ID[g.challenge]?.enemySize ?? 1) : 1);
       mesh.scale.setScalar(s);
@@ -268,7 +265,11 @@ export class View {
     this.pickupPool.forEach((mesh, i) => {
       const p = g.pickups[i];
       mesh.visible = Boolean(p);
-      if (p) mesh.position.set(p.x, terrainY(g, p.x, p.z) + 0.45, p.z);
+      if (p) {
+        mesh.position.set(p.x, terrainY(g, p.x, p.z) + 0.45, p.z);
+        const mat = mesh.material as THREE.MeshBasicMaterial;
+        mat.color.setHex(p.kind === "gold" ? 0xe0c040 : p.kind === "power" ? 0xff6a3a : 0x8fd4ff);
+      }
     });
 
     this.props.clear();

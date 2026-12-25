@@ -2,7 +2,7 @@
 
 Mobile browser bullet heaven. You move and jump. Weapons fire on their own. Kills drop XP. Level-ups offer weapons and tomes. Gold opens chests. Stages end in a boss or a timer, then a final swarm and a portal.
 
-The look is original military horror: fog, bunker walls, shamblers. No Call of Duty or Megabonk assets.
+The look is original military horror: fog, bunker walls, shamblers. No Call of Duty or Megabonk assets. A stage starts with one enemy type. Every 60 seconds one more type joins the spawn pool, drawn from the types whose earliest time has passed.
 
 ## Play
 
@@ -13,7 +13,7 @@ npm run dev
 
 Open the local URL. Add `?fast=1` to run stage clocks at 8x.
 
-Pick an operator, map, tier, and optional challenge, then Deploy. Locker equips hats and skins. Armory spends Silver, including Boombox music after every yard boombox is on. Tier 1 plays one stage, Tier 2 plays two, Tier 3 plays three. After the last stage you fight the final boss, then take the portal. Hats and skins are cosmetic. Rank uses 2000 XP per rank because the source pages do not give the rank formula. Character buy prices are the same kind of labeled default.
+Pick an operator, map, tier, and optional challenge, then Deploy. Locker equips hats and skins. Armory spends Silver, including Boombox music after every yard boombox is on. Tier 1 plays one stage, Tier 2 plays two, Tier 3 plays three. After the last stage you fight the final boss, then take the portal. Hats and skins are cosmetic. Rank uses 2000 XP per rank because the source pages do not give the rank formula. Character buy prices are the same kind of labeled default. Ghost Wrap's post-evade speed burst is +30% for its listed duration, because the source pages name the burst without a speed number. Panic Cloak's speed stacks last 2 seconds, because the source pages name the stacks without a duration.
 
 Touch: left stick moves, Jump, Slam, Use, and Flex on Titan. Desktop: WASD, Space, Shift, E, F.
 

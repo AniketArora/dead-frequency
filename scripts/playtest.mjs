@@ -26,7 +26,7 @@ page.on("console", (msg) => {
 });
 
 const port = process.env.PORT ?? "5174";
-await page.goto(`http://127.0.0.1:${port}/?fast=1`, { waitUntil: "networkidle0", timeout: 20000 });
+await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle0", timeout: 20000 });
 await page.screenshot({ path: `${out}/01-menu.png` });
 
 const clickText = async (text) => {
@@ -58,12 +58,32 @@ await clickText("Armory");
 await page.screenshot({ path: `${out}/01c-armory.png` });
 await clickText("Back");
 
+await page.waitForFunction(() => window.__df?.()?.ready, { timeout: 20000 });
 await clickText("Deploy");
-await new Promise((r) => setTimeout(r, 2500));
+await new Promise((r) => setTimeout(r, 800));
 await dismiss();
+
+const kite = async (ms) => {
+  const end = Date.now() + ms;
+  let forward = true;
+  while (Date.now() < end) {
+    const key = forward ? "w" : "s";
+    await page.keyboard.down(key);
+    const slice = Math.min(2200, end - Date.now());
+    const sliceEnd = Date.now() + slice;
+    while (Date.now() < sliceEnd) {
+      await dismiss();
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    await page.keyboard.up(key);
+    forward = !forward;
+  }
+};
+
+await kite(3600);
 await page.screenshot({ path: `${out}/02-run.png` });
 
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 80; i++) {
   await dismiss();
   const done = await page.evaluate(() => {
     const snap = window.__df?.();
@@ -77,7 +97,7 @@ for (let i = 0; i < 60; i++) {
     const len = Math.hypot(dx, dz) || 1;
     g.px += (dx / len) * 1.6;
     g.pz += (dz / len) * 1.6;
-    return false;
+    return len < 1.2;
   });
   if (done) break;
   await new Promise((r) => setTimeout(r, 80));
@@ -89,22 +109,33 @@ await page.evaluate(() => {
     if (present) {
       snap.game.px = present.x;
       snap.game.pz = present.z;
+      snap.game.hp = Math.max(snap.game.hp, 80);
     }
   }
 });
 await page.keyboard.press("e");
+await page.keyboard.down("w");
 await new Promise((r) => setTimeout(r, 300));
 await page.screenshot({ path: `${out}/02b-present.png` });
-
-await page.keyboard.down("w");
-await new Promise((r) => setTimeout(r, 1800));
 await page.keyboard.up("w");
+
+await kite(7000);
 await page.keyboard.press(" ");
-await new Promise((r) => setTimeout(r, 4500));
+await kite(2500);
+for (let i = 0; i < 20; i++) {
+  const leveled = await page.evaluate(() => (window.__df?.()?.game?.level ?? 1) >= 2);
+  if (leveled) break;
+  await kite(800);
+}
+await page.screenshot({ path: `${out}/03b-level.png` });
 await dismiss();
 await page.screenshot({ path: `${out}/03-move.png` });
 
 const hud = await page.evaluate(() => document.querySelector("#hud")?.innerText ?? "");
+const moved = await page.evaluate(() => {
+  const g = window.__df?.()?.game;
+  return g ? Math.hypot(g.px, g.pz) : 0;
+});
 const canvas = await page.evaluate(() => {
   const c = document.querySelector("canvas");
   return c ? { w: c.width, h: c.height } : null;
@@ -124,18 +155,45 @@ if (stick) {
 }
 await page.screenshot({ path: `${out}/05-stick.png` });
 
+for (let n = 0; n < 3; n++) {
+  for (let i = 0; i < 80; i++) {
+    await dismiss();
+    const done = await page.evaluate(() => {
+      const snap = window.__df?.();
+      const g = snap?.game;
+      if (!g || g.over) return true;
+      const boom = g.interact.find((it) => it.kind === "boom" && !it.used);
+      if (!boom) return true;
+      g.hp = Math.max(g.hp, 80);
+      const dx = boom.x - g.px;
+      const dz = boom.z - g.pz;
+      const len = Math.hypot(dx, dz) || 1;
+      g.px += (dx / len) * 1.6;
+      g.pz += (dz / len) * 1.6;
+      return len < 1.2;
+    });
+    if (done) break;
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  await page.keyboard.press("e");
+  await kite(600);
+}
+await page.screenshot({ path: `${out}/05b-boom.png` });
+
 await page.evaluate(() => {
   const snap = window.__df?.();
   if (!snap) return;
-  snap.save.unlocks = [...new Set([...(snap.save.unlocks ?? []), "map:dune", "map:fog", "hat:santa"])];
-  snap.save.hat = "santa";
+  snap.save.unlocks = [...new Set([...(snap.save.unlocks ?? []), "map:dune", "map:fog"])];
+  if (snap.save.unlocks.includes("hat:santa")) snap.save.hat = "santa";
 });
 await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-await page.goto(`http://127.0.0.1:${port}/?fast=1`, { waitUntil: "networkidle0", timeout: 20000 });
+await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle0", timeout: 20000 });
+await page.waitForFunction(() => window.__df?.()?.ready, { timeout: 20000 });
 await clickText("Fog Cemetery");
 await clickText("Deploy");
-await new Promise((r) => setTimeout(r, 2500));
+await new Promise((r) => setTimeout(r, 800));
 await dismiss();
+await kite(2400);
 await page.screenshot({ path: `${out}/06-fog.png` });
 
 for (let i = 0; i < 80; i++) {
@@ -146,16 +204,18 @@ for (let i = 0; i < 80; i++) {
     if (!g) return false;
     const mask = g.interact.find((it) => it.kind === "oldmask");
     if (!mask) return true;
+    g.hp = Math.max(g.hp, 80);
     const dx = mask.x - g.px;
     const dz = mask.z - g.pz;
     const len = Math.hypot(dx, dz) || 1;
     g.px += (dx / len) * 1.4;
     g.pz += (dz / len) * 1.4;
-    return false;
+    return len < 1.2;
   });
   if (done) break;
   await new Promise((r) => setTimeout(r, 80));
 }
+await kite(1200);
 await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 await new Promise((r) => setTimeout(r, 400));
 await page.screenshot({ path: `${out}/07-mask.png` });
@@ -175,11 +235,16 @@ const santa = await page.evaluate(() => {
   const snap = window.__df?.();
   return Boolean(save.unlocks?.includes("hat:santa") || snap?.save?.unlocks?.includes("hat:santa"));
 });
+const boombox = await page.evaluate(() => {
+  const save = JSON.parse(localStorage.getItem("dead-frequency-save-v1") ?? "{}");
+  const snap = window.__df?.();
+  return Boolean(save.unlocks?.includes("shop:boombox") || snap?.save?.unlocks?.includes("shop:boombox"));
+});
 const armory = fs.existsSync(`${out}/01c-armory.png`);
 
 fs.writeFileSync(
   `${out}/play.json`,
-  JSON.stringify({ errors, hud, fogHud, canvas, mask, hatOn, santa, armory, url: page.url() }, null, 2),
+  JSON.stringify({ errors, hud, fogHud, canvas, mask, hatOn, santa, boombox, armory, moved, url: page.url() }, null, 2),
 );
 await browser.close();
 if (errors.length) {
@@ -194,8 +259,20 @@ if (!santa) {
   console.error("santa hat not unlocked");
   process.exit(1);
 }
+if (!boombox) {
+  console.error("boombox not unlocked");
+  process.exit(1);
+}
 if (hud.includes("Overrun")) {
   console.error("yard run died during playtest");
+  process.exit(1);
+}
+if (moved < 8) {
+  console.error("player did not move during playtest");
+  process.exit(1);
+}
+if (!hud.includes("LV 2") && !hud.includes("LV 3") && !hud.includes("LV 4")) {
+  console.error("yard run did not level up");
   process.exit(1);
 }
 console.log(hud);

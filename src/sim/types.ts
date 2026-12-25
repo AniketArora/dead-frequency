@@ -43,6 +43,7 @@ export type Enemy = {
   freezeT: number;
   stunT: number;
   mark: number;
+  blood: number;
   cursed: number;
   airborne: number;
   hitCd: number;
@@ -81,10 +82,11 @@ export type Zone = {
   r: number;
   life: number;
   dmg: number;
-  kind: "fire" | "poison" | "mine" | "hole" | "orbit" | "hazard" | "tornado" | "lift" | "lamp";
+  kind: "fire" | "poison" | "mine" | "hole" | "orbit" | "hazard" | "tornado" | "lift" | "lamp" | "cone" | "beam";
   weapon: string;
   proc: number;
   ang?: number;
+  spd?: number;
 };
 
 export type Pickup = {
@@ -192,6 +194,7 @@ export type GameState = {
   banishUsed: number;
   nextEnemy: number;
   spawnBudget: number;
+  spawnPool: string[];
   scriptFired: string[];
   minibossDeck: string[];
   firstEliteChest: boolean;
@@ -238,7 +241,15 @@ export type GameState = {
   goldKey: boolean;
   sandstormUntil: number;
   eggFrogs: number[];
+  eggPacks: number[][];
   boomOn: number;
+  diceUps: number;
+  diceT: number;
+  daggerCd: number;
+  glovesCd: number;
+  tickHeal: number;
+  cloakStacks: number;
+  cannonFired: number;
   inVault: boolean;
   xpGained: number;
   armorBlocked: number;

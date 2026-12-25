@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buyReadyChar, completeQuest, defaultSave } from "../src/save.ts";
-import { pickOffer, startRun, step, tryUse } from "../src/sim/game.ts";
+import { finalStat } from "../src/math.ts";
+import { buyVendor, pickOffer, startRun, step, tryUse } from "../src/sim/game.ts";
 
 test("run starts with a weapon and spawns the horde", () => {
   const save = defaultSave();
@@ -203,6 +204,164 @@ test("Fog Cemetery last portal places boss-room lamps", () => {
   tryUse(g, save);
   assert.equal(g.phase, "bossmap");
   assert.equal(g.zones.filter((z) => z.kind === "lamp").length, 4);
+});
+
+test("Damage Tome level 10 multiplies damage by 1.80", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  g.overlay = { kind: "level", offers: [{ kind: "newTome", id: "damage", rarity: "common" }] };
+  pickOffer(g, 0, save);
+  for (let i = 0; i < 9; i++) {
+    g.overlay = { kind: "level", offers: [{ kind: "tome", id: "damage", rarity: "common" }] };
+    pickOffer(g, 0, save);
+  }
+  assert.equal(g.tomes.find((t) => t.id === "damage")?.level, 10);
+  assert.ok(Math.abs(g.stats.damage.mul - 1.8) < 0.001);
+});
+
+test("two Hex Gloves leave 64 max HP", () => {
+  const save = defaultSave();
+  save.unlocks.push("item:cursedgloves");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  buyVendor(g, "cursedgloves", 0, save);
+  buyVendor(g, "cursedgloves", 0, save);
+  assert.equal(g.items.cursedgloves, 2);
+  assert.ok(Math.abs(finalStat("maxHp", g.stats.maxHp) - 64) < 0.01);
+});
+
+test("Combat Knife attacks about 0.8 times a second", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  g.weapons = [{ id: "sword", level: 1, dmg: 11, size: 1, proj: 1, kb: 2, dur: 0.5, spd: 1, bounce: 0, crit: 0, critDmg: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  g.projectilesFired = 0;
+  for (let i = 0; i < 300; i++) {
+    g.hp = 100;
+    g.enemies = [];
+    g.overlay = { kind: "none" };
+    step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  }
+  assert.ok(g.projectilesFired >= 7 && g.projectilesFired <= 9);
+});
+
+test("each frog egg pays its own chest", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  const eggs = g.interact.filter((it) => it.kind === "egg");
+  assert.ok(eggs.length >= 2);
+  const killFrogs = () => {
+    for (const e of g.enemies.filter((row) => row.kind === "frog")) {
+      e.hp = 1e-9;
+      e.poison = 1;
+      e.poisonT = 5;
+    }
+    step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  };
+  g.px = eggs[0].x;
+  g.pz = eggs[0].z;
+  tryUse(g, save);
+  killFrogs();
+  const afterFirst = g.interact.filter((it) => it.kind === "chest" && it.free).length;
+  g.px = eggs[1].x;
+  g.pz = eggs[1].z;
+  tryUse(g, save);
+  killFrogs();
+  const afterSecond = g.interact.filter((it) => it.kind === "chest" && it.free).length;
+  assert.equal(afterSecond, afterFirst + 1);
+});
+
+test("Fog Cemetery final boss moves at speed 10", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 3 });
+  g.vaultOpened = true;
+  g.phase = "swarm";
+  g.interact.push({ kind: "portal", x: g.px, z: g.pz });
+  tryUse(g, save);
+  const boss = g.enemies.find((e) => e.kind === "final");
+  assert.equal(g.phase, "bossmap");
+  assert.equal(boss?.speed, 10);
+});
+
+test("boomboxes must all be activated on the same stage", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 2, charId: "scout", save, clock: 1, seed: 3 });
+  const booms = g.interact.filter((it) => it.kind === "boom");
+  assert.ok(booms.length >= 2);
+  g.px = booms[0].x;
+  g.pz = booms[0].z;
+  tryUse(g, save);
+  g.px = booms[1].x;
+  g.pz = booms[1].z;
+  tryUse(g, save);
+  g.phase = "swarm";
+  g.px = 0;
+  g.pz = 0;
+  g.interact.push({ kind: "portal", x: 0, z: 0 });
+  tryUse(g, save);
+  assert.equal(g.stage, 2);
+  const next = g.interact.find((it) => it.kind === "boom");
+  assert.ok(next);
+  g.px = next!.x;
+  g.pz = next!.z;
+  tryUse(g, save);
+  assert.equal(save.unlocks.includes("shop:boombox"), false);
+});
+
+test("killing the yard bush unlocks Lang", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  const bush = g.interact.find((it) => it.kind === "secret" && it.id === "bush");
+  assert.ok(bush);
+  g.px = bush!.x;
+  g.pz = bush!.z;
+  tryUse(g, save);
+  const foe = g.enemies.find((e) => e.kind === "bush");
+  assert.ok(foe);
+  foe!.hp = 1e-9;
+  foe!.poison = 1;
+  foe!.poisonT = 5;
+  step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  assert.ok(save.quests.includes("q-marksman"));
+});
+
+test("holding north keeps Rook alive before the yard wall", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 7 });
+  for (let i = 0; i < 8 * 30; i++) {
+    if (g.overlay.kind === "level" || g.overlay.kind === "offer") pickOffer(g, 0, save);
+    step(g, { mx: 0, mz: 1, jump: false, slam: false, flex: false }, 1 / 30, save);
+  }
+  assert.equal(g.over, false);
+  assert.ok(g.hp > 40);
+  assert.ok(Math.abs(g.pz) < 80);
+});
+
+test("kiting still pulls kill XP and gold onto the player", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 7 });
+  for (let i = 0; i < 12 * 30; i++) {
+    if (g.overlay.kind === "level" || g.overlay.kind === "offer") pickOffer(g, 0, save);
+    step(g, { mx: 0, mz: 1, jump: false, slam: false, flex: false }, 1 / 30, save);
+  }
+  assert.ok(g.kills >= 3);
+  assert.ok(g.gold > 0);
+  assert.ok(g.xp > 0 || g.level > 1);
+  assert.ok(g.pickups.length < g.kills);
+});
+
+test("the yard spawn pool starts on shamblers and adds one type each minute", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 9 });
+  g.enemies = [];
+  g.spawnBudget = 20;
+  for (let i = 0; i < 30; i++) step(g, { mx: 1, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  assert.deepEqual([...new Set(g.enemies.filter((e) => !e.ally).map((e) => e.kind))], ["shambler"]);
+  g.stageT = 60;
+  g.enemies = [];
+  g.spawnBudget = 40;
+  step(g, { mx: 1, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  assert.equal(g.spawnPool.length, 2);
+  assert.equal(g.spawnPool[0], "shambler");
+  assert.ok(g.enemies.some((e) => e.kind === g.spawnPool[1]));
 });
 
 test("challenge shrine fights pay a chest only after the pack dies", () => {

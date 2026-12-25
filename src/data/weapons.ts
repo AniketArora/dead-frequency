@@ -64,6 +64,32 @@ export type WeaponDef = {
   lines: UpgradeLine[];
   defaultUnlock: boolean;
   freeBurst: number;
+  burst: number;
+  minGap: number;
+};
+
+const BURST: Record<string, number> = {
+  rang: 0.895,
+  hole: 1.5,
+  blood: 0.015,
+  bone: 1.008,
+  corrupt: 0.813,
+  execute: 0.813,
+  dice: 0.993,
+  fireball: 0.993,
+  hero: 0.743,
+  katana: 0.501,
+  lightning: 0.308,
+  mine: 1,
+  flask: 0.986,
+  revolver: 1.1,
+  scythe: 1.476,
+  shotgun: 1,
+  rocket: 0.999,
+  sniper: 1,
+  sword: 0.5,
+  tornado: 0.986,
+  dagger: 1.113,
 };
 
 const W = (
@@ -98,6 +124,12 @@ const W = (
   lines: extra.lines,
   defaultUnlock: extra.defaultUnlock ?? false,
   freeBurst: extra.freeBurst ?? 99,
+  burst: extra.burst ?? BURST[id] ?? 0,
+  minGap:
+    extra.minGap ??
+    ((extra.freeBurst ?? 99) < 99 && (extra.freeBurst ?? 99) > 0 && (extra.burst ?? BURST[id] ?? 0) > 0
+      ? (extra.burst ?? BURST[id] ?? 0) / (extra.freeBurst ?? 99)
+      : 0),
 });
 
 export const WEAPONS: WeaponDef[] = [
@@ -170,7 +202,7 @@ export const WEAPONS: WeaponDef[] = [
     dur: 2, durCap: 5, speed: 0.5, usesDur: true, usesSpd: true, defaultUnlock: true, freeBurst: 6,
     lines: [{ stat: "dmg", add: 2.5 }, { stat: "size", pct: 0.16 }, { stat: "proj", add: 1 }, { stat: "spd", pct: 0.2 }],
   }),
-  W("trail", "Incendiary Trail", "trail", 5, 1, 0.35, 0.8, {
+  W("trail", "Incendiary Trail", "trail", 5, 1, 0, 0.8, {
     defaultUnlock: true,
     dur: 1.5, durCap: 8, kb: 0, usesDur: true, usesSpd: false, usesKb: false, freeBurst: 0,
     lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.15 }, { stat: "proj", add: 1 }, { stat: "dur", pct: 0.12 }],

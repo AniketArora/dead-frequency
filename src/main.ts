@@ -75,6 +75,10 @@ function menu(): void {
     b.textContent = ready ? `${c.name} buy` : locked ? `${c.name} locked` : `${c.name} r${rankOf(save, c.id)}`;
     b.disabled = locked && !ready;
     b.onclick = () => {
+      if (ready) {
+        armory();
+        return;
+      }
       charId = c.id;
       menu();
     };
@@ -110,7 +114,7 @@ function menu(): void {
     menu();
   };
   chals.append(none);
-  for (const c of CHALLENGES.filter((row) => row.map === mapId && row.tier === tier)) {
+  for (const c of CHALLENGES.filter((row) => row.map === mapId && (mapId === "fog" || row.tier === tier))) {
     const locked = save.challenges < c.needs || (c.prev !== "" && (save.counters[c.prev] ?? 0) < 1);
     const b = document.createElement("button");
     b.className = "card" + (c.id === challengeId ? " sel" : "");
@@ -137,10 +141,11 @@ function armory(): void {
     const price = item.prices[lvl];
     const b = document.createElement("button");
     b.className = "card";
-    b.textContent = price == null ? `${item.name} max` : `${item.name} ${price}`;
+    const gated = Boolean(item.unlockQuests[lvl] && save.quests.length < item.unlockQuests[lvl]);
+    b.textContent = price == null ? `${item.name} max` : gated ? `${item.name} locked` : `${item.name} ${price}`;
+    b.disabled = gated || price == null;
     b.onclick = () => {
-      if (price == null || save.silver < price) return;
-      if (item.unlockQuests[lvl] && save.quests.length < item.unlockQuests[lvl]) return;
+      if (price == null || save.silver < price || gated) return;
       save.silver -= price;
       save.shop[item.id] = lvl + 1;
       save.purchased++;
@@ -273,7 +278,9 @@ function playTrack(id: string): void {
 }
 
 function deploy(): void {
-  game = startRun({ map: mapId, tier, charId, save, clock, challenge: challengeId });
+  const ch = CHARACTERS.find((c) => c.id === charId);
+  if (!ch || (ch.unlock !== "default" && !hasUnlock(save, `char:${charId}`))) return;
+  game = startRun({ map: mapId, tier: mapId === "fog" ? 3 : tier, charId, save, clock, challenge: challengeId });
   const skin = SKINS.find((s) => s.id === save.skins[charId]);
   const hat = HATS.find((h) => h.id === save.hat);
   view.dress(skin?.color ?? 0x3f4a30, hat?.color ?? 0);
@@ -582,7 +589,11 @@ function loop(now: number): void {
   requestAnimationFrame(loop);
 }
 
-(window as unknown as { __df: () => { game: GameState | null; save: SaveData } }).__df = () => ({ game, save });
+(window as unknown as { __df: () => { game: GameState | null; save: SaveData; ready: boolean } }).__df = () => ({
+  game,
+  save,
+  ready: view.ready,
+});
 
 menu();
 requestAnimationFrame(loop);
