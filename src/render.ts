@@ -11,6 +11,7 @@ export class View {
   camera = new THREE.PerspectiveCamera(58, 1, 0.1, 240);
   player: THREE.Group;
   enemyPool: THREE.Object3D[] = [];
+  bossPool: THREE.Object3D[] = [];
   shamblerMat = new THREE.MeshStandardMaterial({
     color: 0x8aa35c,
     roughness: 0.75,
@@ -81,7 +82,7 @@ export class View {
   }
 
   async loadModels(): Promise<void> {
-    const names = ["soldier", "zombie", "chest", "wall", "tower", "barrel", "crate", "grave", "pumpkin", "mask"];
+    const names = ["soldier", "zombie", "boss", "chest", "wall", "tower", "barrel", "crate", "grave", "pumpkin", "mask"];
     for (const name of names) {
       try {
         const gltf = await this.loader.loadAsync(`/models/${name}.glb`);
@@ -116,11 +117,20 @@ export class View {
     if (this.models.zombie) {
       while (this.horde.children.length) this.horde.remove(this.horde.children[0]);
       this.enemyPool = [];
+      this.bossPool = [];
       for (let i = 0; i < 120; i++) {
         const body = this.models.zombie.clone(true);
         body.visible = false;
         this.enemyPool.push(body);
         this.horde.add(body);
+      }
+      if (this.models.boss) {
+        for (let i = 0; i < 8; i++) {
+          const body = this.models.boss.clone(true);
+          body.visible = false;
+          this.bossPool.push(body);
+          this.horde.add(body);
+        }
       }
     }
     this.ready = true;
@@ -285,8 +295,9 @@ export class View {
       const db = (b.x - g.px) ** 2 + (b.z - g.pz) ** 2;
       return da - db;
     });
-    this.enemyPool.forEach((mesh, i) => {
-      const e = live[i];
+    const bosses = this.bossPool.length ? live.filter((e) => e.boss) : [];
+    const rest = this.bossPool.length ? live.filter((e) => !e.boss) : live;
+    const place = (mesh: THREE.Object3D, e: (typeof live)[number] | undefined) => {
       if (!e) {
         mesh.visible = false;
         return;
@@ -299,9 +310,11 @@ export class View {
         mesh.position.set(e.x, e.y, e.z);
         mesh.rotation.y = Math.atan2(g.px - e.x, g.pz - e.z);
       }
-      const s = (e.boss ? 2.6 : e.miniboss ? 1.7 : e.elite ? 1.3 : 1) * (g.challenge ? (CHALLENGE_BY_ID[g.challenge]?.enemySize ?? 1) : 1);
+      const s = (e.boss ? 1.55 : e.miniboss ? 1.7 : e.elite ? 1.3 : 1) * (g.challenge ? (CHALLENGE_BY_ID[g.challenge]?.enemySize ?? 1) : 1);
       mesh.scale.setScalar(s);
-    });
+    };
+    this.enemyPool.forEach((mesh, i) => place(mesh, rest[i]));
+    this.bossPool.forEach((mesh, i) => place(mesh, bosses[i]));
 
     this.shotPool.forEach((mesh, i) => {
       const shot = g.shots[i];
