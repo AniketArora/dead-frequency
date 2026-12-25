@@ -46,6 +46,10 @@ export type Enemy = {
   cursed: number;
   airborne: number;
   hitCd: number;
+  attackCd: number;
+  challenge: boolean;
+  ally: boolean;
+  life: number;
 };
 
 export type Shot = {
@@ -90,8 +94,8 @@ export type Pickup = {
 };
 
 export type Interact =
-  | { kind: "chest"; x: number; z: number; free: boolean }
-  | { kind: "pot"; x: number; z: number; big: boolean; silver: boolean }
+  | { kind: "chest"; x: number; z: number; free: boolean; vault?: boolean }
+  | { kind: "pot"; x: number; z: number; big: boolean; silver: boolean; pumpkin: boolean; vault: boolean }
   | { kind: "charge"; x: number; z: number; charge: number; used: boolean }
   | { kind: "greed"; x: number; z: number; used: boolean }
   | { kind: "moai"; x: number; z: number; used: boolean }
@@ -104,7 +108,19 @@ export type Interact =
   | { kind: "micro"; x: number; z: number; rarity: "common" | "rare" | "epic" | "legendary"; uses: number }
   | { kind: "vendor"; x: number; z: number; rarity: "common" | "rare" | "epic" | "legendary"; stock: string[] }
   | { kind: "portal"; x: number; z: number }
-  | { kind: "secret"; x: number; z: number; id: string; used: boolean };
+  | { kind: "secret"; x: number; z: number; id: string; used: boolean }
+  | { kind: "crypt"; x: number; z: number; used: boolean }
+  | { kind: "cryptkey"; x: number; z: number }
+  | { kind: "egg"; x: number; z: number; used: boolean }
+  | { kind: "boom"; x: number; z: number; used: boolean }
+  | { kind: "present"; x: number; z: number; used: boolean }
+  | { kind: "tumble"; x: number; z: number; vx: number; vz: number }
+  | { kind: "goldkey"; x: number; z: number };
+
+export type OverlayBalance = {
+  up: StatId;
+  down: StatId;
+};
 
 export type Offer =
   | { kind: "newWeapon"; id: string; rarity: OfferRarity }
@@ -119,6 +135,7 @@ export type Overlay =
   | { kind: "stats"; offers: { stat: StatId; amount: number; rarity: OfferRarity; bracket: "flat" | "pct" }[] }
   | { kind: "item"; item: string }
   | { kind: "vendor"; stock: { id: string; price: number }[] }
+  | { kind: "balance"; trade: OverlayBalance }
   | { kind: "pause" }
   | { kind: "dead" }
   | { kind: "won" };
@@ -196,4 +213,26 @@ export type GameState = {
   challenge: string | null;
   bossPhase: number;
   stageBossUp: boolean;
+  saveRuns: number;
+  swarmEventUntil: number;
+  swarmEventEnemy: string;
+  miniEventUntil: number;
+  challengeFight: boolean;
+  projectilesFired: number;
+  lifestealHealed: number;
+  bloodHits: number;
+  chargesDone: number;
+  chargeLeft: boolean;
+  chaosStages: number;
+  miniSpawnAt: number;
+  bossSpawnAt: number;
+  bossTookDamage: boolean;
+  vaultLeft: number;
+  vaultOpened: boolean;
+  cryptKey: boolean;
+  goldKey: boolean;
+  sandstormUntil: number;
+  eggFrogs: number[];
+  boomOn: number;
+  inVault: boolean;
 };

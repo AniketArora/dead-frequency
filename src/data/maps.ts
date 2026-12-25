@@ -24,6 +24,7 @@ export type MapDef = {
   charges: number;
   greeds: number;
   pots: number;
+  silverPots: number;
   pumpkins: boolean;
   fog: number;
   ground: number;
@@ -68,6 +69,7 @@ export const MAPS: MapDef[] = [
     charges: 15,
     greeds: 8,
     pots: 55,
+    silverPots: 7,
     pumpkins: false,
     fog: 0x243024,
     ground: 0x3d4a32,
@@ -77,15 +79,15 @@ export const MAPS: MapDef[] = [
     unlock: "default",
     enemies: [
       E("shambler", "Shambler", 7, 15, 5, 1, 0),
-      E("runner", "Runner", 6, 8, 6.5, 0.75, 0),
-      E("crawler", "Crawler", 10, 15, 6.5, 1, 0, { flying: true }),
-      E("bloater", "Bloater", 18, 30, 6, 1.5, 0),
-      E("bonewalker", "Bonewalker", 20, 20, 5.5, 1, 0),
-      E("ghoul", "Ghoul", 9, 12, 9, 1, 0),
-      E("husk", "Husk", 20, 20, 5, 1.5, 90, { kb: 1 }),
-      E("plated", "Plated Dead", 30, 25, 4, 1.5, 90),
-      E("tank", "Riot Corpse", 40, 30, 5, 2, 180, { kb: 1 }),
-      E("brute", "Yard Brute", 15, 25, 5.5, 1.25, 0),
+      E("runner", "Runner", 6, 8, 6.5, 0.75, 60),
+      E("crawler", "Crawler", 10, 15, 6.5, 1, 120, { flying: true }),
+      E("bloater", "Bloater", 18, 30, 6, 1.5, 180),
+      E("bonewalker", "Bonewalker", 20, 20, 5.5, 1, 240),
+      E("ghoul", "Ghoul", 9, 12, 9, 1, 300),
+      E("husk", "Husk", 20, 20, 5, 1.5, 360, { kb: 1 }),
+      E("plated", "Plated Dead", 30, 25, 4, 1.5, 420),
+      E("tank", "Riot Corpse", 40, 30, 5, 2, 480, { kb: 1 }),
+      E("brute", "Yard Brute", 15, 25, 5.5, 1.25, 540),
     ],
   },
   {
@@ -98,6 +100,7 @@ export const MAPS: MapDef[] = [
     charges: 15,
     greeds: 8,
     pots: 55,
+    silverPots: 7,
     pumpkins: false,
     fog: 0x3a3224,
     ground: 0x6a5838,
@@ -107,15 +110,15 @@ export const MAPS: MapDef[] = [
     unlock: "dune",
     enemies: [
       E("mummy", "Wrapped Dead", 8, 13, 5.5, 1, 0),
-      E("scorpion", "Ash Scorpion", 16, 20, 7, 1.2, 0),
-      E("dustbone", "Dust Bone", 16, 22, 6.5, 2, 0),
-      E("tumble", "Bone Roller", 7, 9, 11, 1, 0),
-      E("wisp", "Sand Wisp", 8, 13, 7.5, 1, 0, { flying: true }),
-      E("spitter", "Cactus Spit", 15, 30, 5, 1, 0),
-      E("wraparmor", "Plated Wrap", 25, 16, 4.5, 3, 90),
-      E("mummyTank", "Tomb Tank", 45, 30, 5, 2, 180, { kb: 1 }),
-      E("midsorp", "Ridge Scorpion", 30, 30, 6.5, 1.1, 180),
-      E("ancient", "Ancient Wrap", 70, 40, 5, 2.5, 360, { kb: 1 }),
+      E("scorpion", "Ash Scorpion", 16, 20, 7, 1.2, 60),
+      E("dustbone", "Dust Bone", 16, 22, 6.5, 2, 120),
+      E("tumble", "Bone Roller", 7, 9, 11, 1, 180),
+      E("wisp", "Sand Wisp", 8, 13, 7.5, 1, 240, { flying: true }),
+      E("spitter", "Cactus Spit", 15, 30, 5, 1, 300),
+      E("wraparmor", "Plated Wrap", 25, 16, 4.5, 3, 360),
+      E("mummyTank", "Tomb Tank", 45, 30, 5, 2, 420, { kb: 1 }),
+      E("midsorp", "Ridge Scorpion", 30, 30, 6.5, 1.1, 480),
+      E("ancient", "Ancient Wrap", 70, 40, 5, 2.5, 540, { kb: 1 }),
     ],
   },
   {
@@ -128,6 +131,7 @@ export const MAPS: MapDef[] = [
     charges: 22,
     greeds: 12,
     pots: 105,
+    silverPots: 14,
     pumpkins: true,
     fog: 0x1c2428,
     ground: 0x2c3834,
@@ -137,13 +141,13 @@ export const MAPS: MapDef[] = [
     unlock: "fog",
     enemies: [
       E("ghost", "Pale Ghost", 10, 10, 6, 1, 0, { flying: true }),
-      E("head", "Lost Head", 12, 8, 7, 1, 0, { flying: true }),
-      E("zombie", "Grave Dead", 12, 20, 6.5, 1, 0),
-      E("bonewalker", "Bonewalker", 20, 20, 5.5, 1, 0),
-      E("ghoul", "Ghoul", 9, 12, 9, 1, 0),
-      E("plated", "Plated Dead", 30, 25, 4, 1.5, 90),
-      E("greater", "Black Ghost", 20, 13, 7, 1.5, 180, { flying: true, kb: 1 }),
-      E("purple", "Violet Ghost", 40, 20, 8, 1.5, 420, { flying: true, executable: false, kb: 5 }),
+      E("head", "Lost Head", 12, 8, 7, 1, 60, { flying: true }),
+      E("zombie", "Grave Dead", 12, 20, 6.5, 1, 120),
+      E("bonewalker", "Bonewalker", 20, 20, 5.5, 1, 180),
+      E("ghoul", "Ghoul", 9, 12, 9, 1, 240),
+      E("plated", "Plated Dead", 30, 25, 4, 1.5, 300),
+      E("greater", "Black Ghost", 20, 13, 7, 1.5, 360, { flying: true, kb: 1 }),
+      E("purple", "Violet Ghost", 40, 20, 8, 1.5, 540, { flying: true, executable: false, kb: 5 }),
       E("red", "Red Ghost", 100, 30, 10, 1.5, 720, { flying: true, executable: false, kb: 50 }),
     ],
   },
@@ -157,3 +161,71 @@ export const SWARM_GHOSTS = [
   { id: "purple", hp: 40, dmg: 20, speed: 8, executable: false, kb: 5, from: 360 },
   { id: "red", hp: 100, dmg: 30, speed: 10, executable: false, kb: 50, from: 720 },
 ];
+
+export type StageEvent =
+  | { at: number; dur: number; kind: "mini" }
+  | { at: number; dur: number; kind: "swarm"; enemy: string };
+
+export const STAGE_EVENTS: Record<MapId, StageEvent[][]> = {
+  yard: [
+    [
+      { at: 180, dur: 30, kind: "mini" },
+      { at: 240, dur: 30, kind: "swarm", enemy: "shambler" },
+      { at: 420, dur: 30, kind: "swarm", enemy: "brute" },
+      { at: 480, dur: 30, kind: "mini" },
+    ],
+    [
+      { at: 120, dur: 15, kind: "mini" },
+      { at: 180, dur: 30, kind: "swarm", enemy: "shambler" },
+      { at: 360, dur: 30, kind: "swarm", enemy: "brute" },
+      { at: 420, dur: 45, kind: "mini" },
+    ],
+    [
+      { at: 90, dur: 30, kind: "mini" },
+      { at: 150, dur: 30, kind: "swarm", enemy: "shambler" },
+      { at: 240, dur: 30, kind: "swarm", enemy: "brute" },
+      { at: 300, dur: 45, kind: "mini" },
+    ],
+  ],
+  dune: [
+    [
+      { at: 180, dur: 30, kind: "mini" },
+      { at: 240, dur: 30, kind: "swarm", enemy: "mummy" },
+      { at: 420, dur: 30, kind: "swarm", enemy: "scorpion" },
+      { at: 480, dur: 60, kind: "mini" },
+    ],
+    [
+      { at: 120, dur: 30, kind: "mini" },
+      { at: 180, dur: 30, kind: "swarm", enemy: "mummy" },
+      { at: 360, dur: 30, kind: "swarm", enemy: "scorpion" },
+      { at: 420, dur: 30, kind: "mini" },
+    ],
+    [
+      { at: 90, dur: 30, kind: "mini" },
+      { at: 150, dur: 30, kind: "swarm", enemy: "mummy" },
+      { at: 240, dur: 30, kind: "swarm", enemy: "scorpion" },
+      { at: 300, dur: 30, kind: "mini" },
+    ],
+  ],
+  fog: [
+    [
+      { at: 180, dur: 30, kind: "mini" },
+      { at: 240, dur: 30, kind: "swarm", enemy: "ghost" },
+      { at: 420, dur: 30, kind: "mini" },
+      { at: 480, dur: 30, kind: "swarm", enemy: "greater" },
+      { at: 600, dur: 30, kind: "mini" },
+      { at: 660, dur: 30, kind: "swarm", enemy: "purple" },
+      { at: 780, dur: 30, kind: "mini" },
+      { at: 840, dur: 30, kind: "swarm", enemy: "red" },
+    ],
+  ],
+};
+
+export const MINIBOSS: Record<string, { name: string; hp: number; dmg: number; speed: number; kb: number }> = {
+  golem: { name: "Yard Golem", hp: 250, dmg: 40, speed: 6, kb: 4 },
+  brute: { name: "Yard Brute", hp: 250, dmg: 40, speed: 6, kb: 3 },
+  sandgolem: { name: "Dust Golem", hp: 250, dmg: 40, speed: 6, kb: 4 },
+  scorp: { name: "Ridge Queen", hp: 250, dmg: 35, speed: 7, kb: 3 },
+  ghostham: { name: "Ghostham", hp: 250, dmg: 40, speed: 6, kb: 3 },
+  calcium: { name: "Ash Father", hp: 250, dmg: 40, speed: 6, kb: 4 },
+};

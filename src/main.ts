@@ -19,6 +19,7 @@ import {
   startRun,
   step,
   tryUse,
+  acceptBalance,
   type Input,
 } from "./sim/game";
 import type { GameState } from "./sim/types";
@@ -302,6 +303,18 @@ function paintOverlay(): void {
         refreshHud();
       };
       root.querySelector("#st")!.append(b);
+    });
+  } else if (g.overlay.kind === "balance") {
+    root.innerHTML = `<div class="panel"><h2>Balance trade</h2><p>${g.overlay.trade.up} ×2, ${g.overlay.trade.down} ×0.5</p><button class="card" id="ok">Accept</button><button class="card" id="no">Leave</button></div>`;
+    root.querySelector("#ok")!.addEventListener("click", () => {
+      acceptBalance(g);
+      overlayPainted = "force";
+      refreshHud();
+    });
+    root.querySelector("#no")!.addEventListener("click", () => {
+      g.overlay = { kind: "none" };
+      overlayPainted = "force";
+      refreshHud();
     });
   } else if (g.overlay.kind === "vendor") {
     root.innerHTML = `<div class="panel"><h2>Black market</h2><div class="row" id="vd"></div><button class="card" id="ok">Leave</button></div>`;

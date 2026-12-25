@@ -10,7 +10,7 @@ export class View {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(58, 1, 0.1, 240);
   player: THREE.Group;
-  enemyPool: THREE.Mesh[] = [];
+  enemyPool: THREE.Object3D[] = [];
   shamblerMat = new THREE.MeshStandardMaterial({
     color: 0x8aa35c,
     roughness: 0.75,
@@ -102,6 +102,16 @@ export class View {
       helm.position.y = 1.45;
       this.player.add(body, helm);
     }
+    if (this.models.zombie) {
+      while (this.horde.children.length) this.horde.remove(this.horde.children[0]);
+      this.enemyPool = [];
+      for (let i = 0; i < 120; i++) {
+        const body = this.models.zombie.clone(true);
+        body.visible = false;
+        this.enemyPool.push(body);
+        this.horde.add(body);
+      }
+    }
     this.ready = true;
   }
 
@@ -179,9 +189,19 @@ export class View {
         return;
       }
       mesh.visible = true;
-      mesh.material = e.elite || e.boss || e.miniboss ? this.eliteMat : this.shamblerMat;
-      mesh.position.set(e.x, e.y + 0.75, e.z);
-      const s = e.boss ? 2.6 : e.miniboss ? 1.7 : e.elite ? 1.3 : 1;
+      if ((mesh as THREE.Mesh).isMesh) {
+        (mesh as THREE.Mesh).material = e.elite || e.boss || e.miniboss ? this.eliteMat : this.shamblerMat;
+        mesh.position.set(e.x, e.y + 0.75, e.z);
+      } else {
+        mesh.position.set(e.x, e.y, e.z);
+        mesh.rotation.y = Math.atan2(g.px - e.x, g.pz - e.z);
+        mesh.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) {
+            (o as THREE.Mesh).material = e.elite || e.boss || e.miniboss ? this.eliteMat : this.shamblerMat;
+          }
+        });
+      }
+      const s = (e.boss ? 2.6 : e.miniboss ? 1.7 : e.elite ? 1.3 : 1) * (g.challenge ? (CHALLENGE_BY_ID[g.challenge]?.enemySize ?? 1) : 1);
       mesh.scale.setScalar(s);
     });
 
@@ -205,10 +225,14 @@ export class View {
           : it.kind === "portal"
             ? 0x66ccff
             : it.kind === "pot"
-              ? 0x8a5a32
+              ? it.pumpkin
+                ? 0xc46a22
+                : 0x8a5a32
               : it.kind === "charge"
                 ? 0x6fbf7a
-                : 0x886644;
+                : it.kind === "crypt" || it.kind === "cryptkey"
+                  ? 0x6a88aa
+                  : 0x886644;
       let mesh: THREE.Object3D;
       if (it.kind === "chest" && this.models.chest) {
         mesh = this.models.chest.clone(true);
