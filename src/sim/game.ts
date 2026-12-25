@@ -836,6 +836,10 @@ function swarming(g: GameState): boolean {
   return g.phase === "swarm" || g.phase === "bossmap";
 }
 
+function bossLike(e: Enemy): boolean {
+  return e.boss || e.miniboss;
+}
+
 function ccCap(g: GameState): number {
   const t = swarming(g) ? g.swarmT : 0;
   if (t < 1200) return 15;
@@ -1266,7 +1270,7 @@ function onHitItems(g: GameState, e: Enemy, dmg: number, weapon: WeaponInst, sav
         }
       }
     }
-    if (g.items.daggeritem && g.daggerCd <= 0 && !e.boss) {
+    if (g.items.daggeritem && g.daggerCd <= 0 && !bossLike(e)) {
       g.daggerCd = 0.3;
       if (Math.random() < 0.01) {
         execute(g, e, save);
@@ -1281,8 +1285,9 @@ function onHitItems(g: GameState, e: Enemy, dmg: number, weapon: WeaponInst, sav
 }
 
 function execute(g: GameState, e: Enemy, save: SaveData): void {
-  if (e.boss || !e.executable) {
-    deal(g, e, e.maxHp * 0.02, save, "execute", 0, false);
+  if (bossLike(e) || !e.executable) {
+    e.hp -= e.maxHp * 0.02;
+    if (e.hp <= 0) killEnemy(g, e, save, "execute");
     return;
   }
   killEnemy(g, e, save, "execute");
@@ -1324,7 +1329,7 @@ function deal(
       dmg *= 4 + 0.15 * g.items.fork;
     }
   }
-  if (e.elite || e.boss) dmg *= 1 + 0.15 * (g.items.buster ?? 0) + (S(g, "eliteDamage") - 1);
+  if (e.elite || bossLike(e)) dmg *= 1 + 0.15 * (g.items.buster ?? 0) + (S(g, "eliteDamage") - 1);
   if (e.hp / e.maxHp > 0.9) dmg *= 1 + 0.2 * (g.items.glasses ?? 0);
   if (e.airborne > 0) dmg *= 1 + 0.66 * (g.items.eagle ?? 0);
   if (g.items.scarf && !g.grounded) dmg *= 1 + 0.5 * g.items.scarf;
@@ -2871,7 +2876,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       g.items.boblightTick = Math.max(5, 45 - 3 * g.items.boblight);
       const r = Math.min(250, 50 + 10 * g.items.boblight);
       for (const e of g.enemies) {
-        if (!e.boss && dist2(g.px, g.pz, e.x, e.z) < r * r) {
+        if (!bossLike(e) && dist2(g.px, g.pz, e.x, e.z) < r * r) {
           if (e.kind === "red" && Math.random() > 0.33) continue;
           killEnemy(g, e, save, "boblight");
         }
@@ -3190,7 +3195,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     }
     if (e.cursed > 0) {
       e.cursed -= dt;
-      if (!e.boss) e.hp -= e.maxHp * 0.3 * dt;
+      if (!bossLike(e)) e.hp -= e.maxHp * 0.3 * dt;
       else e.hp -= 0.7 * (8 + g.level) * S(g, "damage") * dt;
     }
     if (e.freezeT > 0) e.freezeT -= dt;
@@ -3319,6 +3324,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   }
   g.pickups = g.pickups.filter((p) => p.value >= 0);
 
+  let openedChest = false;
   for (const it of g.interact) {
     if (it.kind === "charge" && !it.used) {
       const near = dist2(g.px, g.pz, it.x, it.z) < 16;
@@ -3357,7 +3363,10 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         it.kind === "egg" ||
         it.kind === "oldmask"
       ) {
+        if (it.kind === "chest" && openedChest) continue;
+        const opened = g.chestsOpened;
         useInteract(g, it, save);
+        if (it.kind === "chest" && g.chestsOpened > opened) openedChest = true;
       }
     }
   }

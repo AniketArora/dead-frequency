@@ -404,6 +404,10 @@ test("each frog egg pays its own chest", () => {
   tryUse(g, save);
   killFrogs();
   const afterFirst = g.interact.filter((it) => it.kind === "chest" && it.free).length;
+  if (g.overlay.kind !== "none") closeOverlay(g, save);
+  g.px = 40;
+  g.pz = 40;
+  step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
   g.px = eggs[1].x;
   g.pz = eggs[1].z;
   tryUse(g, save);
@@ -2318,16 +2322,22 @@ test("overlapping enemies take one Flare Staff hit and one splash", () => {
   g.weapons = [{ id: "fireball", level: 1, dmg: 10, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
   const a = dummy(g, g.px + 3, g.pz, { hp: 1e6, speed: 0 });
   const b = dummy(g, g.px + 3, g.pz, { hp: 1e6, speed: 0 });
-  for (let i = 0; i < 40 && g.projectilesFired < 1; i++) {
-    a.x = b.x = g.px + 3;
-    a.z = b.z = g.pz;
-    step(g, idle, 1 / 60, save);
-    if (g.overlay.kind !== "none") closeOverlay(g, save);
-  }
-  for (let i = 0; i < 20; i++) {
-    g.weapons[0]!.cd = 99;
-    a.x = b.x = g.px + 3;
-    step(g, idle, 1 / 60, save);
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    for (let i = 0; i < 40 && g.projectilesFired < 1; i++) {
+      a.x = b.x = g.px + 3;
+      a.z = b.z = g.pz;
+      step(g, idle, 1 / 60, save);
+      if (g.overlay.kind !== "none") closeOverlay(g, save);
+    }
+    for (let i = 0; i < 20; i++) {
+      g.weapons[0]!.cd = 99;
+      a.x = b.x = g.px + 3;
+      step(g, idle, 1 / 60, save);
+    }
+  } finally {
+    Math.random = rand;
   }
   const lost = [1e6 - a.hp, 1e6 - b.hp].sort((x, y) => x - y);
   assert.deepEqual(lost, [6, 10]);
@@ -2838,6 +2848,153 @@ test("Powerup boost scales Haste, Rage, and Stonks strength", () => {
   };
   assert.equal(gold(1), 2);
   assert.equal(gold(4), 8);
+});
+
+test("minibosses take boss execute, Sweep Lamp, Hex Doll, and Boss Buster rules", () => {
+  const save = defaultSave();
+  const spawnMini = () => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 7 });
+    g.enemies = [];
+    g.interact = [];
+    g.stats.enemyAmount.mul = 0;
+    g.stageT = 180;
+    g.minibossDeck = ["golem"];
+    g.spawnBudget = 0;
+    step(g, idle, 1 / 30, save);
+    const e = g.enemies.find((row) => row.miniboss)!;
+    e.x = g.px + 1;
+    e.z = g.pz;
+    e.speed = 0;
+    return { g, e };
+  };
+
+  {
+    const { g, e } = spawnMini();
+    const hp = e.hp;
+    g.weapons = [{ id: "execute", level: 1, dmg: 0, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0.5, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    const rand = Math.random;
+    Math.random = () => 0;
+    try {
+      step(g, idle, 1 / 30, save);
+    } finally {
+      Math.random = rand;
+    }
+    assert.ok(e.hp > 0);
+    assert.ok(Math.abs(hp - e.hp - e.maxHp * 0.02) < 0.05);
+  }
+
+  {
+    const { g, e } = spawnMini();
+    g.items.boblight = 1;
+    g.items.boblightTick = 0;
+    e.x = g.px;
+    e.z = g.pz;
+    step(g, idle, 1 / 30, save);
+    assert.ok(e.hp > 0);
+  }
+
+  {
+    const { g, e } = spawnMini();
+    e.cursed = 2;
+    e.x = g.px + 20;
+    const hp = e.hp;
+    for (let i = 0; i < 30; i++) step(g, idle, 1 / 30, save);
+    assert.ok(Math.abs(hp - e.hp - 0.7 * (8 + g.level)) < 0.2);
+  }
+
+  {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.items.buster = 1;
+    g.stats.crit.mul = 0;
+    g.weapons = [{ id: "scythe", level: 1, dmg: 10, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0.5, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    const foe = dummy(g, g.px + 1, g.pz, { hp: 5000, speed: 0 });
+    foe.miniboss = true;
+    const rand = Math.random;
+    Math.random = () => 0.99;
+    try {
+      step(g, idle, 1 / 30, save);
+    } finally {
+      Math.random = rand;
+    }
+    assert.ok(Math.abs(5000 - foe.hp - 11.5) < 0.05);
+  }
+
+  {
+    const saveDagger = defaultSave();
+    const hit = (miniboss: boolean) => {
+      const g = startRun({ map: "yard", tier: 1, charId: "scout", save: saveDagger, clock: 1, seed: 3 });
+      muteSpawn(g);
+      g.stats.crit.mul = 0;
+      g.items.daggeritem = 1;
+      g.daggerCd = 0;
+      g.weapons = [{ id: "scythe", level: 1, dmg: 10, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0.5, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+      const foe = dummy(g, g.px + 1, g.pz, { hp: 500, speed: 0 });
+      if (miniboss) foe.miniboss = true;
+      const rand = Math.random;
+      Math.random = () => 0;
+      try {
+        step(g, idle, 1 / 30, saveDagger);
+      } finally {
+        Math.random = rand;
+      }
+      return foe.hp;
+    };
+    assert.equal(hit(false), 0);
+    assert.ok(hit(true) > 0);
+  }
+});
+
+test("a failed execute on a Purple Ghost deals 2 percent of max HP under Rage", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.mul = 0;
+  g.powerT.rage = 15;
+  g.weapons = [{ id: "execute", level: 1, dmg: 0, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0.5, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const foe = dummy(g, g.px + 1, g.pz, { kind: "purple", hp: 1000, speed: 0, executable: false });
+  const rand = Math.random;
+  Math.random = () => 0;
+  try {
+    step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.ok(Math.abs(1000 - foe.hp - 20) < 0.05);
+});
+
+test("walking over two chests in one tick opens only the first", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 4 });
+  g.enemies = [];
+  g.gold = 1000;
+  g.interact = [
+    { kind: "chest", x: g.px, z: g.pz, free: false },
+    { kind: "chest", x: g.px + 0.2, z: g.pz, free: false },
+  ];
+  step(g, idle, 1 / 30, save);
+  assert.equal(g.chestsOpened, 1);
+  assert.equal(g.overlay.kind, "chest");
+  assert.equal(g.interact.filter((it) => it.kind === "chest").length, 1);
+  const gold = g.gold;
+  closeOverlay(g, save);
+  step(g, idle, 1 / 30, save);
+  assert.equal(g.chestsOpened, 2);
+  assert.ok(g.gold < gold);
+});
+
+test("opening a chest still lets a pot break in the same tick", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 4 });
+  g.enemies = [];
+  g.gold = 1000;
+  g.interact = [
+    { kind: "chest", x: g.px, z: g.pz, free: false },
+    { kind: "pot", x: g.px, z: g.pz, big: false, silver: false, pumpkin: false, vault: false },
+  ];
+  step(g, idle, 1 / 30, save);
+  assert.equal(g.chestsOpened, 1);
+  assert.equal(g.interact.filter((it) => it.kind === "pot").length, 0);
 });
 
 test("Hemorrhage Bolt mid-run proc rate matches 5.88 shots a second", () => {
