@@ -2437,6 +2437,50 @@ test("a trail contact backlog does not proc every frame on return", () => {
     step(g, idle, 1 / 60, save);
   }
   assert.ok((save.counters.crits ?? 0) - before <= 2);
+  const first = save.counters.crits ?? 0;
+  e.x = g.px + 20;
+  for (let i = 0; i < 300; i++) step(g, idle, 1 / 60, save);
+  e.x = g.px;
+  step(g, idle, 1 / 60, save);
+  step(g, idle, 1 / 60, save);
+  assert.equal((save.counters.crits ?? 0) - first, 1);
+});
+
+test("Call Ghosts summons six ghosts once per interactable use", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.items.ghost = 1;
+  g.interact = [{ kind: "egg", x: g.px, z: g.pz, used: false }];
+  step(g, idle, 1 / 60, save);
+  assert.equal(g.enemies.filter((e) => e.ally && e.hp > 0).length, 6);
+  for (let i = 0; i < 60; i++) step(g, idle, 1 / 60, save);
+  assert.equal(g.enemies.filter((e) => e.ally && e.hp > 0).length, 6);
+  g.interact = [{ kind: "secret", id: "disc", x: g.px, z: g.pz, used: true }];
+  for (let i = 0; i < 60; i++) step(g, idle, 1 / 60, save);
+  assert.equal(g.enemies.filter((e) => e.ally && e.hp > 0).length, 6);
+});
+
+test("Riot Plate recharge spacing stays near 1.5 seconds at 30 and 60 fps", () => {
+  const gap = (fps: number) => {
+    const save = defaultSave();
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.weapons = [{ id: "aegis", level: 1, dmg: 10, size: 1, proj: 2, bounce: 1, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 99, diceCrit: 0, bloodHp: 0 }];
+    g.aegisLeft = 0;
+    g.aegisWait = 0;
+    const times: number[] = [];
+    for (let i = 0; i < 8 * fps; i++) {
+      step(g, idle, 1 / fps, save);
+      if (g.aegisLeft > 0) {
+        times.push((i + 1) / fps);
+        g.aegisLeft = 0;
+      }
+    }
+    return times[2]! - times[1]!;
+  };
+  assert.ok(Math.abs(gap(30) - 1.5) < 0.04);
+  assert.ok(Math.abs(gap(60) - 1.5) < 0.04);
 });
 
 test("a Size 2 Claymore Mine damages an enemy that sets it off", () => {
@@ -2484,7 +2528,7 @@ test("allied ghost damage does not scale with frame rate", () => {
     ally.hitCd = 0;
     const foe = dummy(g, g.px + 1, g.pz, { hp: 1e9, speed: 0 });
     const hp = foe.hp;
-    for (let i = 0; i < fps; i++) {
+    for (let i = 0; i < 10 * fps; i++) {
       ally.x = foe.x = g.px + 1;
       step(g, idle, 1 / fps, save);
     }
@@ -2492,7 +2536,7 @@ test("allied ghost damage does not scale with frame rate", () => {
   };
   const a = lost(30);
   const b = lost(60);
-  assert.ok(a > 10);
+  assert.ok(a >= 190);
   assert.equal(a, b);
 });
 

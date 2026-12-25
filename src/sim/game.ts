@@ -1443,7 +1443,7 @@ function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, z: Zone):
   let procHit = false;
   if (def && (e.zoneCd[key] ?? 0) <= 0) {
     procHit = true;
-    e.zoneCd[key] = contact ? Math.max(e.zoneCd[key] ?? 0, -0.2) + 0.2 : Number.POSITIVE_INFINITY;
+    e.zoneCd[key] = contact ? (e.zoneCd[key] ?? 0) + 0.2 : Number.POSITIVE_INFINITY;
     if (w) {
       const crits = rollCrits(S(g, "crit") + w.crit + w.diceCrit, Math.random);
       e.zoneCrit[key] = crits > 0 ? overcritMultiplier(crits) * (S(g, "critDamage") + w.critDmg) : 1;
@@ -1988,23 +1988,25 @@ function openChest(g: GameState, save: SaveData, free: boolean): void {
   g.overlay = { kind: "chest", item: pick.id, rarity: pick.rarity };
 }
 
-function useInteract(g: GameState, it: Interact, save: SaveData): void {
-  if (g.items.ghost && it.kind !== "portal") {
-    for (let i = 0; i < 6 * g.items.ghost; i++) {
-      spawnEnemy(g, "ally", 20, 8, 7, { ally: true, flying: true, life: 30 * S(g, "duration") });
-    }
+function summonGhosts(g: GameState): void {
+  if (!g.items.ghost) return;
+  for (let i = 0; i < 6 * g.items.ghost; i++) {
+    spawnEnemy(g, "ally", 20, 8, 7, { ally: true, flying: true, life: 30 * S(g, "duration") });
   }
+}
+
+function applyInteract(g: GameState, it: Interact, save: SaveData): boolean {
   if (it.kind === "portal") {
     if (g.phase === "bossmap") {
       g.overlay = { kind: "won" };
       g.over = true;
       finishChallenge(g, save);
       tickQuests(g, save);
-      return;
+      return false;
     }
     const map = MAP_BY_ID[g.map];
     const last = g.stage >= (g.map === "fog" ? 1 : g.tier);
-    if (last && g.map === "fog" && !g.vaultOpened) return;
+    if (last && g.map === "fog" && !g.vaultOpened) return false;
     g.enemies = [];
     g.shots = [];
     g.zones = [];
@@ -2072,7 +2074,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       if (g.map === "yard" && g.tier === 2 && g.charId === "sparks" && g.stage >= 2) completeQuest(save, "q-dune");
       placeWorld(g, mulberry32(g.seed + g.stage * 99));
     }
-    return;
+    return false;
   }
   if (it.kind === "chest") {
     const before = g.chestsOpened;
@@ -2081,8 +2083,9 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       g.interact = g.interact.filter((x) => x !== it);
       if (it.vault) g.vaultLeft--;
       checkVault(g, save);
+      return true;
     }
-    return;
+    return false;
   }
   if (it.kind === "pot") {
     g.interact = g.interact.filter((x) => x !== it);
@@ -2104,33 +2107,33 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       if (left === 0) completeQuest(save, "q-pumpkin");
     }
     checkVault(g, save);
-    return;
+    return true;
   }
   if (it.kind === "cryptkey") {
     g.interact = g.interact.filter((x) => x !== it);
     g.cryptKey = true;
-    return;
+    return true;
   }
   if (it.kind === "goldkey") {
     g.interact = g.interact.filter((x) => x !== it);
     g.goldKey = true;
-    return;
+    return true;
   }
   if (it.kind === "crypt") {
-    if (!g.cryptKey && !g.vaultOpened) return;
+    if (!g.cryptKey && !g.vaultOpened) return false;
     it.used = true;
     enterVault(g, save);
-    return;
+    return true;
   }
   if (it.kind === "cryptexit") {
     leaveVault(g, save);
-    return;
+    return true;
   }
   if (it.kind === "oldmask") {
     g.interact = g.interact.filter((x) => x !== it);
     grant(save, "item:oldmask");
     completeQuest(save, "q-mask");
-    return;
+    return true;
   }
   if (it.kind === "egg" && !it.used) {
     it.used = true;
@@ -2142,7 +2145,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       g.eggFrogs.push(id);
     }
     g.eggPacks.push(pack);
-    return;
+    return true;
   }
   if (it.kind === "boom" && !it.used) {
     it.used = true;
@@ -2151,12 +2154,12 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       grant(save, "shop:boombox");
       completeQuest(save, "q-shop-boom");
     }
-    return;
+    return true;
   }
   if (it.kind === "present" && !it.used) {
     it.used = true;
     grantHat(save, "santa");
-    return;
+    return true;
   }
   if (it.kind === "tumble") {
     g.interact = g.interact.filter((x) => x !== it);
@@ -2170,14 +2173,14 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       grant(save, "wep:shotgun");
       completeQuest(save, "q-shotgun");
     }
-    return;
+    return true;
   }
   if (it.kind === "greed" && !it.used) {
     it.used = true;
     addFlat(g.stats, "difficulty", 0.05);
     g.gold += nextChestPrice(g) * 0.1;
     g.usedShrine = true;
-    return;
+    return true;
   }
   if (it.kind === "magnet" && !it.used) {
     it.used = true;
@@ -2188,13 +2191,13 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     g.usedShrine = true;
     save.counters.magnet = (save.counters.magnet ?? 0) + 1;
     if ((save.counters.magnet ?? 0) >= 8) completeQuest(save, "q-attr");
-    return;
+    return true;
   }
   if (it.kind === "curse" && !it.used) {
     it.used = true;
     g.bossCurses++;
     g.usedShrine = true;
-    return;
+    return true;
   }
   if (it.kind === "moai" && !it.used) {
     it.used = true;
@@ -2206,7 +2209,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       g.overlay = { kind: "item", item: pick.id };
     }
     g.usedShrine = true;
-    return;
+    return true;
   }
   if (it.kind === "charge" && !it.used && it.charge >= 1) {
     it.used = true;
@@ -2225,7 +2228,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       g.chaosStages++;
       if (g.chaosStages >= 3) completeQuest(save, "q-chaos");
     }
-    return;
+    return true;
   }
   if (it.kind === "challenge" && !it.used) {
     it.used = true;
@@ -2234,7 +2237,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       spawnEnemy(g, "challenge", scaleHp(g, 20, false, false, true), scaleDmg(g, 20, false), 6, { challenge: true });
     }
     g.usedShrine = true;
-    return;
+    return true;
   }
   if (it.kind === "balance" && !it.used) {
     it.used = true;
@@ -2242,14 +2245,14 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     let down = BALANCE_STATS[Math.floor(Math.random() * BALANCE_STATS.length)];
     if (down === up) down = BALANCE_STATS[(BALANCE_STATS.indexOf(up) + 1) % BALANCE_STATS.length];
     g.overlay = { kind: "balance", trade: { up, down } };
-    return;
+    return true;
   }
   if (it.kind === "grave" && !it.used) {
     it.used = true;
     addPct(g.stats, "xpGain", 0.1);
     addFlat(g.stats, "difficulty", 0.05);
     if (Math.random() < 0.4) spawnEnemy(g, "grave", scaleHp(g, 20, false, false, false), scaleDmg(g, 20, false), 6);
-    return;
+    return true;
   }
   if (it.kind === "coffin" && !it.used) {
     it.used = true;
@@ -2262,19 +2265,19 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       executable: false,
       kb,
     });
-    return;
+    return true;
   }
   if (it.kind === "micro" && it.uses <= 0) {
     g.interact = g.interact.filter((x) => x !== it);
     save.counters.microBoom = (save.counters.microBoom ?? 0) + 1;
     if ((save.counters.microBoom ?? 0) >= 50) grantHat(save, "micro");
-    return;
+    return true;
   }
   if (it.kind === "micro" && it.uses > 0) {
     const price = nextChestPrice(g);
-    if (g.gold < price) return;
+    if (g.gold < price) return false;
     const owned = Object.keys(g.items).filter((id) => ITEM_BY_ID[id]?.rarity === it.rarity);
-    if (!owned.length) return;
+    if (!owned.length) return false;
     g.gold -= price;
     it.uses--;
     const take = owned[Math.floor(Math.random() * owned.length)];
@@ -2289,7 +2292,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     }
     if (give === "icecrystal" && g.microwaveCount >= 3) completeQuest(save, "q-frost");
     if (give === "cheese" && g.microwaveCount >= 3) completeQuest(save, "q-moldy");
-    return;
+    return true;
   }
   if (it.kind === "vendor") {
     const stock = [];
@@ -2308,7 +2311,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     }
     g.overlay = { kind: "vendor", stock };
     g.vendorRarity = it.rarity;
-    return;
+    return true;
   }
   if (it.kind === "secret" && !it.used) {
     it.used = true;
@@ -2322,7 +2325,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     if (it.id === "cage") {
       if (!g.goldKey) {
         it.used = false;
-        return;
+        return false;
       }
       completeQuest(save, "q-climber");
     }
@@ -2331,7 +2334,13 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     if (it.id === "statue") spawnEnemy(g, "undead", scaleHp(g, 4000, false, true, false), scaleDmg(g, 40, false), 6, { boss: true });
     if (it.id === "dgrave") spawnEnemy(g, "dgrave", scaleHp(g, 1800, false, true, false), scaleDmg(g, 30, false), 6, { boss: true });
     if (it.id === "steve") spawnEnemy(g, "steve", 2147483647, 2147483647, 6.5, { boss: true, executable: false, kb: 1e10 });
+    return true;
   }
+  return false;
+}
+
+function useInteract(g: GameState, it: Interact, save: SaveData): void {
+  if (applyInteract(g, it, save)) summonGhosts(g);
 }
 
 function fillVaultLoot(g: GameState): void {
@@ -2883,7 +2892,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       g.aegisWait -= dt;
       if (g.aegisWait <= 0) {
         g.aegisLeft++;
-        g.aegisWait = 1.5 / Math.max(0.2, S(g, "attackSpeed"));
+        g.aegisWait += 1.5 / Math.max(0.2, S(g, "attackSpeed"));
       }
     }
   }
@@ -3136,7 +3145,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         e.hitCd -= dt;
         if (d < 1.2 && e.hitCd <= 0) {
           deal(g, prey, e.dmg * S(g, "damage"), save, "ghost", 0, false);
-          e.hitCd = 0.5;
+          e.hitCd += 0.5;
         }
       }
       continue;
@@ -3196,7 +3205,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         delete e.zoneCd[key];
         delete e.zoneCrit[key];
         delete e.zoneFork[key];
-      } else e.zoneCd[key] = Math.max(-0.2, e.zoneCd[key]! - dt);
+      } else e.zoneCd[key] = Math.max(-dt, e.zoneCd[key]! - dt);
     }
     if (e.kind === "spitter" && e.attackCd <= 0 && d < 22) {
       const inv = d || 1;
