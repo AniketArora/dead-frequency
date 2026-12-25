@@ -96,6 +96,9 @@ export type Zone = {
   spd?: number;
   arm?: number;
   chase?: number;
+  once?: boolean;
+  pulse?: boolean;
+  struck?: boolean;
 };
 
 export type Pickup = {

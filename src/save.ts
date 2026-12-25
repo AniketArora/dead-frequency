@@ -86,7 +86,7 @@ function addUnlock(save: SaveData, id: string): void {
   if (!save.unlocks.includes(id)) save.unlocks.push(id);
 }
 
-const CHAR_NEED: Record<string, string[]> = {
+export const CHAR_NEED: Record<string, string[]> = {
   shade: ["wep:katana"],
   marksman: ["wep:sniper"],
   reaper: ["wep:scythe"],

@@ -25,7 +25,7 @@ import {
   type Input,
 } from "./sim/game";
 import type { GameState } from "./sim/types";
-import { buyReadyChar, completeQuest, hasUnlock, loadSave, rankOf, skinUnlocked, writeSave, type SaveData } from "./save";
+import { buyReadyChar, CHAR_NEED, completeQuest, hasUnlock, loadSave, rankOf, skinUnlocked, writeSave, type SaveData } from "./save";
 import { View } from "./render";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
@@ -48,7 +48,16 @@ function skinHow(unlock: SkinUnlock): string {
   if (unlock.kind === "t3final") return "Win a Tier 3 final boss fight";
   if (unlock.kind === "crypt") return `Finish the first Fog crypt in under ${unlock.sec} seconds`;
   if (unlock.kind === "rank") return `Reach rank ${unlock.n}`;
-  return "As Titan, clear Yard Tier 3 in under 60 seconds while wearing the Live Wire cap";
+  return "As Titan, kill the Yard Tier 3 final boss within 60 seconds while wearing the Live Wire cap";
+}
+
+function charNeedText(id: string): string {
+  const needs = CHAR_NEED[id] ?? [];
+  if (!needs.length) return "";
+  const names = needs.map((need) =>
+    need.startsWith("wep:") ? WEAPON_BY_ID[need.slice(4)]?.name ?? need : TOME_BY_ID[need.slice(5)]?.name ?? need,
+  );
+  return ` Own ${names.join(" and ")}.`;
 }
 
 let ended = false;
@@ -87,7 +96,11 @@ function menu(): void {
     const ready = save.unlocks.includes(`ready:${c.id}`) && locked;
     const b = document.createElement("button");
     b.className = "card" + (c.id === charId ? " sel" : "");
-    b.textContent = ready ? `${c.name} buy` : locked ? `${c.name} locked. ${questFor(`char:${c.id}`)}` : `${c.name} r${rankOf(save, c.id)}`;
+    b.textContent = ready
+      ? `${c.name} buy`
+      : locked
+        ? `${c.name} locked. ${questFor(`char:${c.id}`)}.${charNeedText(c.id)}`
+        : `${c.name} r${rankOf(save, c.id)}`;
     b.disabled = locked && !ready;
     b.onclick = () => {
       if (ready) {
@@ -169,15 +182,20 @@ function armory(): void {
   hud.innerHTML = `<div class="panel"><h2>Armory</h2><p class="muted">Silver ${Math.floor(save.silver)}</p><div class="row" id="shop"></div><button class="card" id="back">Back</button></div>`;
   const root = hud.querySelector("#shop")!;
   for (const item of SHOP) {
-    if (item.id === "toggler" && !hasUnlock(save, "shop:toggler") && save.purchased < 40) continue;
-    if (item.id === "boombox" && !hasUnlock(save, "shop:boombox")) continue;
     const lvl = save.shop[item.id] ?? 0;
     const price = item.prices[lvl];
     const b = document.createElement("button");
     b.className = "card";
     const gated = Boolean(item.unlockQuests[lvl] && save.quests.length < item.unlockQuests[lvl]);
-    b.textContent = price == null ? `${item.name} max` : gated ? `${item.name} locked. Finish ${item.unlockQuests[lvl]} quests` : `${item.name} ${price}`;
-    b.disabled = gated || price == null;
+    const shopLocked =
+      (item.id === "toggler" && !hasUnlock(save, "shop:toggler") && save.purchased < 40) ||
+      (item.id === "boombox" && !hasUnlock(save, "shop:boombox"));
+    if (shopLocked) {
+      b.textContent = item.id === "toggler" ? "Toggler locked. Purchase 40 unlocks" : "Boombox locked. Activate every Blackout Yard boombox";
+    } else if (price == null) b.textContent = `${item.name} max`;
+    else if (gated) b.textContent = `${item.name} locked. Finish ${item.unlockQuests[lvl]} quests`;
+    else b.textContent = `${item.name} ${price}`;
+    b.disabled = shopLocked || gated || price == null;
     b.onclick = () => {
       if (price == null || save.silver < price || gated) return;
       save.silver -= price;

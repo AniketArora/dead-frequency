@@ -1029,7 +1029,7 @@ test("hazard damage does not scale with frame rate", () => {
     g.stats.regen.flat = 0;
     g.stats.regen.mul = 0;
     g.shield = 0;
-    g.zones.push({ x: g.px, z: g.pz, r: 4, life: 2, dmg: 1.5, kind: "hazard", weapon: "hazard", proc: 0, arm: 0, chase: 0 });
+    g.zones.push({ x: g.px, z: g.pz, r: 4, life: 2, dmg: 1.5, kind: "hazard", weapon: "hazard", proc: 0, arm: 0, chase: 7 });
     const hp0 = g.hp;
     const dt = 1 / fps;
     for (let t = 0; t < 1 - 1e-9; t += dt) step(g, idle, dt, save);
@@ -1353,4 +1353,89 @@ test("stun lasts 3 seconds times Duration", () => {
   const foe = dummy(g, g.px, g.pz, { hp: 500, speed: 0 });
   step(g, idle, 1 / 30, save);
   assert.ok(foe.stunT > 5.5 && foe.stunT <= 6);
+});
+
+test("a Time powerup freezes enemies and leaves player speed alone", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.powerT.time = 12;
+  const foe = dummy(g, g.px + 4, g.pz, { hp: 500, speed: 6 });
+  const x0 = g.px;
+  const ex = foe.x;
+  for (let i = 0; i < 30; i++) step(g, { mx: 1, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  assert.ok(g.px - x0 > 8);
+  assert.equal(foe.x, ex);
+});
+
+test("a shield soak still starts the 0.15 second hit cooldown", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.evasion.mul = 0;
+  g.shield = 100;
+  dummy(g, g.px, g.pz, { dmg: 20, speed: 0, hitCd: 0 });
+  dummy(g, g.px, g.pz, { dmg: 20, speed: 0, hitCd: 0 });
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.equal(g.shield, 80);
+  assert.ok(g.hurtCd > 0);
+});
+
+test("one Hex Doll keeps at most two enemies cursed", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.items.doll = 1;
+  for (let i = 0; i < 8; i++) dummy(g, g.px + 3 + i, g.pz, { hp: 5000, speed: 0 });
+  for (let i = 0; i < 120; i++) step(g, idle, 1 / 30, save);
+  assert.ok(g.enemies.filter((e) => e.cursed > 0).length <= 2);
+});
+
+test("lifetime kills unlock the Revolver quest", () => {
+  const save = defaultSave();
+  save.kills = 7499;
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  const foe = dummy(g, g.px + 2, g.pz, { hp: 1, speed: 0 });
+  foe.poison = 1;
+  foe.poisonT = 5;
+  for (let i = 0; i < 16; i++) step(g, idle, 1 / 30, save);
+  assert.ok(save.quests.includes("q-revolver"));
+});
+
+test("a burst hazard hits once and a laser can be dodged", () => {
+  const save = defaultSave();
+  const burst = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 5 });
+  muteSpawn(burst);
+  burst.stats.armor.flat = 0;
+  burst.stats.evasion.mul = 0;
+  burst.stats.regen.mul = 0;
+  burst.shield = 0;
+  burst.zones.push({ x: burst.px, z: burst.pz, r: 4, life: 2, dmg: 40, kind: "hazard", weapon: "hazard", proc: 0, arm: 0, chase: 0, once: true });
+  const hp = burst.hp;
+  for (let i = 0; i < 30; i++) step(burst, idle, 1 / 30, save);
+  assert.equal(hp - burst.hp, 40);
+
+  const laser = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 5 });
+  muteSpawn(laser);
+  laser.stats.armor.flat = 0;
+  laser.stats.evasion.flat = 1000;
+  laser.stats.regen.mul = 0;
+  laser.shield = 0;
+  laser.zones.push({ x: laser.px, z: laser.pz, r: 4, life: 2, dmg: 40, kind: "hazard", weapon: "hazard", proc: 0, arm: 0, chase: 18, pulse: true });
+  const laserHp = laser.hp;
+  const rand = Math.random;
+  Math.random = () => 0;
+  try {
+    step(laser, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.equal(laser.hp, laserHp);
 });
