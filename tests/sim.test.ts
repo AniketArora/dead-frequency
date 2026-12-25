@@ -515,6 +515,22 @@ test("the yard spawn pool starts on shamblers and adds one type each minute", ()
   assert.ok(g.enemies.some((e) => e.kind === g.spawnPool[1]));
 });
 
+test("a challenge shrine pack can roll an elite with 15 times HP", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 5 });
+  g.stats.eliteSpawns.mul = 1000;
+  g.interact.push({ kind: "challenge", x: g.px, z: g.pz, used: false });
+  const shrine = g.interact.find((it) => it.kind === "challenge")!;
+  g.px = shrine.x;
+  g.pz = shrine.z;
+  tryUse(g, save);
+  const pack = g.enemies.filter((e) => e.challenge);
+  assert.equal(pack.length, 12);
+  assert.ok(pack.every((e) => e.elite));
+  assert.ok(pack.every((e) => Math.abs(e.maxHp - 20 * 0.8 * 15) < 0.01));
+  assert.ok(pack.every((e) => Math.abs(e.dmg - 20 * 0.75 * 1.5) < 0.01));
+});
+
 test("challenge shrine fights pay a chest only after the pack dies", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 5 });

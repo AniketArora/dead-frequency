@@ -2237,7 +2237,8 @@ function applyInteract(g: GameState, it: Interact, save: SaveData): boolean {
     it.used = true;
     g.challengeFight = true;
     for (let i = 0; i < 12; i++) {
-      spawnEnemy(g, "challenge", scaleHp(g, 20, false, false, true), scaleDmg(g, 20, false), 6, { challenge: true });
+      const elite = Math.random() < 0.006 * S(g, "eliteSpawns");
+      spawnEnemy(g, "challenge", scaleHp(g, 20, elite, false, true), scaleDmg(g, 20, elite), 6, { challenge: true, elite });
     }
     g.usedShrine = true;
     return true;
