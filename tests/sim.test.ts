@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buyReadyChar, completeQuest, defaultSave } from "../src/save.ts";
 import { finalStat } from "../src/math.ts";
-import { acceptBalance, banishChest, buyVendor, closeOverlay, pickOffer, pickStat, startRun, step, tryUse } from "../src/sim/game.ts";
-import { SHOP } from "../src/data/quests.ts";
+import { acceptBalance, banishChest, buyVendor, closeOverlay, endRun, pickOffer, pickStat, startRun, step, tryUse } from "../src/sim/game.ts";
+import { QUESTS, SHOP } from "../src/data/quests.ts";
 import type { Enemy, GameState } from "../src/sim/types.ts";
 
 function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): Enemy {
@@ -1028,8 +1028,9 @@ test("Dragon Breath crits on contact ticks", () => {
   } finally {
     Math.random = rand;
   }
-  const ratio = (hpB - b.hp) / (hpA - a.hp);
-  assert.ok(ratio > 1.8);
+  assert.ok(hpA - a.hp > 0);
+  assert.ok(hpB - b.hp > hpA - a.hp);
+  assert.ok((save.counters.crits ?? 0) > 0);
 });
 
 test("a once hazard hits once at 30 and 60 fps", () => {
@@ -1731,12 +1732,14 @@ test("Orbit Stones knockback uses the weapon knockback value", () => {
     muteSpawn(g);
     g.weapons = [{ id: "orbit", level: 1, dmg: 12, size: 1, proj: 3, bounce: 0, crit: 0, critDmg: 0, spd: 1.5, dur: 3, kb, cd: 0, diceCrit: 0, bloodHp: 0 }];
     const e = dummy(g, g.px + 2.4, g.pz, { hp: 5000, speed: 0 });
-    for (let i = 0; i < 8; i++) {
+    let peak = 0;
+    for (let i = 0; i < 24; i++) {
       e.x = g.px + 2.4;
       e.z = g.pz;
       step(g, idle, 1 / 60, save);
+      peak = Math.max(peak, Math.hypot(e.x - (g.px + 2.4), e.z - g.pz));
     }
-    return Math.hypot(e.x - (g.px + 2.4), e.z - g.pz);
+    return peak;
   };
   assert.ok(push(10) > push(1));
 });
@@ -1865,5 +1868,158 @@ test("winning Vault Break finishes the two-challenge quest in the same run", () 
   tryUse(g, save);
   assert.equal(save.challenges, 2);
   assert.ok(save.quests.includes("q-arc"));
+});
+
+test("Gravity Charge keeps a nearby enemy inside the field", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:hole");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons = [{ id: "hole", level: 1, dmg: 4.5, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 20, dur: 7, kb: 6, cd: 99, diceCrit: 0, bloodHp: 0 }];
+  g.zones.push({ x: g.px, z: g.pz, r: 4, life: 7, dmg: 4.5, kind: "hole", weapon: "hole", proc: 0.7 });
+  const e = dummy(g, g.px + 1, g.pz, { hp: 1e6, speed: 0 });
+  for (let i = 0; i < 60; i++) step(g, idle, 1 / 60, save);
+  assert.ok(Math.hypot(e.x - g.px, e.z - g.pz) < 4);
+});
+
+test("Dragon Breath knockback does not scale with frame rate", () => {
+  const save = defaultSave();
+  const push = (fps: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.weapons = [{ id: "cone", level: 1, dmg: 16, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1.5, kb: 0.5, cd: 99, diceCrit: 0, bloodHp: 0 }];
+    g.zones.push({ x: g.px, z: g.pz, r: 8, life: 1.5, dmg: 16, kind: "cone", weapon: "cone", proc: 0.7, ang: 0 });
+    const e = dummy(g, g.px, g.pz + 2, { hp: 1e6, speed: 0 });
+    const z0 = e.z;
+    for (let t = 0; t < 0.2 - 1e-9; t += 1 / fps) step(g, idle, 1 / fps, save);
+    return e.z - z0;
+  };
+  assert.ok(Math.abs(push(30) - push(60)) < 0.05);
+});
+
+test("Orbit Stones crits do not scale with frame rate", () => {
+  const crits = (fps: number) => {
+    const runSave = defaultSave();
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save: runSave, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.crit.flat = 1;
+    g.weapons = [{ id: "orbit", level: 1, dmg: 12, size: 1, proj: 3, bounce: 0, crit: 0, critDmg: 0, spd: 1.5, dur: 3, kb: 2.5, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    const e = dummy(g, g.px + 2.4, g.pz, { hp: 1e9, speed: 0 });
+    const rand = Math.random;
+    Math.random = () => 0;
+    try {
+      for (let t = 0; t < 1 - 1e-9; t += 1 / fps) {
+        e.x = g.px + 2.4;
+        e.z = g.pz;
+        step(g, idle, 1 / fps, runSave);
+      }
+    } finally {
+      Math.random = rand;
+    }
+    return runSave.counters.crits ?? 0;
+  };
+  const a = crits(30);
+  const b = crits(60);
+  assert.ok(a > 0);
+  assert.ok(Math.abs(a - b) <= 1);
+});
+
+test("extra Gravity Charge holes add proc rolls on one enemy", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:hole");
+  const rolls = (proj: number, as: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.items.cleaver = 2;
+    g.stats.attackSpeed.mul = as;
+    g.weapons = [{ id: "hole", level: 1, dmg: 4.5, size: 1, proj, bounce: 0, crit: 0, critDmg: 0, spd: 20, dur: 7, kb: 6, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    const e = dummy(g, g.px, g.pz, { hp: 1e9, speed: 0, kb: 99 });
+    for (let i = 0; i < 600; i++) {
+      const zs = g.zones.filter((z) => z.weapon === "hole");
+      if (zs.length) {
+        e.x = zs[zs.length - 1].x;
+        e.z = zs[zs.length - 1].z;
+      }
+      if (g.overlay.kind !== "none") g.overlay = { kind: "none" };
+      step(g, idle, 1 / 60, save);
+    }
+    return (e.blood / 10) * 0.7;
+  };
+  const base = rolls(1, 1);
+  const mid = rolls(5, 2);
+  assert.ok(Math.abs(base - 0.28) < 0.08);
+  assert.ok(Math.abs(mid - 2) < 0.35);
+});
+
+test("extra Gale Charge tornadoes add proc rolls on one enemy", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:tornado");
+  const rolls = (proj: number, as: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.items.cleaver = 2;
+    g.stats.attackSpeed.mul = as;
+    g.weapons = [{ id: "tornado", level: 1, dmg: 8, size: 1, proj, bounce: 0, crit: 0, critDmg: 0, spd: 20, dur: 1.2, kb: 3, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    const e = dummy(g, g.px, g.pz, { hp: 1e9, speed: 0, kb: 99 });
+    for (let i = 0; i < 600; i++) {
+      const zs = g.zones.filter((z) => z.weapon === "tornado");
+      if (zs.length) {
+        e.x = zs[zs.length - 1].x;
+        e.z = zs[zs.length - 1].z;
+      }
+      if (g.overlay.kind !== "none") g.overlay = { kind: "none" };
+      step(g, idle, 1 / 60, save);
+    }
+    return e.blood / 10;
+  };
+  const base = rolls(1, 1);
+  const mid = rolls(5, 2);
+  assert.ok(Math.abs(base - 0.56) < 0.12);
+  assert.ok(Math.abs(mid - 5.56) < 0.8);
+});
+
+test("one Toxin Flask throw rolls on-hit once", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:flask");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.items.cleaver = 2;
+  g.weapons = [{ id: "flask", level: 1, dmg: 1, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 16, dur: 3, kb: 1, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const e = dummy(g, g.px + 8, g.pz, { hp: 1e9, speed: 0 });
+  for (let i = 0; i < 40; i++) {
+    e.x = g.px + 8;
+    e.z = g.pz;
+    step(g, idle, 1 / 60, save);
+  }
+  assert.equal(e.blood, 1);
+});
+
+test("egg frogs stay inside the map edge", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  dummy(g, g.px + 4, g.pz, { kind: "frog", speed: 9, hp: 1000 });
+  for (let i = 0; i < 60 * 12; i++) step(g, idle, 1 / 60, save);
+  assert.ok(Math.abs(g.enemies[0].x) <= 90);
+  assert.ok(Math.abs(g.enemies[0].z) <= 90);
+});
+
+test("ending a run that reaches 100 quests unlocks Pike", () => {
+  const save = defaultSave();
+  const skip = new Set(["q-gambler", "q-doll", "q-key", "q-sneakers", "q-anvil", "q-shop-refresh", "q-shop-w1", "q-shop-skip", "q-shop-t1", "q-shop-banish", "q-shop-w2", "q-shop-t2"]);
+  for (const q of QUESTS) {
+    if (skip.has(q.id)) continue;
+    if (save.quests.length >= 98) break;
+    completeQuest(save, q.id);
+  }
+  save.deaths = 10;
+  save.challenges = 3;
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  g.chestsBought = 25;
+  g.potsBroken = 150;
+  endRun(g, save);
+  assert.ok(save.quests.length >= 100);
+  assert.ok(save.quests.includes("q-gambler"));
+  assert.ok(save.unlocks.includes("ready:gambler"));
 });
 

@@ -800,6 +800,7 @@ export function startRun(opts: {
     powerShield: 0,
     hurtCd: 0,
     damageTome: 1,
+    nextZone: 1,
   };
   const c = chal(g);
   if (c) {
@@ -1421,16 +1422,19 @@ function deal(
   if (e.hp <= 0) killEnemy(g, e, save, weaponId);
 }
 
-function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, weapon: string): void {
+function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, z: Zone): void {
+  if (z.id == null) z.id = g.nextZone++;
+  const weapon = z.weapon;
   const def = WEAPON_BY_ID[weapon];
   const w = g.weapons.find((row) => row.id === weapon);
+  const contact = !!def && (def.kind === "aegis" || def.kind === "orbit" || def.kind === "cone" || def.kind === "beam" || def.kind === "trail");
+  const key = contact ? weapon : `${weapon}:${z.id}`;
   let procHit = false;
-  if (def && (e.zoneCd[weapon] ?? 0) <= 0) {
-    const contact = def.kind === "aegis" || def.kind === "orbit" || def.kind === "cone" || def.kind === "beam" || def.kind === "trail";
+  if (def && (e.zoneCd[key] ?? 0) <= 0) {
     procHit = true;
-    e.zoneCd[weapon] = contact ? 0.2 : w ? weaponCycle(def, w, g) : 0.2;
+    e.zoneCd[key] = contact ? 0.2 : Number.POSITIVE_INFINITY;
   }
-  deal(g, e, dmg, save, weapon, w ? w.kb : 0.4, procHit, true);
+  deal(g, e, dmg, save, weapon, procHit ? (w ? w.kb : 0.4) : 0, procHit);
   if (weapon === "flask" && procHit) applyPoison(g, e, 3, flaskTime(g));
 }
 
@@ -2906,8 +2910,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     for (const e of g.enemies) {
       if (e.hp <= 0 || s.hit.includes(e.id)) continue;
       if (dist2(s.x, s.z, e.x, e.z) < (s.r + e.r) * (s.r + e.r)) {
-        deal(g, e, s.dmg, save, s.weapon, s.kb, true);
-        if (s.weapon === "flask") applyPoison(g, e, 3, flaskTime(g));
+        deal(g, e, s.dmg, save, s.weapon, s.kb, s.weapon !== "flask");
         s.hit.push(e.id);
         if (s.explode > 0) {
           for (const o of g.enemies) {
@@ -2993,7 +2996,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         const dz = e.z - g.pz;
         const d = Math.hypot(dx, dz);
         if (d < z.r && (dx * dirx + dz * dirz) / (d || 1) > 0.5) {
-          zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon);
+          zoneDeal(g, e, z.dmg * dt * 2, save, z);
         }
       }
       continue;
@@ -3012,7 +3015,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
             if (hit.has(e.id)) continue;
             if (dist2(x, zz, e.x, e.z) < z.r * z.r) {
               hit.add(e.id);
-              zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon);
+              zoneDeal(g, e, z.dmg * dt * 2, save, z);
             }
           }
         }
@@ -3048,12 +3051,13 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
           }
           z.life = 0;
         } else {
-          zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon);
+          zoneDeal(g, e, z.dmg * dt * 2, save, z);
         }
       }
     }
   }
   g.zones = g.zones.filter((z) => z.life > 0);
+  const liveZones = new Set(g.zones.filter((z) => z.id != null).map((z) => `${z.weapon}:${z.id}`));
 
   for (const e of g.enemies) {
     if (e.hp <= 0) continue;
@@ -3117,14 +3121,16 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     const spd = Math.min(e.speed, cap);
     e.x += dir * (dx / d) * spd * slow * dt;
     e.z += dir * (dz / d) * spd * slow * dt;
-    if (g.inVault) {
-      e.x = clamp(e.x, -14, 14);
-      e.z = clamp(e.z, -14, 14);
-    }
+    const edge = g.inVault ? 14 : WORLD;
+    e.x = clamp(e.x, -edge, edge);
+    e.z = clamp(e.z, -edge, edge);
     e.y = heightAt(g.seed, e.x, e.z) + (e.flying ? 1.4 : 0);
     e.hitCd -= dt;
     if (e.kind === "spitter") e.attackCd -= dt;
-    for (const key of Object.keys(e.zoneCd)) e.zoneCd[key] -= dt;
+    for (const key of Object.keys(e.zoneCd)) {
+      if (key.includes(":") && !liveZones.has(key)) delete e.zoneCd[key];
+      else e.zoneCd[key] -= dt;
+    }
     if (e.kind === "spitter" && e.attackCd <= 0 && d < 22) {
       const inv = d || 1;
       g.bolts.push({
@@ -3388,6 +3394,7 @@ export function endRun(g: GameState, save: SaveData): void {
   if (save.quests.length >= 45) completeQuest(save, "q-shop-w2");
   if (save.quests.length >= 55) completeQuest(save, "q-shop-t2");
   if (save.purchased >= 40) completeQuest(save, "q-shop-toggler");
+  if (save.quests.length >= 100) completeQuest(save, "q-gambler");
   addCharXp(save, g.charId, g.xpGained);
   for (const s of SKINS) {
     if (s.charId !== g.charId || s.unlock === "default") continue;

@@ -84,6 +84,7 @@ export type Shot = {
 };
 
 export type Zone = {
+  id?: number;
   x: number;
   z: number;
   r: number;
@@ -297,4 +298,5 @@ export type GameState = {
   powerShield: number;
   hurtCd: number;
   damageTome: number;
+  nextZone: number;
 };
