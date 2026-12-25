@@ -93,6 +93,7 @@ function menu(): void {
     b.disabled = locked;
     b.onclick = () => {
       mapId = m.id;
+      challengeId = null;
       menu();
     };
     maps.append(b);
@@ -102,6 +103,7 @@ function menu(): void {
     if (Number(b.dataset.tier) === tier) b.classList.add("sel");
     b.onclick = () => {
       tier = Number(b.dataset.tier) as 1 | 2 | 3;
+      challengeId = null;
       menu();
     };
   });
@@ -162,6 +164,7 @@ function armory(): void {
         const paid = item.prices[lvl - 1] ?? 0;
         save.shop[item.id] = lvl - 1;
         save.silver += paid;
+        save.purchased = Math.max(0, save.purchased - 1);
         writeSave(save);
         armory();
       };
@@ -338,7 +341,7 @@ function refreshHud(): void {
   const xpfill = hud.querySelector("#xpfill") as HTMLElement | null;
   if (xpfill) xpfill.style.width = `${Math.min(100, (g.xp / xpToNext(g.level)) * 100)}%`;
   const clockEl = hud.querySelector("#clock");
-  if (clockEl) clockEl.textContent = `${g.inVault ? "CRYPT" : g.phase.toUpperCase()} ${format(g.inVault ? g.cryptT : timer)}`;
+  if (clockEl) clockEl.textContent = `${g.inVault && g.phase !== "bossmap" ? "CRYPT" : g.phase.toUpperCase()} ${format(g.inVault && g.phase !== "bossmap" ? g.cryptT : timer)}`;
   const kills = hud.querySelector("#kills");
   if (kills) kills.textContent = `KILLS ${g.kills} · GOLD ${Math.floor(g.gold)}`;
   const diff = hud.querySelector("#diff");

@@ -2,7 +2,61 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buyReadyChar, completeQuest, defaultSave } from "../src/save.ts";
 import { finalStat } from "../src/math.ts";
-import { buyVendor, pickOffer, startRun, step, tryUse } from "../src/sim/game.ts";
+import { buyVendor, pickOffer, pickStat, startRun, step, tryUse } from "../src/sim/game.ts";
+import { SHOP } from "../src/data/quests.ts";
+import type { Enemy, GameState } from "../src/sim/types.ts";
+
+function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): Enemy {
+  const row: Enemy = {
+    id: g.nextEnemy++,
+    kind: extra.kind ?? "shambler",
+    x,
+    y: 1,
+    z,
+    hp: extra.hp ?? 5000,
+    maxHp: extra.maxHp ?? extra.hp ?? 5000,
+    dmg: extra.dmg ?? 8,
+    speed: extra.speed ?? 0,
+    r: extra.r ?? 0.55,
+    flying: false,
+    elite: false,
+    executable: extra.executable ?? true,
+    kb: 0,
+    boss: extra.boss ?? false,
+    miniboss: false,
+    poison: 0,
+    poisonT: 0,
+    burnT: 0,
+    burnSrc: "",
+    freezeT: 0,
+    stunT: 0,
+    mark: 0,
+    blood: 0,
+    cursed: 0,
+    airborne: 0,
+    hitCd: extra.hitCd ?? 99,
+    zoneHit: 0,
+    attackCd: 99,
+    specGap: 99,
+    specCd: 99,
+    challenge: false,
+    ally: false,
+    life: 0,
+  };
+  g.enemies.push(row);
+  return row;
+}
+
+function muteSpawn(g: GameState): void {
+  g.stats.enemyAmount.mul = 0;
+  g.interact = [];
+  g.enemies = [];
+  g.weapons.forEach((w) => {
+    w.cd = 99;
+  });
+}
+
+const idle = { mx: 0, mz: 0, jump: false, slam: false, flex: false };
 
 test("run starts with a weapon and spawns the horde", () => {
   const save = defaultSave();
@@ -451,4 +505,220 @@ test("challenge shrine fights pay a chest only after the pack dies", () => {
   step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
   assert.equal(g.challengeFight, false);
   assert.ok(g.interact.filter((it) => it.kind === "chest" && it.free).length > before);
+});
+
+test("Fog crypt portal kill of the final boss drops the win portal", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 9 });
+  g.hp = 1e9;
+  g.stageT = 16 * 60;
+  step(g, idle, 0.05, save);
+  const key = g.interact.find((it) => it.kind === "cryptkey");
+  assert.ok(key);
+  g.px = key!.x;
+  g.pz = key!.z;
+  tryUse(g, save);
+  const crypt = g.interact.find((it) => it.kind === "crypt");
+  assert.ok(crypt);
+  g.px = crypt!.x;
+  g.pz = crypt!.z;
+  tryUse(g, save);
+  const portal = g.interact.find((it) => it.kind === "portal");
+  assert.ok(portal);
+  g.px = portal!.x;
+  g.pz = portal!.z;
+  tryUse(g, save);
+  const boss = g.enemies.find((e) => e.kind === "final");
+  assert.ok(boss);
+  assert.ok(Math.abs(boss!.x) <= 14 && Math.abs(boss!.z) <= 14);
+  boss!.hp = 0;
+  for (let i = 0; i < 20; i++) {
+    g.hp = 1e9;
+    step(g, idle, 0.05, save);
+  }
+  assert.equal(g.phase, "bossmap");
+  assert.ok(g.interact.some((it) => it.kind === "portal"));
+  assert.ok(save.quests.includes("q-scythe"));
+});
+
+test("breaking a vault pot does not finish the pumpkin quest", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "fog", tier: 3, charId: "reaper", save, clock: 1, seed: 9 });
+  g.cryptKey = true;
+  const crypt = g.interact.find((it) => it.kind === "crypt");
+  assert.ok(crypt);
+  g.px = crypt!.x;
+  g.pz = crypt!.z;
+  tryUse(g, save);
+  assert.equal(g.inVault, true);
+  const pot = g.interact.find((it) => it.kind === "pot");
+  assert.ok(pot);
+  g.px = pot!.x;
+  g.pz = pot!.z;
+  tryUse(g, save);
+  assert.equal(save.quests.includes("q-pumpkin"), false);
+});
+
+test("a mismatched challenge does not start", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 2, charId: "scout", save, clock: 1, seed: 3, challenge: "yard-t1-tight" });
+  assert.equal(g.challenge, null);
+  assert.ok(Math.abs(finalStat("damage", g.stats.damage) - 1) < 0.001);
+});
+
+test("silver gain prices sum to 2666", () => {
+  const row = SHOP.find((item) => item.id === "silver");
+  assert.ok(row);
+  assert.deepEqual(row!.prices, [5, 11, 18, 25, 32, 40, 49, 59, 70, 82, 97, 113, 133, 156, 184, 217, 258, 307, 368, 442]);
+  assert.equal(row!.prices.reduce((a, b) => a + b, 0), 2666);
+});
+
+test("Brakk plus five Combat Sauce is 1.60 damage", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "brute", save, clock: 1, seed: 3 });
+  for (let i = 0; i < 5; i++) buyVendor(g, "gym", 0, save);
+  assert.ok(Math.abs(finalStat("damage", g.stats.damage) - 1.6) < 0.001);
+});
+
+test("a Shield shrine offer fills the shield pool", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  g.overlay = { kind: "stats", offers: [{ stat: "shield", amount: 5, rarity: "common", bracket: "flat" }] };
+  pickStat(g, 0);
+  assert.ok(g.shield >= 5);
+});
+
+test("Live Wire cannot kill or spend Dead Clock", () => {
+  const save = defaultSave();
+  save.unlocks.push("item:kevin");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  for (let i = 0; i < 4; i++) buyVendor(g, "kevin", 0, save);
+  g.items.zawarudo = 1;
+  g.fatalSaves = 0;
+  const e = dummy(g, g.px, g.pz, { hp: 5000 });
+  g.weapons[0].cd = 0;
+  g.hp = 1;
+  const deaths = save.deaths;
+  for (let i = 0; i < 45; i++) {
+    g.hp = Math.min(g.hp, 1);
+    step(g, idle, 1 / 30, save);
+  }
+  assert.equal(g.over, false);
+  assert.ok(g.hp >= 1);
+  assert.equal(save.deaths, deaths);
+  assert.equal(g.fatalSaves, 0);
+});
+
+test("Cryo Cube freeze counts without a kill", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  buyVendor(g, "icecube", 0, save);
+  dummy(g, g.px + 1, g.pz, { hp: 5000 });
+  g.weapons[0].cd = 0;
+  const rand = Math.random;
+  Math.random = () => 0;
+  try {
+    for (let i = 0; i < 45; i++) step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.ok((save.counters.freeze ?? 0) >= 1);
+  assert.equal(g.enemies[0].hp > 0, true);
+});
+
+test("Riot Plate blocks a hit and counts the block", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "aegis", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  dummy(g, g.px, g.pz, { dmg: 20, hitCd: 0 });
+  const hp = g.hp;
+  const blocks = g.aegisLeft;
+  step(g, idle, 1 / 30, save);
+  assert.ok(g.aegisLeft < blocks);
+  assert.equal(g.hp, hp);
+  assert.ok((save.counters.aegisHits ?? 0) >= 1);
+});
+
+test("Storm Orb strike hits enemies in its radius", () => {
+  const save = defaultSave();
+  save.unlocks.push("item:orb");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  buyVendor(g, "orb", 0, save);
+  const a = dummy(g, g.px + 1, g.pz, { hp: 500 });
+  const b = dummy(g, g.px + 2, g.pz, { hp: 500 });
+  g.weapons[0].cd = 0;
+  const rand = Math.random;
+  Math.random = () => 0;
+  try {
+    for (let i = 0; i < 45; i++) step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.ok(a.hp < 500);
+  assert.ok(b.hp < 500);
+});
+
+test("Suck Rig pulls XP from range 100 and not from 150", () => {
+  const save = defaultSave();
+  save.unlocks.push("item:magnet");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  buyVendor(g, "magnet", 0, save);
+  g.stats.pickup.flat = 4;
+  g.pickups.push({ x: g.px + 90, z: g.pz, kind: "xp", value: 4 });
+  g.pickups.push({ x: g.px + 150, z: g.pz, kind: "xp", value: 7 });
+  step(g, idle, 1 / 30, save);
+  const near = g.pickups.find((p) => p.value === 4);
+  const far = g.pickups.find((p) => p.value === 7);
+  assert.ok(!near || Math.hypot(near.x - g.px, near.z - g.pz) < 90);
+  assert.ok(far);
+  assert.ok(Math.abs(far!.x - (g.px + 150)) < 0.01);
+});
+
+test("stage events keep firing on the cemetery while the player is in the crypt", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 9 });
+  g.hp = 1e9;
+  g.stageT = 170;
+  step(g, idle, 0.05, save);
+  g.cryptKey = true;
+  const crypt = g.interact.find((it) => it.kind === "crypt");
+  assert.ok(crypt);
+  g.px = crypt!.x;
+  g.pz = crypt!.z;
+  tryUse(g, save);
+  g.stageT = 200;
+  step(g, idle, 0.05, save);
+  assert.deepEqual(
+    g.stashEnemies.filter((e) => e.miniboss).map((e) => e.kind),
+    ["ghostham"],
+  );
+  assert.equal(g.stageBossUp, false);
+  g.stageT = 500;
+  step(g, idle, 0.05, save);
+  assert.ok(g.stashEnemies.some((e) => e.kind === "calcium"));
+  assert.ok(g.stashEnemies.some((e) => e.kind === "stageboss"));
+});
+
+test("Hex Doll boss damage follows the Damage stat", () => {
+  const save = defaultSave();
+  save.unlocks.push("item:doll");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  buyVendor(g, "doll", 0, save);
+  const boss = dummy(g, g.px + 4, g.pz, { hp: 1000, boss: true, kind: "stageboss" });
+  boss.cursed = 5;
+  const before = boss.hp;
+  g.stats.damage.mul = 1;
+  for (let i = 0; i < 60; i++) step(g, idle, 1 / 30, save);
+  const lost1 = before - boss.hp;
+  boss.hp = before;
+  boss.cursed = 5;
+  g.stats.damage.mul = 3;
+  for (let i = 0; i < 60; i++) step(g, idle, 1 / 30, save);
+  const lost3 = before - boss.hp;
+  assert.ok(lost3 > lost1 * 2);
 });

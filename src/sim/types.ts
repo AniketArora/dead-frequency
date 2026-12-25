@@ -40,6 +40,7 @@ export type Enemy = {
   poison: number;
   poisonT: number;
   burnT: number;
+  burnSrc: string;
   freezeT: number;
   stunT: number;
   mark: number;
@@ -47,6 +48,7 @@ export type Enemy = {
   cursed: number;
   airborne: number;
   hitCd: number;
+  zoneHit: number;
   attackCd: number;
   specGap: number;
   specCd: number;
@@ -268,4 +270,6 @@ export type GameState = {
   finalAt: number;
   realT: number;
   carried: boolean;
+  aegisLeft: number;
+  aegisWait: number;
 };

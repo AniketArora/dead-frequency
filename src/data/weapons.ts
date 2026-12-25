@@ -154,7 +154,7 @@ export const WEAPONS: WeaponDef[] = [
     lines: [{ stat: "dmg", add: 1.25 }, { stat: "size", pct: 0.13 }, { stat: "proj", add: 1 }, { stat: "dur", add: 0.12 }],
   }),
   W("blood", "Hemorrhage Bolt", "blood", 9, 1, 1.5, 1, {
-    pierce: 99, dur: 0.75, durCap: 0.75, usesSpd: true, freeBurst: 1,
+    pierce: 99, dur: 0.75, durCap: 0.75, usesSpd: true, freeBurst: 1, minGap: 0.04,
     lines: [{ stat: "dmg", add: 1.5 }, { stat: "size", pct: 0.15 }, { stat: "proj", add: 1 }],
   }),
   W("bone", "Ricochet Round", "bone", 11, 1, 0.4, 1, {
@@ -261,7 +261,7 @@ export const WEAPONS: WeaponDef[] = [
     lines: [{ stat: "dmg", add: 2 }, { stat: "proj", add: 1 }, { stat: "crit", add: 0.08 }, { stat: "spd", pct: 0.2 }],
   }),
   W("sniper", "Marksman Rifle", "sniper", 22, 1, 1, 1.5, {
-    crit: 0.05, pierce: 12, dur: 1, durCap: 1, kb: 4, usesSpd: false, freeBurst: 3,
+    crit: 0.05, pierce: 12, dur: 1, durCap: 1, kb: 4, usesSpd: false, freeBurst: 3, minGap: 0.3,
     lines: [{ stat: "dmg", add: 4 }, { stat: "proj", add: 1 }, { stat: "size", pct: 0.13 }],
   }),
   W("beam", "Link Beam", "beam", 10, 0, 1, 0.75, {

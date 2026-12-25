@@ -131,7 +131,7 @@ export const SHOP = [
   { id: "refresh", name: "Refresh", prices: [8, 15, 24, 33, 43, 55], unlockQuests: [20, 20, 20, 20, 20, 20], refund: true },
   { id: "skip", name: "Skip", prices: [8, 15, 24, 33, 43, 55], unlockQuests: [30, 30, 30, 30, 30, 30], refund: true },
   { id: "banish", name: "Banish", prices: [8, 15, 24, 33, 43, 55], unlockQuests: [40, 40, 40, 40, 40, 40], refund: true },
-  { id: "silver", name: "Silver gain", prices: [5, 11, 18, 25, 34, 45, 58, 73, 90, 109, 130, 153, 178, 205, 234, 265, 298, 333, 368, 442], unlockQuests: Array(20).fill(0), refund: false },
+  { id: "silver", name: "Silver gain", prices: [5, 11, 18, 25, 32, 40, 49, 59, 70, 82, 97, 113, 133, 156, 184, 217, 258, 307, 368, 442], unlockQuests: Array(20).fill(0), refund: false },
   { id: "toggler", name: "Item filter", prices: [50], unlockQuests: [0], refund: false },
   { id: "boombox", name: "Boombox", prices: [5], unlockQuests: [0], refund: false },
 ] as const;

@@ -2,7 +2,7 @@
 
 Mobile browser bullet heaven. You move and jump. Weapons fire on their own. Kills drop XP. Level-ups offer weapons and tomes. Gold opens chests. Stages end in a boss or a timer, then a final swarm and a portal.
 
-The look is original military horror: fog, bunker walls, shamblers. No Call of Duty or Megabonk assets. A stage starts with one enemy type. Every 60 seconds one more type joins the spawn pool, drawn from the types whose earliest time has passed. On Fog Cemetery the last portal sits in the crypt. The crypt holds the extra chests and pots, then an exit back to the cemetery. Vault Break timers are 240, 180, 120, and 90 seconds because the source pages say escape in time without giving those clocks. The crypt room itself has no horde, because the source pages do not list crypt enemies.
+The look is original military horror: fog, bunker walls, shamblers. No Call of Duty or Megabonk assets. A stage starts with one enemy type. Every 60 seconds one more type joins the spawn pool, drawn from the types whose earliest time has passed. On Fog Cemetery the last portal sits in the crypt. The crypt holds the extra chests and pots, then an exit back to the cemetery. Vault Break timers are 240, 180, 120, and 90 seconds because the source pages say escape in time without giving those clocks. The crypt room itself has no horde, because the source pages do not list crypt enemies. Contact zones roll on-hit items at most once per enemy every 0.2 seconds, or once per weapon cycle when that cycle is longer, because the source pages say contact weapons roll on touch without a rehit delay.
 
 ## Play
 
