@@ -187,7 +187,7 @@ export const CHARACTERS: CharacterDef[] = [
     deltas: { evasion: { flat: 0.1 }, pickup: { flat: 6 } },
     passive: { stat: "critDamage", pct: 0.01 },
     verb: "mark",
-    unlock: "secret:bush",
+    unlock: "q-marksman",
   },
   {
     id: "climber",

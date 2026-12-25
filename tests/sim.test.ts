@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buyReadyChar, completeQuest, defaultSave } from "../src/save.ts";
 import { finalStat } from "../src/math.ts";
-import { buyVendor, pickOffer, pickStat, startRun, step, tryUse } from "../src/sim/game.ts";
+import { banishChest, buyVendor, closeOverlay, pickOffer, pickStat, startRun, step, tryUse } from "../src/sim/game.ts";
 import { SHOP } from "../src/data/quests.ts";
 import type { Enemy, GameState } from "../src/sim/types.ts";
 
@@ -26,7 +26,9 @@ function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): 
     miniboss: false,
     poison: 0,
     poisonT: 0,
+    poisonAcc: 0,
     burnT: 0,
+    burnAcc: 0,
     burnSrc: "",
     freezeT: 0,
     stunT: 0,
@@ -43,6 +45,8 @@ function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): 
     challenge: false,
     ally: false,
     life: 0,
+    dead: false,
+    locks: 0,
   };
   g.enemies.push(row);
   return row;
@@ -306,6 +310,8 @@ test("Fog Cemetery swarm portal appears only inside the crypt", () => {
   const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 9 });
   g.stageT = 16 * 60;
   step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 0.05, save);
+  assert.equal(g.phase, "stage");
+  for (let i = 0; i < 40; i++) step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 0.05, save);
   assert.equal(g.phase, "swarm");
   assert.equal(g.interact.some((it) => it.kind === "portal"), false);
   const key = g.interact.find((it) => it.kind === "cryptkey");
@@ -377,11 +383,11 @@ test("each frog egg pays its own chest", () => {
   assert.ok(eggs.length >= 2);
   const killFrogs = () => {
     for (const e of g.enemies.filter((row) => row.kind === "frog")) {
-      e.hp = 1e-9;
+      e.hp = 1;
       e.poison = 1;
       e.poisonT = 5;
     }
-    step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+    for (let i = 0; i < 16; i++) step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
   };
   g.px = eggs[0].x;
   g.pz = eggs[0].z;
@@ -433,20 +439,20 @@ test("boomboxes must all be activated on the same stage", () => {
   assert.equal(save.unlocks.includes("shop:boombox"), false);
 });
 
-test("killing the yard bush unlocks Lang", () => {
+test("killing the yard Lang fight unlocks Lang", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
-  const bush = g.interact.find((it) => it.kind === "secret" && it.id === "bush");
-  assert.ok(bush);
-  g.px = bush!.x;
-  g.pz = bush!.z;
+  const mark = g.interact.find((it) => it.kind === "secret" && it.id === "lang");
+  assert.ok(mark);
+  g.px = mark!.x;
+  g.pz = mark!.z;
   tryUse(g, save);
-  const foe = g.enemies.find((e) => e.kind === "bush");
+  const foe = g.enemies.find((e) => e.kind === "lang");
   assert.ok(foe);
-  foe!.hp = 1e-9;
+  foe!.hp = 1;
   foe!.poison = 1;
   foe!.poisonT = 5;
-  step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  for (let i = 0; i < 16; i++) step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
   assert.ok(save.quests.includes("q-marksman"));
 });
 
@@ -513,7 +519,7 @@ test("Fog crypt portal kill of the final boss drops the win portal", () => {
   const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 9 });
   g.hp = 1e9;
   g.stageT = 16 * 60;
-  step(g, idle, 0.05, save);
+  for (let i = 0; i < 40; i++) step(g, idle, 0.05, save);
   const key = g.interact.find((it) => it.kind === "cryptkey");
   assert.ok(key);
   g.px = key!.x;
@@ -533,8 +539,10 @@ test("Fog crypt portal kill of the final boss drops the win portal", () => {
   assert.ok(boss);
   assert.ok(Math.abs(boss!.x) <= 14 && Math.abs(boss!.z) <= 14);
   boss!.hp = 0;
+  g.stats.maxHp.flat = 1e6;
+  g.hp = 1e6;
   for (let i = 0; i < 20; i++) {
-    g.hp = 1e9;
+    g.hp = 1e6;
     step(g, idle, 0.05, save);
   }
   assert.equal(g.phase, "bossmap");
@@ -693,14 +701,15 @@ test("stage events keep firing on the cemetery while the player is in the crypt"
   tryUse(g, save);
   g.stageT = 200;
   step(g, idle, 0.05, save);
-  assert.deepEqual(
-    g.stashEnemies.filter((e) => e.miniboss).map((e) => e.kind),
-    ["ghostham"],
-  );
+  const firstMini = g.stashEnemies.filter((e) => e.miniboss).map((e) => e.kind);
+  assert.equal(firstMini.length, 1);
+  assert.ok(firstMini[0] === "ghostham" || firstMini[0] === "calcium");
   assert.equal(g.stageBossUp, false);
   g.stageT = 500;
   step(g, idle, 0.05, save);
-  assert.ok(g.stashEnemies.some((e) => e.kind === "calcium"));
+  const laterMini = g.stashEnemies.filter((e) => e.miniboss).map((e) => e.kind);
+  assert.equal(laterMini.length, 2);
+  assert.ok(laterMini.includes("ghostham") && laterMini.includes("calcium"));
   assert.ok(g.stashEnemies.some((e) => e.kind === "stageboss"));
 });
 
@@ -877,7 +886,13 @@ test("Bandit dash misses beyond 15 and hits inside 15", () => {
   bandit!.specGap = 0;
   bandit!.specCd = 0;
   const hpFar = far.hp;
-  for (let i = 0; i < 20; i++) step(far, idle, 1 / 30, save);
+  const randFar = Math.random;
+  Math.random = () => 0.99;
+  try {
+    for (let i = 0; i < 20; i++) step(far, idle, 1 / 30, save);
+  } finally {
+    Math.random = randFar;
+  }
   assert.ok(far.hp >= hpFar);
 
   const near = startRun({ map: "dune", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
@@ -903,7 +918,13 @@ test("Bandit dash misses beyond 15 and hits inside 15", () => {
   close!.specGap = 0;
   close!.specCd = 0;
   const hpNear = near.hp;
-  for (let i = 0; i < 20; i++) step(near, idle, 1 / 30, save);
+  const randNear = Math.random;
+  Math.random = () => 0.99;
+  try {
+    for (let i = 0; i < 20; i++) step(near, idle, 1 / 30, save);
+  } finally {
+    Math.random = randNear;
+  }
   assert.ok(near.hp < hpNear);
 });
 
@@ -919,6 +940,7 @@ test("Fog final boss darkness waits 15 seconds then places a wide hazard", () =>
   g.weapons.forEach((w) => {
     w.cd = 99;
   });
+  g.stats.enemyAmount.mul = 0;
   g.stats.maxHp.flat = 1e6;
   g.hp = 1e6;
   boss!.attackCd = 99;
@@ -961,8 +983,374 @@ test("repeating a finished challenge does not raise the unique count", () => {
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3, challenge: "yard-t1-hold" });
   g.hp = 1e9;
   g.stageT = 600;
-  step(g, idle, 1 / 30, save);
+  for (let i = 0; i < 50; i++) step(g, idle, 1 / 30, save);
   assert.equal(g.over, true);
   assert.equal(save.challenges, 1);
   assert.equal(save.counters["yard-t1-hold"], 2);
+});
+
+test("Dragon Breath crits on contact ticks", () => {
+  const save = defaultSave();
+  const plain = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 4 });
+  muteSpawn(plain);
+  plain.weapons = [{ id: "cone", level: 1, dmg: 16, size: 1, proj: 0, kb: 0.5, dur: 1.5, spd: 0, bounce: 0, crit: 0, critDmg: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  plain.stats.crit.flat = 0;
+  plain.yaw = 0;
+  const a = dummy(plain, plain.px, plain.pz + 2, { hp: 1e6 });
+  const hpA = a.hp;
+  const crit = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 4 });
+  muteSpawn(crit);
+  crit.weapons = [{ id: "cone", level: 1, dmg: 16, size: 1, proj: 0, kb: 0.5, dur: 1.5, spd: 0, bounce: 0, crit: 0, critDmg: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  crit.stats.crit.flat = 1;
+  crit.yaw = 0;
+  const b = dummy(crit, crit.px, crit.pz + 2, { hp: 1e6 });
+  const hpB = b.hp;
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    for (let i = 0; i < 30; i++) {
+      step(plain, idle, 1 / 30, save);
+      step(crit, idle, 1 / 30, save);
+    }
+  } finally {
+    Math.random = rand;
+  }
+  const ratio = (hpB - b.hp) / (hpA - a.hp);
+  assert.ok(ratio > 1.8);
+});
+
+test("hazard damage does not scale with frame rate", () => {
+  const lost = (fps: number) => {
+    const save = defaultSave();
+    const g = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 5 });
+    muteSpawn(g);
+    g.stats.armor.flat = 0;
+    g.stats.evasion.flat = 0;
+    g.stats.regen.flat = 0;
+    g.stats.regen.mul = 0;
+    g.shield = 0;
+    g.zones.push({ x: g.px, z: g.pz, r: 4, life: 2, dmg: 1.5, kind: "hazard", weapon: "hazard", proc: 0, arm: 0, chase: 0 });
+    const hp0 = g.hp;
+    const dt = 1 / fps;
+    for (let t = 0; t < 1 - 1e-9; t += dt) step(g, idle, dt, save);
+    return hp0 - g.hp;
+  };
+  const a = lost(30);
+  const b = lost(60);
+  assert.ok(Math.abs(a - 3) < 0.2);
+  assert.ok(Math.abs(b - 3) < 0.2);
+});
+
+test("Burn Grid lava damage does not scale with frame rate", () => {
+  const lost = (fps: number) => {
+    const save = defaultSave();
+    const g = startRun({ map: "dune", tier: 1, charId: "warden", save, clock: 1, seed: 5, challenge: "dune-t1-burn" });
+    muteSpawn(g);
+    g.stats.armor.flat = 0;
+    g.stats.evasion.mul = 0;
+    g.stats.regen.flat = 0;
+    g.stats.regen.mul = 0;
+    g.shield = 0;
+    g.px = 0;
+    g.pz = 0;
+    const hp0 = g.hp;
+    const dt = 1 / fps;
+    for (let t = 0; t < 1 - 1e-9; t += dt) step(g, idle, dt, save);
+    return hp0 - g.hp;
+  };
+  const a = lost(30);
+  const b = lost(60);
+  assert.ok(Math.abs(a - 80) < 1);
+  assert.ok(Math.abs(b - 80) < 1);
+});
+
+test("Riot Plate shockwaves after a block and not on a timer", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "aegis", save, clock: 1, seed: 6 });
+  muteSpawn(g);
+  g.weapons = [{ id: "aegis", level: 1, dmg: 10, size: 1, proj: 2, kb: 1, dur: 0, spd: 0, bounce: 0, crit: 0, critDmg: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  g.aegisLeft = 2;
+  const e = dummy(g, g.px + 1.2, g.pz, { hp: 1e6, hitCd: 99 });
+  const hp0 = e.hp;
+  for (let i = 0; i < 90; i++) step(g, idle, 1 / 30, save);
+  assert.equal(e.hp, hp0);
+  e.hitCd = 0;
+  e.x = g.px + 0.3;
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.ok(e.hp < hp0);
+  assert.equal(g.aegisLeft, 1);
+});
+
+test("a miniboss at range 10 does not land a generic ranged hit", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 7 });
+  muteSpawn(g);
+  g.stats.armor.flat = 0;
+  g.stats.evasion.flat = 0;
+  dummy(g, g.px + 10, g.pz, { kind: "golem", hp: 500, dmg: 40, speed: 0, miniboss: true, attackCd: 0, specGap: 99, specCd: 99 });
+  const hp0 = g.hp;
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.equal(g.hp, hp0);
+});
+
+test("Mercy Spike rolls at most once per 0.3 seconds", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 9 });
+  muteSpawn(g);
+  g.items.daggeritem = 1;
+  g.stats.powerupChance.mul = 0;
+  g.lastKillChest = g.runT;
+  g.weapons = [{ id: "aura", level: 1, dmg: 1, size: 1, proj: 1, kb: 0, dur: 0, spd: 0, bounce: 0, crit: 0, critDmg: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  for (let i = 0; i < 40; i++) dummy(g, g.px + 0.2, g.pz, { hp: 50 });
+  const rand = Math.random;
+  Math.random = () => 0;
+  try {
+    step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.equal(g.enemies.filter((e) => e.hp > 0).length, 39);
+  assert.equal(g.kills, 1);
+});
+
+test("egg frogs run away and keep knockback resistance 1", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 10 });
+  g.stats.enemyAmount.mul = 0;
+  g.weapons.forEach((w) => {
+    w.cd = 99;
+  });
+  g.enemies = [];
+  const egg = g.interact.find((it) => it.kind === "egg");
+  assert.ok(egg);
+  g.px = egg!.x;
+  g.pz = egg!.z;
+  tryUse(g, save);
+  const frogs = g.enemies.filter((e) => e.kind === "frog");
+  assert.equal(frogs.length, 3);
+  assert.ok(frogs.every((e) => e.kb === 1));
+  const d0 = frogs.map((e) => Math.hypot(e.x - g.px, e.z - g.pz));
+  for (let i = 0; i < 30; i++) step(g, idle, 1 / 30, save);
+  const left = g.enemies.filter((e) => e.kind === "frog");
+  assert.ok(left.every((e, i) => Math.hypot(e.x - g.px, e.z - g.pz) > d0[i]));
+});
+
+test("chest Banish spends gold and withholds the item", () => {
+  const save = defaultSave();
+  save.shop.banish = 2;
+  const g = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 17 });
+  g.gold = 1000;
+  const chest = g.interact.find((it) => it.kind === "chest" && !it.free)!;
+  g.px = chest.x;
+  g.pz = chest.z;
+  tryUse(g, save);
+  assert.equal(g.overlay.kind, "chest");
+  const item = g.overlay.kind === "chest" ? g.overlay.item : "";
+  assert.equal(g.items[item] ?? 0, 0);
+  banishChest(g, save);
+  assert.equal(g.items[item] ?? 0, 0);
+  assert.ok(g.banned.includes(item));
+  assert.equal(g.gold, 970);
+  const chest2 = g.interact.find((it) => it.kind === "chest" && !it.free)!;
+  g.px = chest2.x;
+  g.pz = chest2.z;
+  tryUse(g, save);
+  const taken = g.overlay.kind === "chest" ? g.overlay.item : "";
+  closeOverlay(g, save);
+  assert.equal(g.items[taken] ?? 0, 1);
+});
+
+test("toggling off every Common skips that rarity in chests", () => {
+  const save = defaultSave();
+  save.disabledItems = ["borgar", "clover", "doll", "juice", "ghost", "goldglove", "gym", "icecrystal", "key", "medkit", "cheese", "oats", "oldmask", "skuleg", "slip", "glasses", "bracelet", "socks", "wrench", "battery", "buster", "cactus"];
+  const counts: Record<string, number> = {};
+  const rand = Math.random;
+  Math.random = () => 0.01;
+  try {
+    for (let n = 0; n < 20; n++) {
+      const g = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 30 + n });
+      g.gold = 1e6;
+      const chest = g.interact.find((it) => it.kind === "chest")!;
+      g.px = chest.x;
+      g.pz = chest.z;
+      tryUse(g, save);
+      const item = g.overlay.kind === "chest" ? g.overlay.item : "none";
+      const rarity = g.overlay.kind === "chest" ? g.overlay.rarity : "none";
+      counts[rarity] = (counts[rarity] ?? 0) + 1;
+      counts[item] = (counts[item] ?? 0) + 1;
+    }
+  } finally {
+    Math.random = rand;
+  }
+  assert.equal(counts.common ?? 0, 0);
+  assert.ok((counts.legendary ?? 0) + (counts.epic ?? 0) + (counts.rare ?? 0) === 20);
+});
+
+test("USE on the Dust Tier 2 portal as Zip completes the beam quest", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "dune", tier: 2, charId: "arc", save, clock: 1, seed: 21 });
+  g.phase = "bossmap";
+  g.interact = [{ kind: "portal", x: g.px, z: g.pz }];
+  tryUse(g, save);
+  assert.equal(g.overlay.kind, "won");
+  assert.ok(save.quests.includes("q-beam"));
+});
+
+test("a spawned Cactus Spit fires after its cooldown", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "dune", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.zones = [];
+  dummy(g, g.px + 6, g.pz, { kind: "spitter", hp: 500, dmg: 30, speed: 0, attackCd: 2 });
+  const hp = g.hp;
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    for (let i = 0; i < 30; i++) step(g, idle, 1 / 30, save);
+    assert.equal(g.hp, hp);
+    for (let i = 0; i < 90; i++) step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.ok(g.hp < hp);
+});
+
+test("the final-boss map fills with swarm ghosts", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.phase = "swarm";
+  g.interact = [{ kind: "portal", x: g.px, z: g.pz }];
+  tryUse(g, save);
+  g.stats.enemyAmount.mul = 1;
+  g.stats.maxHp.flat = 1e6;
+  g.hp = 1e6;
+  for (let i = 0; i < 90; i++) {
+    g.hp = 1e6;
+    step(g, idle, 1 / 30, save);
+  }
+  assert.equal(g.phase, "bossmap");
+  assert.ok(g.enemies.some((e) => e.kind === "ghost"));
+  assert.equal(g.enemies.some((e) => e.kind === "shambler"), false);
+});
+
+test("a hit blocks the next hit for 0.15 seconds", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.evasion.flat = 0;
+  dummy(g, g.px, g.pz, { dmg: 20, speed: 0, hitCd: 0 });
+  dummy(g, g.px, g.pz, { dmg: 20, speed: 0, hitCd: 0 });
+  const hp = g.hp;
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  const lost = hp - g.hp;
+  assert.ok(lost > 0);
+  assert.ok(lost < 30);
+});
+
+test("a Magnet powerup pulls every XP shard at once", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.pickups.push({ x: g.px + 40, z: g.pz, kind: "xp", value: 1 });
+  g.pickups.push({ x: g.px, z: g.pz, kind: "power", value: 1, power: "magnet" });
+  step(g, idle, 1 / 30, save);
+  assert.ok(g.xp > 0 || g.pickups.some((p) => p.kind === "xp" && Math.hypot(p.x - g.px, p.z - g.pz) < 2));
+});
+
+test("Root Warden phase 3 deals less than phase 1", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 2 });
+  muteSpawn(g);
+  g.phase = "swarm";
+  g.interact = [{ kind: "portal", x: g.px, z: g.pz }];
+  tryUse(g, save);
+  const first = g.enemies.find((e) => e.kind === "final");
+  assert.ok(first);
+  const dmg1 = first!.dmg;
+  first!.hp = 0;
+  step(g, idle, 1 / 30, save);
+  const second = g.enemies.find((e) => e.kind === "final");
+  assert.ok(second);
+  second!.hp = 0;
+  step(g, idle, 1 / 30, save);
+  const third = g.enemies.find((e) => e.kind === "final");
+  assert.ok(third);
+  assert.ok(third!.dmg < dmg1 * 0.7);
+});
+
+test("poison deals at least 1 per stack on each half-second tick", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.damage.flat = 0;
+  g.stats.damage.mul = 0.1;
+  const foe = dummy(g, g.px + 4, g.pz, { hp: 500, speed: 0 });
+  foe.poison = 10;
+  foe.poisonT = 5;
+  const hp = foe.hp;
+  step(g, idle, 0.49, save);
+  assert.equal(foe.hp, hp);
+  step(g, idle, 0.02, save);
+  assert.equal(foe.hp, hp - 10);
+});
+
+test("burn hits once a second for base damage times 0.85", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  const foe = dummy(g, g.px + 4, g.pz, { hp: 500, speed: 0 });
+  foe.burnT = 3;
+  const hp = foe.hp;
+  step(g, idle, 0.99, save);
+  assert.equal(foe.hp, hp);
+  step(g, idle, 0.02, save);
+  assert.ok(Math.abs(foe.hp - (hp - (8 + g.level) * 0.85)) < 1e-6);
+});
+
+test("pickup range pulls XP and leaves powerups on the ground", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.pickups.push({ x: g.px + 3, z: g.pz, kind: "xp", value: 1 });
+  g.pickups.push({ x: g.px + 3, z: g.pz, kind: "power", value: 1, power: "haste" });
+  step(g, idle, 1 / 30, save);
+  const xp = g.pickups.find((p) => p.kind === "xp");
+  const power = g.pickups.find((p) => p.kind === "power");
+  assert.ok(!xp || Math.hypot(xp.x - g.px, xp.z - g.pz) < 3);
+  assert.ok(power);
+  assert.ok(Math.hypot(power!.x - g.px, power!.z - g.pz) > 2.5);
+});
+
+test("stun lasts 3 seconds times Duration", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons.forEach((w) => {
+    w.cd = 0;
+  });
+  g.items.mitts = 1;
+  g.items.mittTick = 0;
+  g.stats.duration.pct = 1;
+  const foe = dummy(g, g.px, g.pz, { hp: 500, speed: 0 });
+  step(g, idle, 1 / 30, save);
+  assert.ok(foe.stunT > 5.5 && foe.stunT <= 6);
 });

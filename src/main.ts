@@ -3,12 +3,13 @@ import { CHALLENGES } from "./data/challenges";
 import { CHARACTERS } from "./data/characters";
 import { ITEM_BY_ID, ITEMS } from "./data/items";
 import { MAPS, type MapId } from "./data/maps";
-import { HATS, SKINS, TRACKS } from "./data/cosmetics";
+import { HATS, SKINS, TRACKS, type SkinUnlock } from "./data/cosmetics";
 import { QUESTS, SHOP } from "./data/quests";
 import { TOME_BY_ID } from "./data/tomes";
 import { WEAPON_BY_ID } from "./data/weapons";
 import { finalStat, xpToNext } from "./math";
 import {
+  banishChest,
   banishOffer,
   buyVendor,
   closeOverlay,
@@ -37,6 +38,19 @@ let tier: 1 | 2 | 3 = 1;
 let charId = "scout";
 let challengeId: string | null = null;
 let clock = new URLSearchParams(location.search).has("fast") ? 8 : 1;
+function questFor(unlock: string): string {
+  return QUESTS.find((q) => q.unlock === unlock)?.name ?? unlock;
+}
+
+function skinHow(unlock: SkinUnlock): string {
+  if (unlock.kind === "kills") return `Kill ${unlock.n.toLocaleString()} enemies`;
+  if (unlock.kind === "speed") return "Kill the first stage boss in under 6 minutes";
+  if (unlock.kind === "t3final") return "Win a Tier 3 final boss fight";
+  if (unlock.kind === "crypt") return `Finish the first Fog crypt in under ${unlock.sec} seconds`;
+  if (unlock.kind === "rank") return `Reach rank ${unlock.n}`;
+  return "As Titan, clear Yard Tier 3 in under 60 seconds while wearing the Live Wire cap";
+}
+
 let ended = false;
 let overlayPainted = "none";
 
@@ -64,6 +78,7 @@ function menu(): void {
         <button class="card" id="go">Deploy</button>
         <button class="card" id="shop">Armory</button>
         <button class="card" id="locker">Locker</button>
+        <button class="card" id="quests">Quests</button>
       </div>
     </div>`;
   const chars = hud.querySelector("#chars")!;
@@ -72,7 +87,7 @@ function menu(): void {
     const ready = save.unlocks.includes(`ready:${c.id}`) && locked;
     const b = document.createElement("button");
     b.className = "card" + (c.id === charId ? " sel" : "");
-    b.textContent = ready ? `${c.name} buy` : locked ? `${c.name} locked` : `${c.name} r${rankOf(save, c.id)}`;
+    b.textContent = ready ? `${c.name} buy` : locked ? `${c.name} locked. ${questFor(`char:${c.id}`)}` : `${c.name} r${rankOf(save, c.id)}`;
     b.disabled = locked && !ready;
     b.onclick = () => {
       if (ready) {
@@ -89,7 +104,7 @@ function menu(): void {
     const locked = m.unlock !== "default" && !save.unlocks.includes(`map:${m.id}`);
     const b = document.createElement("button");
     b.className = "card" + (m.id === mapId ? " sel" : "");
-    b.textContent = locked ? `${m.name} locked` : m.name;
+    b.textContent = locked ? `${m.name} locked. ${questFor(`map:${m.id}`)}` : m.name;
     b.disabled = locked;
     b.onclick = () => {
       mapId = m.id;
@@ -120,7 +135,9 @@ function menu(): void {
     const locked = save.challenges < c.needs || (c.prev !== "" && (save.counters[c.prev] ?? 0) < 1);
     const b = document.createElement("button");
     b.className = "card" + (c.id === challengeId ? " sel" : "");
-    b.textContent = locked ? `${c.name} locked` : `${c.name} ×${c.bonus}`;
+    b.textContent = locked
+      ? `${c.name} locked. ${c.prev ? `Finish ${CHALLENGES.find((row) => row.id === c.prev)?.name ?? c.prev} first` : `Finish ${c.needs} challenge${c.needs === 1 ? "" : "s"}`}`
+      : `${c.name} ×${c.bonus}`;
     b.disabled = locked;
     b.onclick = () => {
       challengeId = c.id;
@@ -131,6 +148,21 @@ function menu(): void {
   hud.querySelector("#go")!.addEventListener("click", deploy);
   hud.querySelector("#shop")!.addEventListener("click", armory);
   hud.querySelector("#locker")!.addEventListener("click", locker);
+  hud.querySelector("#quests")!.addEventListener("click", quests);
+}
+
+function quests(): void {
+  hud.innerHTML = `<div class="panel quests"><h2>Quests</h2><p class="muted">${save.quests.length}/${QUESTS.length} done</p><div class="row scroll" id="list"></div><button class="card" id="back">Back</button></div>`;
+  const root = hud.querySelector("#list")!;
+  for (const q of QUESTS) {
+    const done = save.quests.includes(q.id);
+    const b = document.createElement("button");
+    b.className = "card" + (done ? " sel" : "");
+    b.textContent = done ? `${q.name} done` : q.name;
+    b.disabled = true;
+    root.append(b);
+  }
+  hud.querySelector("#back")!.addEventListener("click", menu);
 }
 
 function armory(): void {
@@ -144,7 +176,7 @@ function armory(): void {
     const b = document.createElement("button");
     b.className = "card";
     const gated = Boolean(item.unlockQuests[lvl] && save.quests.length < item.unlockQuests[lvl]);
-    b.textContent = price == null ? `${item.name} max` : gated ? `${item.name} locked` : `${item.name} ${price}`;
+    b.textContent = price == null ? `${item.name} max` : gated ? `${item.name} locked. Finish ${item.unlockQuests[lvl]} quests` : `${item.name} ${price}`;
     b.disabled = gated || price == null;
     b.onclick = () => {
       if (price == null || save.silver < price || gated) return;
@@ -222,7 +254,7 @@ function armory(): void {
 }
 
 function locker(): void {
-  hud.innerHTML = `<div class="panel menu"><h2>Locker</h2><p class="muted">${CHARACTERS.find((c) => c.id === charId)?.name}</p><div class="row scroll" id="hats"></div><div class="row scroll" id="skins"></div><button class="card" id="back">Back</button></div>`;
+  hud.innerHTML = `<div class="panel menu locker"><h2>Locker</h2><p class="muted">${CHARACTERS.find((c) => c.id === charId)?.name}</p><div class="row scroll" id="hats"></div><div class="row scroll" id="skins"></div><button class="card" id="back">Back</button></div>`;
   const hats = hud.querySelector("#hats")!;
   const none = document.createElement("button");
   none.className = "card" + (!save.hat ? " sel" : "");
@@ -237,7 +269,7 @@ function locker(): void {
     const locked = !hasUnlock(save, `hat:${h.id}`);
     const b = document.createElement("button");
     b.className = "card" + (save.hat === h.id ? " sel" : "");
-    b.textContent = locked ? `${h.name} locked` : h.name;
+    b.textContent = locked ? `${h.name} locked. ${h.how}` : h.name;
     b.disabled = locked;
     b.onclick = () => {
       save.hat = h.id;
@@ -251,7 +283,7 @@ function locker(): void {
     const locked = !skinUnlocked(save, s.id);
     const b = document.createElement("button");
     b.className = "card" + (save.skins[charId] === s.id ? " sel" : "");
-    b.textContent = locked ? `${s.name} locked` : s.name;
+    b.textContent = locked ? `${s.name} locked. ${s.unlock === "default" ? "" : skinHow(s.unlock)}` : s.name;
     b.disabled = locked;
     b.onclick = () => {
       save.skins[charId] = s.id;
@@ -305,6 +337,7 @@ function paintHud(): void {
         <div id="clock"></div>
         <div id="kills"></div>
         <div id="diff"></div>
+        <canvas id="minimap" width="96" height="96"></canvas>
       </div>
     </div>
     <div class="stick" id="stick"><div class="knob" id="knob"></div></div>
@@ -328,12 +361,33 @@ function paintHud(): void {
   refreshHud();
 }
 
+function drawMinimap(g: GameState): void {
+  const canvas = hud.querySelector("#minimap") as HTMLCanvasElement | null;
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const span = g.inVault ? 16 : 90;
+  const to = (x: number, z: number) => [((x + span) / (span * 2)) * 96, ((z + span) / (span * 2)) * 96] as const;
+  ctx.clearRect(0, 0, 96, 96);
+  ctx.fillStyle = "#1a1610";
+  ctx.fillRect(0, 0, 96, 96);
+  for (const e of g.enemies) {
+    if (e.hp <= 0) continue;
+    const [x, z] = to(e.x, e.z);
+    ctx.fillStyle = e.kind === "frog" ? "#7dcc4a" : e.boss || e.miniboss ? "#e05040" : "#b4c48a";
+    ctx.fillRect(x - 1.5, z - 1.5, e.kind === "frog" ? 4 : 3, e.kind === "frog" ? 4 : 3);
+  }
+  const [px, pz] = to(g.px, g.pz);
+  ctx.fillStyle = "#c4a15a";
+  ctx.fillRect(px - 2, pz - 2, 4, 4);
+}
+
 function refreshHud(): void {
   if (!game) return;
   const g = game;
   const hp = Math.max(0, g.hp);
   const max = finalStat("maxHp", g.stats.maxHp);
-  const timer = g.phase === "swarm" ? g.swarmT : g.phase === "bossmap" ? g.runT : Math.max(0, (g.stageT));
+  const timer = g.phase === "swarm" || g.phase === "bossmap" ? g.swarmT : Math.max(0, g.stageT);
   const who = hud.querySelector("#who");
   if (who) who.textContent = `${CHARACTERS.find((c) => c.id === g.charId)?.name} · LV ${g.level} · ST ${g.stage}`;
   const hpfill = hud.querySelector("#hpfill") as HTMLElement | null;
@@ -347,6 +401,7 @@ function refreshHud(): void {
   const diff = hud.querySelector("#diff");
   if (diff) diff.textContent = `DIFF ${Math.round(finalStat("difficulty", g.stats.difficulty) * 100)}%`;
   hud.classList.toggle("busy", g.overlay.kind !== "none");
+  drawMinimap(g);
   if (g.overlay.kind !== overlayPainted) {
     overlayPainted = g.overlay.kind;
     paintOverlay();
@@ -420,7 +475,7 @@ function paintOverlay(): void {
     const item = ITEM_BY_ID[g.overlay.item];
     root.innerHTML = `<div class="panel"><h2>${item?.name ?? g.overlay.item}</h2><p class="muted">${g.overlay.kind === "chest" ? g.overlay.rarity : "item"}</p><button class="card" id="ok">Take</button></div>`;
     root.querySelector("#ok")!.addEventListener("click", () => {
-      closeOverlay(g);
+      closeOverlay(g, save);
       writeSave(save);
       overlayPainted = "force";
       refreshHud();
@@ -431,12 +486,9 @@ function paintOverlay(): void {
       const banLeft = (save.shop.banish ?? 0) + (save.runs >= 9 ? 1 : 0) - g.banishUsed;
       ban.textContent = banLeft <= 0 ? "Banish locked" : "Banish";
       ban.disabled = banLeft <= 0;
-      const itemId = g.overlay.item;
       ban.onclick = () => {
         if (banLeft <= 0) return;
-        g.banned.push(itemId);
-        g.banishUsed++;
-        closeOverlay(g);
+        banishChest(g, save);
         overlayPainted = "force";
         refreshHud();
       };
@@ -481,7 +533,7 @@ function paintOverlay(): void {
       root.querySelector("#vd")!.append(b);
     });
     root.querySelector("#ok")!.addEventListener("click", () => {
-      closeOverlay(g);
+      closeOverlay(g, save);
       overlayPainted = "force";
       refreshHud();
     });

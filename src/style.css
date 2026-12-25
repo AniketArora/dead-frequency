@@ -51,9 +51,17 @@ html, body { margin: 0; height: 100%; background: var(--fog); overflow: hidden; 
 .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 560px; }
 .row.scroll { max-height: 92px; overflow: auto; }
 .menu .row.scroll { max-height: 180px; }
+.quests, .locker { justify-content: flex-start; padding-top: 28px; overflow: hidden; }
+.quests #list { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; width: min(560px, 92vw); }
+.locker .row.scroll { max-height: min(34vh, 280px); width: min(560px, 92vw); overflow: auto; }
+.quests #back, .locker #back { margin-top: 12px; flex: 0 0 auto; }
 #offers > div { display: flex; gap: 6px; align-items: stretch; }
 .menu { justify-content: flex-start; padding-top: 28px; overflow: auto; }
 .rightstat { text-align: right; }
+#minimap {
+  display: block; margin: 6px 0 0 auto; width: 96px; height: 96px;
+  border: 1px solid #6a5a38; background: rgba(12, 14, 12, 0.55);
+}
 .card {
   background: #221c14; border: 1px solid #6a5a38; color: var(--ink);
   padding: 10px 12px; min-width: 140px; text-align: left; font-family: inherit;

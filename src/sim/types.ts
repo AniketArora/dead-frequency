@@ -39,7 +39,9 @@ export type Enemy = {
   miniboss: boolean;
   poison: number;
   poisonT: number;
+  poisonAcc: number;
   burnT: number;
+  burnAcc: number;
   burnSrc: string;
   freezeT: number;
   stunT: number;
@@ -56,6 +58,8 @@ export type Enemy = {
   challenge: boolean;
   ally: boolean;
   life: number;
+  dead: boolean;
+  locks: number;
 };
 
 export type Shot = {
@@ -200,6 +204,7 @@ export type GameState = {
   stageT: number;
   runT: number;
   swarmT: number;
+  swarmWait: number;
   bossCurses: number;
   chestsOpened: number;
   potsBroken: number;
@@ -286,4 +291,5 @@ export type GameState = {
   aegisLeft: number;
   aegisWait: number;
   powerShield: number;
+  hurtCd: number;
 };
