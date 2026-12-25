@@ -2577,6 +2577,77 @@ test("two Common Burn Ring size upgrades add instead of compounding", () => {
   assert.equal(Number(g.weapons[0]!.size.toFixed(4)), 1.28);
 });
 
+test("an allied ghost does not bank hits while flying to its prey", () => {
+  const hits = (fps: number) => {
+    const save = defaultSave();
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.crit.mul = 0;
+    const ally = dummy(g, g.px + 25, g.pz, { hp: 100, speed: 7 });
+    ally.ally = true;
+    ally.flying = true;
+    ally.life = 30;
+    ally.dmg = 10;
+    ally.hitCd = 0;
+    const foe = dummy(g, g.px, g.pz, { hp: 1e9, speed: 0 });
+    const times: number[] = [];
+    for (let i = 0; i < 8 * fps; i++) {
+      const before = foe.hp;
+      step(g, idle, 1 / fps, save);
+      if (foe.hp < before) times.push((i + 1) / fps);
+    }
+    return times;
+  };
+  for (const fps of [30, 60]) {
+    const times = hits(fps);
+    assert.ok(times.length >= 8);
+    const first = times[0]!;
+    assert.equal(times.filter((t) => t < first + 0.45).length, 1);
+    for (let i = 1; i < times.length; i++) assert.ok(Math.abs(times[i]! - times[i - 1]! - 0.5) < 0.04);
+  }
+});
+
+test("Ilya Size passive stops at 4x and keeps later Size bonuses", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "frost", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  for (let i = 0; i < 500; i++) {
+    g.pickups.push({ kind: "xp", x: g.px, z: g.pz, value: 1e6 });
+    step(g, idle, 1 / 60, save);
+    while (g.overlay.kind === "level") pickOffer(g, 0, save);
+  }
+  assert.ok(g.frostPassive <= 3 + 1e-9);
+  g.stats.size.pct += 0.6;
+  const boosted = (1 + g.stats.size.pct) * g.stats.size.mul;
+  g.pickups.push({ kind: "xp", x: g.px, z: g.pz, value: 1e6 });
+  step(g, idle, 1 / 60, save);
+  while (g.overlay.kind === "level") pickOffer(g, 0, save);
+  assert.ok((1 + g.stats.size.pct) * g.stats.size.mul + 1e-6 >= boosted);
+});
+
+test("the Fog crypt floor keeps the player on y 0", () => {
+  const save = defaultSave();
+  save.unlocks.push("map:fog");
+  const g = startRun({ map: "fog", tier: 1, charId: "scout", save, clock: 1, seed: 465449709 });
+  muteSpawn(g);
+  g.cryptKey = true;
+  g.interact = [{ kind: "crypt", x: g.px, z: g.pz, used: false }];
+  tryUse(g, save);
+  for (let i = 0; i < 30; i++) step(g, idle, 1 / 60, save);
+  assert.equal(g.inVault, true);
+  assert.ok(Math.abs(g.py - 0.05) < 0.02);
+});
+
+test("a full Charge Shrine pays out while the player stands in the zone", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.interact = [{ kind: "charge", x: g.px, z: g.pz, used: false, charge: 0 }];
+  for (let i = 0; i < 12 * 60; i++) step(g, idle, 1 / 60, save);
+  assert.equal(g.interact[0]?.used, true);
+  assert.equal(g.overlay.kind, "stats");
+});
+
 test("Hemorrhage Bolt mid-run proc rate matches 5.88 shots a second", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });

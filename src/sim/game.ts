@@ -436,7 +436,7 @@ function spawnEnemy(
     id: g.nextEnemy++,
     kind,
     x,
-    y: heightAt(g.seed, x, z) + (extra.flying ? 1.4 : 0),
+    y: terrainY(g, x, z) + (extra.flying ? 1.4 : 0),
     z,
     hp,
     maxHp: hp,
@@ -803,6 +803,7 @@ export function startRun(opts: {
     carried: false,
     aegisLeft: 0,
     aegisWait: 0,
+    frostPassive: 0,
     powerShield: 0,
     hurtUntil: 0,
     damageTome: 1,
@@ -1789,11 +1790,13 @@ function onLevel(g: GameState, save: SaveData): void {
   const ch = CHAR_BY_ID[g.charId];
   if (ch.passive.stat) {
     if (ch.passive.flat) addFlat(g.stats, ch.passive.stat, ch.passive.flat);
-    if (ch.passive.pct) addPct(g.stats, ch.passive.stat, ch.passive.pct);
-    if (ch.id === "frost") {
-      const size = S(g, "size");
-      if (size > 4) g.stats.size.pct = 4 / ((1 + 0) * g.stats.size.mul) - 1;
-    }
+    if (ch.id === "frost" && ch.passive.pct) {
+      const add = Math.min(ch.passive.pct, Math.max(0, 3 - g.frostPassive));
+      if (add > 0) {
+        addPct(g.stats, "size", add);
+        g.frostPassive += add;
+      }
+    } else if (ch.passive.pct) addPct(g.stats, ch.passive.stat, ch.passive.pct);
   }
   if (ch.verb === "gamba") {
     const mul = clamp(0.75 / (1 + Math.pow(g.level / 50, 1.5)), 0.06, 1);
@@ -2385,6 +2388,7 @@ function enterVault(g: GameState, save: SaveData): void {
   g.shots = [];
   g.px = 0;
   g.pz = 0;
+  g.py = 0.05;
   g.inVault = true;
 }
 
@@ -2736,7 +2740,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       g.grounded = false;
       g.px += Math.sin(z.ang ?? 0) * 6 * dt;
       g.pz += Math.cos(z.ang ?? 0) * 6 * dt;
-      g.py = Math.max(g.py, heightAt(g.seed, g.px, g.pz) + 2.4);
+      g.py = Math.max(g.py, terrainY(g, g.px, g.pz) + 2.4);
     }
   }
   const moving = Math.hypot(wishX, wishZ) > 0.1;
@@ -2755,7 +2759,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     if (g.items.idle) g.stillDmg = Math.min(1 * g.items.idle, g.stillDmg + 0.04 * dt);
   }
 
-  const ground = heightAt(g.seed, g.px, g.pz);
+  const ground = terrainY(g, g.px, g.pz);
   if (input.jump && !c?.afk && (g.grounded || g.jumpsLeft > 0)) {
     if (!g.grounded) g.jumpsLeft--;
     g.vy = 6 + S(g, "jump") * 0.55;
@@ -3141,8 +3145,8 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         const d = Math.hypot(dx, dz) || 1;
         e.x += (dx / d) * e.speed * dt;
         e.z += (dz / d) * e.speed * dt;
-        e.y = heightAt(g.seed, e.x, e.z) + 1.4;
-        e.hitCd -= dt;
+        e.y = terrainY(g, e.x, e.z) + 1.4;
+        e.hitCd = Math.max(-dt, e.hitCd - dt);
         if (d < 1.2 && e.hitCd <= 0) {
           deal(g, prey, e.dmg * S(g, "damage"), save, "ghost", 0, false);
           e.hitCd += 0.5;
@@ -3197,7 +3201,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     const edge = g.inVault ? 14 : WORLD;
     e.x = clamp(e.x, -edge, edge);
     e.z = clamp(e.z, -edge, edge);
-    e.y = heightAt(g.seed, e.x, e.z) + (e.flying ? 1.4 : 0);
+    e.y = terrainY(g, e.x, e.z) + (e.flying ? 1.4 : 0);
     e.hitCd -= dt;
     if (e.kind === "spitter") e.attackCd -= dt;
     for (const key of Object.keys(e.zoneCd)) {
@@ -3314,6 +3318,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
           g.items.beaconTick = 0.5;
           heal(g, S(g, "maxHp") * 0.025 * g.items.beacon);
         }
+        if (it.charge >= 1) useInteract(g, it, save);
       } else if (it.charge > 0 && it.charge < 1) g.chargeLeft = true;
     }
     if (it.kind === "tumble") {
@@ -3445,7 +3450,7 @@ export function closeOverlay(g: GameState, save: SaveData): void {
 }
 
 export function terrainY(g: GameState, x: number, z: number): number {
-  return heightAt(g.seed, x, z);
+  return g.inVault ? 0 : heightAt(g.seed, x, z);
 }
 
 export function lavaHot(g: GameState): boolean {

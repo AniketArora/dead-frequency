@@ -321,6 +321,14 @@ export class View {
       }
     });
 
+    this.props.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.userData.owned) return;
+      mesh.geometry.dispose();
+      const mat = mesh.material;
+      if (Array.isArray(mat)) mat.forEach((row) => row.dispose());
+      else mat.dispose();
+    });
     this.props.clear();
     for (const z of g.zones) {
       if (z.kind !== "hazard" && z.kind !== "lift" && z.kind !== "tornado" && z.kind !== "lamp") continue;
@@ -335,6 +343,7 @@ export class View {
         }),
       );
       mesh.position.set(z.x, terrainY(g, z.x, z.z) + (z.kind === "hazard" ? 0.08 : 1.7), z.z);
+      mesh.userData.owned = true;
       this.props.add(mesh);
     }
     for (const it of g.interact) {
@@ -355,7 +364,35 @@ export class View {
                     ? 0xd8d0c0
                     : it.kind === "grave" || it.kind === "coffin"
                       ? 0x6a7068
-                      : 0x886644;
+                      : it.kind === "greed"
+                        ? 0xd4b03a
+                        : it.kind === "moai"
+                          ? 0x7a6cff
+                          : it.kind === "curse"
+                            ? 0xa02828
+                            : it.kind === "magnet"
+                              ? 0x3aa0d4
+                              : it.kind === "challenge"
+                                ? 0xd46a2a
+                                : it.kind === "balance"
+                                  ? 0xc8c070
+                                  : it.kind === "vendor"
+                                    ? 0x4a8a4a
+                                    : it.kind === "micro"
+                                      ? 0xb0b8c0
+                                      : it.kind === "goldkey"
+                                        ? 0xe0c040
+                                        : it.kind === "present"
+                                          ? 0xd04060
+                                          : it.kind === "boom"
+                                            ? 0x4060c0
+                                            : it.kind === "egg"
+                                              ? 0xe8e0c8
+                                              : it.kind === "tumble"
+                                                ? 0xa88850
+                                                : it.kind === "secret"
+                                                  ? 0x88d070
+                                                  : 0x886644;
       let mesh: THREE.Object3D;
       if (it.kind === "chest" && this.models.chest) {
         mesh = this.models.chest.clone(true);
@@ -378,11 +415,23 @@ export class View {
       } else {
         mesh = new THREE.Mesh(
           new THREE.BoxGeometry(0.75, 0.75, 0.75),
-          new THREE.MeshStandardMaterial({ color }),
+          new THREE.MeshStandardMaterial({ color: "used" in it && it.used ? 0x3a3428 : color }),
         );
+        mesh.userData.owned = true;
       }
+      if (it.kind === "cryptexit" || it.kind === "portal") mesh.userData.owned = true;
       mesh.position.set(it.x, terrainY(g, it.x, it.z) + 0.45, it.z);
       this.props.add(mesh);
+      if (it.kind === "charge" && !it.used) {
+        const zone = new THREE.Mesh(
+          new THREE.RingGeometry(3.6, 4, 24),
+          new THREE.MeshBasicMaterial({ color: 0x6fbf7a, side: THREE.DoubleSide, transparent: true, opacity: 0.45 }),
+        );
+        zone.rotation.x = -Math.PI / 2;
+        zone.position.set(it.x, terrainY(g, it.x, it.z) + 0.06, it.z);
+        zone.userData.owned = true;
+        this.props.add(zone);
+      }
     }
     this.renderer.render(this.scene, this.camera);
   }

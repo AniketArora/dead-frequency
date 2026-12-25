@@ -297,6 +297,7 @@ export type GameState = {
   carried: boolean;
   aegisLeft: number;
   aegisWait: number;
+  frostPassive: number;
   powerShield: number;
   hurtUntil: number;
   damageTome: number;
