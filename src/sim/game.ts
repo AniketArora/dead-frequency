@@ -459,6 +459,7 @@ function spawnEnemy(
     airborne: 0,
     hitCd: 0,
     zoneCd: {},
+    zoneCrit: {},
     attackCd: 2,
     specGap: 0,
     specCd: 4,
@@ -1433,8 +1434,23 @@ function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, z: Zone):
   if (def && (e.zoneCd[key] ?? 0) <= 0) {
     procHit = true;
     e.zoneCd[key] = contact ? 0.2 : Number.POSITIVE_INFINITY;
+    if (w) {
+      const crits = rollCrits(S(g, "crit") + w.crit + w.diceCrit, Math.random);
+      e.zoneCrit[key] = crits > 0 ? overcritMultiplier(crits) * (S(g, "critDamage") + w.critDmg) : 1;
+      if (crits > 0) {
+        save.counters.crits = (save.counters.crits ?? 0) + 1;
+        if ((save.counters.crits ?? 0) >= 100) completeQuest(save, "q-juice");
+        if (g.items.tonic && Math.random() < 0.5 * def.proc) {
+          const r = Math.min(8, 3 + g.items.tonic) * S(g, "size");
+          for (const o of g.enemies) {
+            if (!o.ally && dist2(e.x, e.z, o.x, o.z) < r * r) deal(g, o, dmg * e.zoneCrit[key] * 0.5, save, "tonic", 1, false);
+          }
+        }
+      }
+      if (g.items.fork && Math.random() < 0.14 * g.items.fork * def.proc) dmg *= 4 + 0.15 * g.items.fork;
+    }
   }
-  deal(g, e, dmg, save, weapon, procHit ? (w ? w.kb : 0.4) : 0, procHit);
+  deal(g, e, dmg * (e.zoneCrit[key] ?? 1), save, weapon, procHit ? (w ? w.kb : 0.4) : 0, procHit, false);
   if (weapon === "flask" && procHit) applyPoison(g, e, 3, flaskTime(g));
 }
 
@@ -3128,8 +3144,10 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     e.hitCd -= dt;
     if (e.kind === "spitter") e.attackCd -= dt;
     for (const key of Object.keys(e.zoneCd)) {
-      if (key.includes(":") && !liveZones.has(key)) delete e.zoneCd[key];
-      else e.zoneCd[key] -= dt;
+      if (key.includes(":") && !liveZones.has(key)) {
+        delete e.zoneCd[key];
+        delete e.zoneCrit[key];
+      } else e.zoneCd[key] -= dt;
     }
     if (e.kind === "spitter" && e.attackCd <= 0 && d < 22) {
       const inv = d || 1;

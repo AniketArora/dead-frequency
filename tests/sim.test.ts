@@ -38,6 +38,7 @@ function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): 
     airborne: 0,
     hitCd: extra.hitCd ?? 99,
     zoneCd: {},
+    zoneCrit: {},
     attackCd: extra.attackCd ?? 99,
     specGap: 99,
     specCd: 99,
@@ -1029,7 +1030,7 @@ test("Dragon Breath crits on contact ticks", () => {
     Math.random = rand;
   }
   assert.ok(hpA - a.hp > 0);
-  assert.ok(hpB - b.hp > hpA - a.hp);
+  assert.ok((hpB - b.hp) / (hpA - a.hp) > 1.8);
   assert.ok((save.counters.crits ?? 0) > 0);
 });
 
@@ -1870,6 +1871,32 @@ test("winning Vault Break finishes the two-challenge quest in the same run", () 
   assert.ok(save.quests.includes("q-arc"));
 });
 
+test("zone crits double Gravity Charge damage", () => {
+  const save = defaultSave();
+  const lost = (crit: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.crit.flat = crit;
+    g.weapons = [{ id: "hole", level: 1, dmg: 4.5, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 20, dur: 7, kb: 6, cd: 99, diceCrit: 0, bloodHp: 0 }];
+    g.zones.push({ x: g.px, z: g.pz, r: 4, life: 7, dmg: 4.5, kind: "hole", weapon: "hole", proc: 0.7 });
+    const e = dummy(g, g.px, g.pz, { hp: 1e9, speed: 0 });
+    const rand = Math.random;
+    Math.random = () => 0;
+    const hp0 = e.hp;
+    try {
+      for (let i = 0; i < 60; i++) {
+        e.x = g.px;
+        e.z = g.pz;
+        step(g, idle, 1 / 60, save);
+      }
+    } finally {
+      Math.random = rand;
+    }
+    return hp0 - e.hp;
+  };
+  assert.ok(lost(1) / lost(0) > 1.8);
+});
+
 test("Gravity Charge keeps a nearby enemy inside the field", () => {
   const save = defaultSave();
   save.unlocks.push("wep:hole");
@@ -2002,6 +2029,20 @@ test("egg frogs stay inside the map edge", () => {
   for (let i = 0; i < 60 * 12; i++) step(g, idle, 1 / 60, save);
   assert.ok(Math.abs(g.enemies[0].x) <= 90);
   assert.ok(Math.abs(g.enemies[0].z) <= 90);
+});
+
+test("completing the 100th quest unlocks Pike immediately", () => {
+  const save = defaultSave();
+  const skip = new Set(["q-gambler", "q-shop-toggler"]);
+  for (const q of QUESTS) {
+    if (skip.has(q.id)) continue;
+    if (save.quests.length >= 99) break;
+    completeQuest(save, q.id);
+  }
+  completeQuest(save, "q-shop-toggler");
+  assert.equal(save.quests.length, 101);
+  assert.ok(save.quests.includes("q-gambler"));
+  assert.ok(save.unlocks.includes("ready:gambler"));
 });
 
 test("ending a run that reaches 100 quests unlocks Pike", () => {

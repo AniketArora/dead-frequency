@@ -68,6 +68,8 @@ export function loadSave(): SaveData {
     next.shop = { ...base.shop, ...(next.shop ?? {}) };
     next.charXp = { ...(next.charXp ?? {}) };
     next.counters = { ...(next.counters ?? {}) };
+    next.quests = [...(next.quests ?? [])];
+    if (next.quests.length >= 100) completeQuest(next, "q-gambler");
     return next;
   } catch {
     return defaultSave();
@@ -162,6 +164,7 @@ export function completeQuest(save: SaveData, questId: string): void {
   save.silver += q.reward;
   if (q.unlock.startsWith("char:")) tryUnlockChars(save);
   else grant(save, q.unlock);
+  if (save.quests.length >= 100) completeQuest(save, "q-gambler");
 }
 
 export function buyReadyChar(save: SaveData, id: string): boolean {

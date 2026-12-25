@@ -51,6 +51,7 @@ export type Enemy = {
   airborne: number;
   hitCd: number;
   zoneCd: Record<string, number>;
+  zoneCrit: Record<string, number>;
   attackCd: number;
   specGap: number;
   specCd: number;
