@@ -309,7 +309,7 @@ function placeHazard(
     proc: 0,
     arm,
     chase,
-    once: chase === 0,
+    once: !pulse,
     pulse,
   });
 }
@@ -1879,6 +1879,19 @@ function grantItem(g: GameState, id: string, save: SaveData): void {
   void save;
 }
 
+function ungrantItem(g: GameState, id: string): void {
+  g.items[id] -= 1;
+  if (g.items[id] <= 0) delete g.items[id];
+  const def = ITEM_BY_ID[id];
+  if (def.stats) {
+    for (const s of def.stats) {
+      if (s.flat) addFlat(g.stats, s.id, -s.flat);
+      if (s.pct) addPct(g.stats, s.id, -s.pct);
+    }
+  }
+  if (id === "cursedgloves") mulStat(g.stats, "maxHp", 1 / 0.8);
+}
+
 function nextChestPrice(g: GameState): number {
   return chestPrice(g.chestsOpened, S(g, "chestPrice") * (1 + 0.1 * (g.items.ccgreen ?? 0))) * (chal(g)?.chestMul ?? 1);
 }
@@ -1939,6 +1952,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     g.miniEventUntil = 0;
     g.swarmEventUntil = 0;
     g.swarmEventEnemy = "";
+    g.sandstormUntil = 0;
     if (last) {
       g.phase = "bossmap";
       g.swarmT = 0;
@@ -2171,23 +2185,24 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     return;
   }
   if (it.kind === "micro" && it.uses > 0) {
-    const price = chestPrice(g.chestsOpened, S(g, "chestPrice"));
+    const price = nextChestPrice(g);
     if (g.gold < price) return;
     const owned = Object.keys(g.items).filter((id) => ITEM_BY_ID[id]?.rarity === it.rarity);
     if (!owned.length) return;
     g.gold -= price;
     it.uses--;
     const take = owned[Math.floor(Math.random() * owned.length)];
-    g.items[take] = (g.items[take] ?? 1) - 1;
-    if (g.items[take] <= 0) delete g.items[take];
-    grantItem(g, owned[Math.floor(Math.random() * owned.length)], save);
-    if (g.microwaveStreak === take) g.microwaveCount++;
+    ungrantItem(g, take);
+    const givePool = owned.filter((id) => (g.items[id] ?? 0) < ITEM_BY_ID[id].cap);
+    const give = givePool[Math.floor(Math.random() * givePool.length)];
+    grantItem(g, give, save);
+    if (g.microwaveStreak === give) g.microwaveCount++;
     else {
-      g.microwaveStreak = take;
+      g.microwaveStreak = give;
       g.microwaveCount = 1;
     }
-    if (take === "icecrystal" && g.microwaveCount >= 3) completeQuest(save, "q-frost");
-    if (take === "cheese" && g.microwaveCount >= 3) completeQuest(save, "q-moldy");
+    if (give === "icecrystal" && g.microwaveCount >= 3) completeQuest(save, "q-frost");
+    if (give === "cheese" && g.microwaveCount >= 3) completeQuest(save, "q-moldy");
     return;
   }
   if (it.kind === "vendor") {
@@ -2529,7 +2544,7 @@ function spawnTick(g: GameState, dt: number): void {
   target = Math.min(550, target);
   const alive = g.enemies.filter((e) => e.hp > 0 && !e.ally).length;
   if (alive >= target) return;
-  const rate = g.stageT < g.miniEventUntil ? 4.5 : 18;
+  const rate = (g.stageT < g.miniEventUntil ? 4.5 : 18) * (swarming(g) ? mul : 1);
   g.spawnBudget += dt * rate;
   while (g.spawnBudget >= 1 && g.enemies.filter((e) => e.hp > 0 && !e.ally).length < target) {
     if (swarming(g)) {
@@ -2964,7 +2979,6 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
             z.struck = true;
           }
         } else if (z.pulse) hurtPlayer(g, z.dmg, true, save);
-        else hurtPlayer(g, z.dmg * dt * 2, true, save, true, true);
       }
       continue;
     }

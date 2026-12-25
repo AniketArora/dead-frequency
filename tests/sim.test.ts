@@ -379,6 +379,10 @@ test("Combat Knife attacks about 0.8 times a second", () => {
 test("each frog egg pays its own chest", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  g.stats.enemyAmount.mul = 0;
+  g.weapons.forEach((w) => {
+    w.cd = 99;
+  });
   const eggs = g.interact.filter((it) => it.kind === "egg");
   assert.ok(eggs.length >= 2);
   const killFrogs = () => {
@@ -387,7 +391,10 @@ test("each frog egg pays its own chest", () => {
       e.poison = 1;
       e.poisonT = 5;
     }
-    for (let i = 0; i < 16; i++) step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+    for (let i = 0; i < 20; i++) {
+      if (g.overlay.kind !== "none") closeOverlay(g, save);
+      step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+    }
   };
   g.px = eggs[0].x;
   g.pz = eggs[0].z;
@@ -644,7 +651,13 @@ test("Riot Plate blocks a hit and counts the block", () => {
   dummy(g, g.px, g.pz, { dmg: 20, hitCd: 0 });
   const hp = g.hp;
   const blocks = g.aegisLeft;
-  step(g, idle, 1 / 30, save);
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
   assert.ok(g.aegisLeft < blocks);
   assert.equal(g.hp, hp);
   assert.ok((save.counters.aegisHits ?? 0) >= 1);
@@ -1019,7 +1032,7 @@ test("Dragon Breath crits on contact ticks", () => {
   assert.ok(ratio > 1.8);
 });
 
-test("hazard damage does not scale with frame rate", () => {
+test("a once hazard hits once at 30 and 60 fps", () => {
   const lost = (fps: number) => {
     const save = defaultSave();
     const g = startRun({ map: "yard", tier: 1, charId: "warden", save, clock: 1, seed: 5 });
@@ -1029,7 +1042,7 @@ test("hazard damage does not scale with frame rate", () => {
     g.stats.regen.flat = 0;
     g.stats.regen.mul = 0;
     g.shield = 0;
-    g.zones.push({ x: g.px, z: g.pz, r: 4, life: 2, dmg: 1.5, kind: "hazard", weapon: "hazard", proc: 0, arm: 0, chase: 7 });
+    g.zones.push({ x: g.px, z: g.pz, r: 4, life: 2, dmg: 1.5, kind: "hazard", weapon: "hazard", proc: 0, arm: 0, chase: 7, once: true });
     const hp0 = g.hp;
     const dt = 1 / fps;
     for (let t = 0; t < 1 - 1e-9; t += dt) step(g, idle, dt, save);
@@ -1037,8 +1050,8 @@ test("hazard damage does not scale with frame rate", () => {
   };
   const a = lost(30);
   const b = lost(60);
-  assert.ok(Math.abs(a - 3) < 0.2);
-  assert.ok(Math.abs(b - 3) < 0.2);
+  assert.ok(Math.abs(a - 1.5) < 0.05);
+  assert.ok(Math.abs(b - 1.5) < 0.05);
 });
 
 test("Burn Grid lava damage does not scale with frame rate", () => {
@@ -1438,4 +1451,72 @@ test("a burst hazard hits once and a laser can be dodged", () => {
     Math.random = rand;
   }
   assert.equal(laser.hp, laserHp);
+});
+
+test("a Microwave copy keeps item stats and does not destroy a capped item", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 5 });
+  g.items.clover = 1;
+  g.stats.luck.flat = 0.25;
+  g.gold = 1e6;
+  g.interact = [{ kind: "micro", x: g.px, z: g.pz, rarity: "common", uses: 3 }];
+  tryUse(g, save);
+  tryUse(g, save);
+  tryUse(g, save);
+  assert.equal(g.items.clover, 1);
+  assert.equal(g.stats.luck.flat, 0.25);
+
+  const cap = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 5 });
+  cap.items.anvil = 1;
+  cap.items.bigbonk = 1;
+  cap.gold = 1e6;
+  cap.interact = [{ kind: "micro", x: cap.px, z: cap.pz, rarity: "legendary", uses: 1 }];
+  tryUse(cap, save);
+  assert.equal((cap.items.anvil ?? 0) + (cap.items.bigbonk ?? 0), 2);
+});
+
+test("a Microwave charges the current chest price", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 5 });
+  g.items.ccgreen = 2;
+  g.items.clover = 1;
+  g.chestsOpened = 5;
+  g.gold = 1e6;
+  const chest = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 5 });
+  chest.items.ccgreen = 2;
+  chest.chestsOpened = 5;
+  chest.gold = 1e6;
+  chest.interact = [{ kind: "chest", x: chest.px, z: chest.pz, free: false }];
+  const chestGold = chest.gold;
+  tryUse(chest, save);
+  g.interact = [{ kind: "micro", x: g.px, z: g.pz, rarity: "common", uses: 1 }];
+  const microGold = g.gold;
+  tryUse(g, save);
+  assert.ok(Math.abs(chestGold - chest.gold - (microGold - g.gold)) < 0.01);
+});
+
+test("a portal clears the sandstorm window", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "dune", tier: 2, charId: "scout", save, clock: 1, seed: 5 });
+  g.phase = "swarm";
+  g.stage = 1;
+  g.sandstormUntil = 101;
+  g.stageT = 500;
+  g.interact = [{ kind: "portal", x: g.px, z: g.pz }];
+  tryUse(g, save);
+  assert.equal(g.sandstormUntil, 0);
+});
+
+test("higher Difficulty refills the final swarm faster", () => {
+  const save = defaultSave();
+  const idleRun = (difficulty: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 5 });
+    g.phase = "swarm";
+    g.swarmT = 30;
+    g.enemies = [];
+    g.stats.difficulty.flat = difficulty;
+    for (let i = 0; i < 30; i++) step(g, idle, 1 / 30, save);
+    return g.enemies.filter((e) => e.hp > 0).length;
+  };
+  assert.ok(idleRun(10) > idleRun(0));
 });
