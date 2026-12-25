@@ -25,6 +25,7 @@ html, body { margin: 0; height: 100%; background: var(--fog); overflow: hidden; 
   position: absolute; left: 18px; bottom: max(22px, env(safe-area-inset-bottom));
   width: 128px; height: 128px; border-radius: 50%;
   border: 2px solid #6a5a38; background: rgba(12, 14, 12, 0.35);
+  touch-action: none;
 }
 .knob {
   position: absolute; width: 54px; height: 54px; border-radius: 50%;
@@ -48,6 +49,7 @@ html, body { margin: 0; height: 100%; background: var(--fog); overflow: hidden; 
 .panel h1 { font-size: 42px; color: var(--brass); }
 .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 560px; }
 .row.scroll { max-height: 92px; overflow: auto; }
+#offers > div { display: flex; gap: 6px; align-items: stretch; }
 .menu { justify-content: flex-start; padding-top: 28px; overflow: auto; }
 .rightstat { text-align: right; }
 .card {

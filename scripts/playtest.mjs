@@ -25,7 +25,8 @@ page.on("console", (msg) => {
   if (msg.type() === "error") errors.push(msg.text());
 });
 
-await page.goto("http://127.0.0.1:5174/?fast=1", { waitUntil: "networkidle0", timeout: 20000 });
+const port = process.env.PORT ?? "5174";
+await page.goto(`http://127.0.0.1:${port}/?fast=1`, { waitUntil: "networkidle0", timeout: 20000 });
 await page.screenshot({ path: `${out}/01-menu.png` });
 await page.evaluate(() => {
   const btn = [...document.querySelectorAll("button")].find((b) => b.textContent === "Deploy");

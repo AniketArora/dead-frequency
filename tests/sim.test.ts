@@ -16,6 +16,17 @@ test("run starts with a weapon and spawns the horde", () => {
   assert.equal(g.over, false);
 });
 
+test("slam does not apply fall damage", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 11 });
+  const hp = g.hp;
+  step(g, { mx: 0, mz: 0, jump: true, slam: false, flex: false }, 1 / 30, save);
+  for (let i = 0; i < 8; i++) step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  step(g, { mx: 0, mz: 0, jump: false, slam: true, flex: false }, 1 / 30, save);
+  for (let i = 0; i < 40; i++) step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
+  assert.ok(g.hp >= hp - 1);
+});
+
 test("clock does not double-scale the stage timer", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 8, seed: 3 });

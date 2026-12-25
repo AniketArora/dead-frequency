@@ -219,7 +219,7 @@ function paintOverlay(): void {
   }
   if (g.overlay.kind === "level") {
     root.innerHTML = `<div class="panel"><h2>Level ${g.level}</h2><div class="row" id="offers"></div>
-      <div class="row"><button class="card" id="rf">Refresh</button><button class="card" id="sk">Skip</button><button class="card" id="bn">Banish first</button></div></div>`;
+      <div class="row"><button class="card" id="rf">Refresh</button><button class="card" id="sk">Skip</button></div></div>`;
     g.overlay.offers.forEach((o, i) => {
       const name =
         o.kind === "newWeapon" || o.kind === "weapon" ? WEAPON_BY_ID[o.id]?.name : TOME_BY_ID[o.id]?.name;
@@ -231,20 +231,37 @@ function paintOverlay(): void {
         overlayPainted = "force";
         refreshHud();
       };
-      root.querySelector("#offers")!.append(b);
+      const ban = document.createElement("button");
+      ban.className = "card";
+      ban.textContent = "Banish";
+      const banLeft = (save.shop.banish ?? 0) + (save.runs >= 9 ? 1 : 0) - g.banishUsed;
+      ban.disabled = banLeft <= 0;
+      if (banLeft <= 0) ban.textContent = "Banish locked";
+      ban.onclick = (ev) => {
+        ev.stopPropagation();
+        banishOffer(g, i, save);
+        overlayPainted = "force";
+        refreshHud();
+      };
+      const wrap = document.createElement("div");
+      wrap.append(b, ban);
+      root.querySelector("#offers")!.append(wrap);
     });
-    root.querySelector("#rf")!.addEventListener("click", () => {
+    const rf = root.querySelector("#rf") as HTMLButtonElement;
+    const sk = root.querySelector("#sk") as HTMLButtonElement;
+    const rfLeft = (save.shop.refresh ?? 0) + (save.runs >= 6 ? 1 : 0) - g.refreshUsed;
+    const skLeft = (save.shop.skip ?? 0) + (save.runs >= 3 ? 1 : 0) - g.skipUsed;
+    rf.disabled = rfLeft <= 0;
+    sk.disabled = skLeft <= 0;
+    rf.textContent = rfLeft <= 0 ? "Refresh locked" : "Refresh";
+    sk.textContent = skLeft <= 0 ? "Skip locked" : "Skip";
+    rf.addEventListener("click", () => {
       refreshOffers(g, save);
       overlayPainted = "force";
       refreshHud();
     });
-    root.querySelector("#sk")!.addEventListener("click", () => {
+    sk.addEventListener("click", () => {
       skipOffer(g, save);
-      overlayPainted = "force";
-      refreshHud();
-    });
-    root.querySelector("#bn")!.addEventListener("click", () => {
-      banishOffer(g, 0, save);
       overlayPainted = "force";
       refreshHud();
     });
@@ -328,7 +345,7 @@ function bindStick(): void {
     set(e.clientX, e.clientY);
   };
   stick.onpointermove = (e) => {
-    if (e.buttons || e.pressure) set(e.clientX, e.clientY);
+    if (stick.hasPointerCapture(e.pointerId)) set(e.clientX, e.clientY);
   };
   stick.onpointerup = end;
   stick.onpointercancel = end;
@@ -360,7 +377,15 @@ function loop(now: number): void {
       mx /= len;
       mz /= len;
     }
-    step(game, { mx, mz: -mz, jump: input.jump, slam: input.slam, flex: input.flex }, dt, save);
+    const forward = -mz;
+    const cam = game.yaw;
+    const fx = Math.sin(cam);
+    const fz = Math.cos(cam);
+    const rx = Math.cos(cam);
+    const rz = -Math.sin(cam);
+    const wx = mx * rx + forward * fx;
+    const wz = mx * rz + forward * fz;
+    step(game, { mx: wx, mz: wz, jump: input.jump, slam: input.slam, flex: input.flex }, dt, save);
     input.jump = false;
     input.slam = false;
     input.flex = false;
