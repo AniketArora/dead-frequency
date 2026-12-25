@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buyReadyChar, completeQuest, defaultSave } from "../src/save.ts";
 import { finalStat } from "../src/math.ts";
-import { banishChest, buyVendor, closeOverlay, pickOffer, pickStat, startRun, step, tryUse } from "../src/sim/game.ts";
+import { acceptBalance, banishChest, buyVendor, closeOverlay, pickOffer, pickStat, startRun, step, tryUse } from "../src/sim/game.ts";
 import { SHOP } from "../src/data/quests.ts";
 import type { Enemy, GameState } from "../src/sim/types.ts";
 
@@ -1691,5 +1691,179 @@ test("Orbit Stones can roll a contact proc more than once in one cycle", () => {
     lastCd = cd;
   }
   assert.ok(procs >= 2);
+});
+
+test("Toxin Flask lands sooner when Projectile Speed is doubled", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:flask");
+  const land = (spdMul: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.projSpeed.mul = spdMul;
+    g.weapons = [{ id: "flask", level: 1, dmg: 1, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 16, dur: 3, kb: 1, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    for (let i = 0; i < 240; i++) {
+      step(g, idle, 1 / 60, save);
+      if (g.zones.some((z) => z.kind === "poison")) return (i + 1) / 60;
+    }
+    return 99;
+  };
+  const slow = land(1);
+  const fast = land(2);
+  assert.ok(fast < slow);
+  assert.ok(slow < 3);
+});
+
+test("Incendiary Trail does not knock enemies", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons = [{ id: "trail", level: 1, dmg: 5, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1.5, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const e = dummy(g, g.px + 0.6, g.pz, { hp: 5000, speed: 0 });
+  const start = Math.hypot(e.x - g.px, e.z - g.pz);
+  for (let i = 0; i < 20; i++) step(g, idle, 1 / 60, save);
+  assert.ok(Math.abs(Math.hypot(e.x - g.px, e.z - g.pz) - start) < 0.05);
+});
+
+test("Orbit Stones knockback uses the weapon knockback value", () => {
+  const save = defaultSave();
+  const push = (kb: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.weapons = [{ id: "orbit", level: 1, dmg: 12, size: 1, proj: 3, bounce: 0, crit: 0, critDmg: 0, spd: 1.5, dur: 3, kb, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    const e = dummy(g, g.px + 2.4, g.pz, { hp: 5000, speed: 0 });
+    for (let i = 0; i < 8; i++) {
+      e.x = g.px + 2.4;
+      e.z = g.pz;
+      step(g, idle, 1 / 60, save);
+    }
+    return Math.hypot(e.x - (g.px + 2.4), e.z - g.pz);
+  };
+  assert.ok(push(10) > push(1));
+});
+
+test("Damage Tome multiplies with Bald Heads in either order", () => {
+  const save = defaultSave();
+  const run = (baldFirst: boolean) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    const tome = () => {
+      for (let i = 0; i < 10; i++) {
+        const kind = g.tomes.some((t) => t.id === "damage") ? "tome" : "newTome";
+        g.overlay = { kind: "level", offers: [{ kind, id: "damage", rarity: "common" }] };
+        pickOffer(g, 0, save);
+      }
+    };
+    const bald = () => {
+      g.overlay = { kind: "balance", trade: { up: "damage", down: "luck" } };
+      acceptBalance(g);
+    };
+    if (baldFirst) {
+      bald();
+      tome();
+    } else {
+      tome();
+      bald();
+    }
+    return finalStat("damage", g.stats.damage);
+  };
+  assert.ok(Math.abs(run(false) - run(true)) < 0.001);
+  assert.ok(Math.abs(run(false) - 3.6) < 0.001);
+});
+
+test("a flask poison pool adds the same stacks at 30 and 60 fps", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:flask");
+  const stacks = (fps: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.weapons = [{ id: "flask", level: 1, dmg: 1, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 16, dur: 3, kb: 1, cd: 99, diceCrit: 0, bloodHp: 0 }];
+    const e = dummy(g, g.px, g.pz, { hp: 1e6, speed: 0 });
+    g.zones.push({ x: g.px, z: g.pz, r: 2.2, life: 3, dmg: 1, kind: "poison", weapon: "flask", proc: 0.9 });
+    for (let t = 0; t < 1 - 1e-9; t += 1 / fps) {
+      e.x = g.px;
+      e.z = g.pz;
+      step(g, idle, 1 / fps, save);
+    }
+    return e.poison;
+  };
+  assert.ok(Math.abs(stacks(30) - stacks(60)) < 0.01);
+});
+
+test("flask poison lasts 3 seconds and caps at 5", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:flask");
+  const lasted = (durMul: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.duration.mul = durMul;
+    g.weapons = [{ id: "flask", level: 1, dmg: 1, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 16, dur: 3, kb: 1, cd: 99, diceCrit: 0, bloodHp: 0 }];
+    const e = dummy(g, g.px, g.pz, { hp: 1e6, speed: 0 });
+    g.zones.push({ x: g.px, z: g.pz, r: 2.2, life: 0.05, dmg: 1, kind: "poison", weapon: "flask", proc: 0.9 });
+    step(g, idle, 1 / 60, save);
+    g.zones = [];
+    let t = 0;
+    while (e.poison > 0 && t < 12) {
+      step(g, idle, 1 / 60, save);
+      t += 1 / 60;
+    }
+    return t;
+  };
+  assert.ok(lasted(1) > 2.8 && lasted(1) < 3.2);
+  assert.ok(lasted(2) > 4.8 && lasted(2) < 5.2);
+});
+
+test("Gravity Charge does not use the contact proc window", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:hole");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.items.cleaver = 2;
+  g.weapons = [{ id: "hole", level: 1, dmg: 4.5, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 20, dur: 7, kb: 6, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const e = dummy(g, g.px, g.pz, { hp: 1e9, speed: 0 });
+  for (let i = 0; i < 60; i++) {
+    e.x = g.px;
+    e.z = g.pz;
+    step(g, idle, 1 / 60, save);
+  }
+  assert.ok(e.blood <= 2);
+});
+
+test("Field Ration drops a healing pickup", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.items.borgar = 1;
+  g.stats.regen.mul = 0;
+  g.stats.pickup.mul = 0;
+  g.hp = 20;
+  dummy(g, g.px + 1, g.pz, { hp: 1, speed: 0 });
+  g.weapons = [{ id: "sword", level: 1, dmg: 11, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0.5, kb: 2, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const rand = Math.random;
+  Math.random = () => 0;
+  try {
+    step(g, idle, 1 / 60, save);
+    assert.ok(g.pickups.some((p) => p.kind === "borgar"));
+    assert.ok(g.hp <= 20.01);
+    if (g.overlay.kind !== "none") closeOverlay(g, save);
+    const drop = g.pickups.find((p) => p.kind === "borgar")!;
+    g.px = drop.x;
+    g.pz = drop.z;
+    step(g, idle, 1 / 60, save);
+    assert.ok(g.hp > 30);
+  } finally {
+    Math.random = rand;
+  }
+});
+
+test("winning Vault Break finishes the two-challenge quest in the same run", () => {
+  const save = defaultSave();
+  save.challenges = 1;
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 4, challenge: "fog-t3-vault" });
+  const exit = g.interact.find((it) => it.kind === "cryptexit");
+  assert.ok(exit);
+  g.px = exit!.x;
+  g.pz = exit!.z;
+  tryUse(g, save);
+  assert.equal(save.challenges, 2);
+  assert.ok(save.quests.includes("q-arc"));
 });
 

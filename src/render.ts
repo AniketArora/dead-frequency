@@ -294,7 +294,7 @@ export class View {
       if (p) {
         mesh.position.set(p.x, terrainY(g, p.x, p.z) + 0.45, p.z);
         const mat = mesh.material as THREE.MeshBasicMaterial;
-        mat.color.setHex(p.kind === "gold" ? 0xe0c040 : p.kind === "power" ? 0xff6a3a : 0x8fd4ff);
+        mat.color.setHex(p.kind === "gold" ? 0xe0c040 : p.kind === "power" ? 0xff6a3a : p.kind === "borgar" ? 0xc45a2a : 0x8fd4ff);
       }
     });
 

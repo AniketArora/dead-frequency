@@ -120,9 +120,14 @@ function rollOpenRarity(g: GameState, save: SaveData, luck: number): ReturnType<
   return rows.length ? rollWeighted(rows, Math.random) : null;
 }
 
-function applyPoison(g: GameState, e: Enemy, stacks: number): void {
+function applyPoison(g: GameState, e: Enemy, stacks: number, seconds = 5 * S(g, "duration")): void {
   e.poison += stacks;
-  e.poisonT = Math.max(e.poisonT, 5 * S(g, "duration"));
+  e.poisonT = Math.max(e.poisonT, seconds);
+}
+
+function flaskTime(g: GameState): number {
+  const w = g.weapons.find((row) => row.id === "flask")!;
+  return Math.min(WEAPON_BY_ID.flask.durCap, w.dur * S(g, "duration"));
 }
 
 function heightAt(seed: number, x: number, z: number): number {
@@ -164,7 +169,11 @@ function applyTome(g: GameState, id: string, rarity: OfferRarity): void {
   const v = round2(t.perLevel * mul);
   if (t.bracket === "flat") addFlat(g.stats, t.stat, v);
   else if (t.bracket === "pct") addPct(g.stats, t.stat, v);
-  else g.stats.damage.mul += v;
+  else {
+    const next = g.damageTome + v;
+    g.stats.damage.mul *= next / g.damageTome;
+    g.damageTome = next;
+  }
   if (t.stat === "maxHp") g.hp += v;
   if (t.stat === "shield") g.shield += v;
 }
@@ -790,6 +799,7 @@ export function startRun(opts: {
     aegisWait: 0,
     powerShield: 0,
     hurtCd: 0,
+    damageTome: 1,
   };
   const c = chal(g);
   if (c) {
@@ -987,7 +997,7 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
     g.gold += (guaranteed + (Math.random() < n - guaranteed ? 1 : 0)) * S(g, "goldGain");
   }
   if (g.items.borgar && Math.random() < 0.02 + 0.01 * (g.items.borgar - 1)) {
-    heal(g, S(g, "maxHp") * 0.08 + 10);
+    g.pickups.push({ x: e.x, z: e.z, kind: "borgar", value: S(g, "maxHp") * 0.08 + 10 });
   }
   if (g.items.demonsoul) {
     const cap = 1000 * g.items.demonsoul;
@@ -1350,9 +1360,6 @@ function deal(
     e.airborne = 1.2;
   }
   if (fromWeapon && w) onHitItems(g, e, dmg, w, save);
-  if (weaponId === "flask") {
-    applyPoison(g, e, 3);
-  }
   if (fromWeapon && g.items.kevin && Math.random() < 0.25 * g.items.kevin) {
     hurtPlayer(g, 4, false, save, false);
     save.counters.kevinPunch = (save.counters.kevinPunch ?? 0) + 1;
@@ -1414,14 +1421,17 @@ function deal(
   if (e.hp <= 0) killEnemy(g, e, save, weaponId);
 }
 
-function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, weapon: string, kb: number): void {
+function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, weapon: string): void {
   const def = WEAPON_BY_ID[weapon];
+  const w = g.weapons.find((row) => row.id === weapon);
   let procHit = false;
   if (def && (e.zoneCd[weapon] ?? 0) <= 0) {
+    const contact = def.kind === "aegis" || def.kind === "orbit" || def.kind === "cone" || def.kind === "beam" || def.kind === "trail";
     procHit = true;
-    e.zoneCd[weapon] = 0.2;
+    e.zoneCd[weapon] = contact ? 0.2 : w ? weaponCycle(def, w, g) : 0.2;
   }
-  deal(g, e, dmg, save, weapon, kb, procHit, true);
+  deal(g, e, dmg, save, weapon, w ? w.kb : 0.4, procHit, true);
+  if (weapon === "flask" && procHit) applyPoison(g, e, 3, flaskTime(g));
 }
 
 function finishChallenge(g: GameState, save: SaveData): void {
@@ -1705,7 +1715,13 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
         const vx = dirx * cs - dirz * sn;
         const vz = dirx * sn + dirz * cs;
         const spd = (def.kind === "flask" ? w.spd : 16 * Math.max(0.4, w.spd)) * spdMul;
-        addShot({ vx: vx * spd, vz: vz * spd });
+        if (def.kind === "flask") {
+          addShot({
+            vx: vx * spd,
+            vz: vz * spd,
+            life: Math.max(0.05, (target ? Math.hypot(target.x - g.px, target.z - g.pz) : 36) / Math.max(0.01, spd)),
+          });
+        } else addShot({ vx: vx * spd, vz: vz * spd });
       }
     }
   }
@@ -2323,6 +2339,7 @@ function leaveVault(g: GameState, save: SaveData): void {
     g.overlay = { kind: "won" };
     g.over = true;
     finishChallenge(g, save);
+    tickQuests(g, save);
   }
 }
 
@@ -2890,6 +2907,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       if (e.hp <= 0 || s.hit.includes(e.id)) continue;
       if (dist2(s.x, s.z, e.x, e.z) < (s.r + e.r) * (s.r + e.r)) {
         deal(g, e, s.dmg, save, s.weapon, s.kb, true);
+        if (s.weapon === "flask") applyPoison(g, e, 3, flaskTime(g));
         s.hit.push(e.id);
         if (s.explode > 0) {
           for (const o of g.enemies) {
@@ -2918,7 +2936,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         x: s.x,
         z: s.z,
         r: 2.2 * size,
-        life: Math.min(WEAPON_BY_ID.flask.durCap, w.dur * S(g, "duration")),
+        life: flaskTime(g),
         dmg: s.dmg,
         kind: "poison",
         weapon: "flask",
@@ -2975,7 +2993,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         const dz = e.z - g.pz;
         const d = Math.hypot(dx, dz);
         if (d < z.r && (dx * dirx + dz * dirz) / (d || 1) > 0.5) {
-          zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon, 0.4);
+          zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon);
         }
       }
       continue;
@@ -2994,7 +3012,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
             if (hit.has(e.id)) continue;
             if (dist2(x, zz, e.x, e.z) < z.r * z.r) {
               hit.add(e.id);
-              zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon, 0.4);
+              zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon);
             }
           }
         }
@@ -3030,10 +3048,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
           }
           z.life = 0;
         } else {
-          zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon, 0.4);
-          if (z.kind === "poison") {
-            applyPoison(g, e, dt * 2);
-          }
+          zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon);
         }
       }
     }
@@ -3176,6 +3191,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     if (Math.hypot(p.x - g.px, p.z - g.pz) < 1.1) {
       if (p.kind === "xp") gainXp(g, p.value, save);
       if (p.kind === "gold") g.gold += p.value;
+      if (p.kind === "borgar") heal(g, p.value);
       if (p.kind === "power" && p.power) {
         g.usedPower = true;
         const boost = S(g, "powerupBoost");

@@ -3,7 +3,7 @@ import { CHALLENGES } from "./data/challenges";
 import { CHARACTERS } from "./data/characters";
 import { ITEM_BY_ID, ITEMS } from "./data/items";
 import { MAPS, type MapId } from "./data/maps";
-import { HATS, SKINS, TRACKS, type SkinUnlock } from "./data/cosmetics";
+import { BUY_CHARS, HATS, SKINS, TRACKS, type SkinUnlock } from "./data/cosmetics";
 import { QUESTS, SHOP } from "./data/quests";
 import { TOME_BY_ID } from "./data/tomes";
 import { WEAPON_BY_ID } from "./data/weapons";
@@ -99,7 +99,7 @@ function menu(): void {
     b.textContent = ready
       ? `${c.name} buy`
       : locked
-        ? `${c.name} locked. ${questFor(`char:${c.id}`)}.${charNeedText(c.id)}`
+        ? `${c.name} locked. ${questFor(`char:${c.id}`)}.${charNeedText(c.id)}${BUY_CHARS[c.id] ? " Then buy." : ""}`
         : `${c.name} r${rankOf(save, c.id)}`;
     b.disabled = locked && !ready;
     b.onclick = () => {

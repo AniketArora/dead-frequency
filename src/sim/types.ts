@@ -104,7 +104,7 @@ export type Zone = {
 export type Pickup = {
   x: number;
   z: number;
-  kind: "xp" | "gold" | "power";
+  kind: "xp" | "gold" | "power" | "borgar";
   value: number;
   power?: string;
 };
@@ -296,4 +296,5 @@ export type GameState = {
   aegisWait: number;
   powerShield: number;
   hurtCd: number;
+  damageTome: number;
 };
