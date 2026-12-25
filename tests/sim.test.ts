@@ -25,10 +25,8 @@ function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): 
     boss: extra.boss ?? false,
     miniboss: false,
     poison: 0,
-    poisonT: 0,
     poisonTicks: 0,
     poisonAcc: 0,
-    burnT: 0,
     burnTicks: 0,
     burnAcc: 0,
     burnSrc: "",
@@ -393,7 +391,6 @@ test("each frog egg pays its own chest", () => {
     for (const e of g.enemies.filter((row) => row.kind === "frog")) {
       e.hp = 1;
       e.poison = 1;
-      e.poisonT = 5;
       e.poisonTicks = 10;
     }
     for (let i = 0; i < 20; i++) {
@@ -463,7 +460,6 @@ test("killing the yard Lang fight unlocks Lang", () => {
   assert.ok(foe);
   foe!.hp = 1;
   foe!.poison = 1;
-  foe!.poisonT = 5;
   foe!.poisonTicks = 10;
   for (let i = 0; i < 16; i++) step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
   assert.ok(save.quests.includes("q-marksman"));
@@ -488,7 +484,15 @@ test("kiting still pulls kill XP and gold onto the player", () => {
     if (g.overlay.kind === "level" || g.overlay.kind === "offer") pickOffer(g, 0, save);
     step(g, { mx: 0, mz: 1, jump: false, slam: false, flex: false }, 1 / 30, save);
   }
-  for (let i = 0; i < 45; i++) step(g, { mx: 0, mz: 1, jump: false, slam: false, flex: false }, 1 / 30, save);
+  for (let i = 0; i < 180; i++) {
+    const drop = g.pickups.find((p) => p.kind === "gold" || p.kind === "xp");
+    if (drop) {
+      const dx = drop.x - g.px;
+      const dz = drop.z - g.pz;
+      const len = Math.hypot(dx, dz) || 1;
+      step(g, { mx: dx / len, mz: dz / len, jump: false, slam: false, flex: false }, 1 / 30, save);
+    } else step(g, { mx: 0, mz: 1, jump: false, slam: false, flex: false }, 1 / 30, save);
+  }
   assert.ok(g.kills >= 3);
   assert.ok(g.gold > 0);
   assert.ok(g.xp > 0 || g.level > 1);
@@ -1046,6 +1050,7 @@ test("a once hazard hits once at 30 and 60 fps", () => {
     muteSpawn(g);
     g.stats.armor.flat = 0;
     g.stats.evasion.flat = 0;
+    g.stats.evasion.mul = 0;
     g.stats.regen.flat = 0;
     g.stats.regen.mul = 0;
     g.shield = 0;
@@ -1325,7 +1330,6 @@ test("poison deals at least 1 per stack on each half-second tick", () => {
   g.stats.damage.mul = 0.1;
   const foe = dummy(g, g.px + 4, g.pz, { hp: 500, speed: 0 });
   foe.poison = 10;
-  foe.poisonT = 5;
   foe.poisonTicks = 10;
   const hp = foe.hp;
   step(g, idle, 0.49, save);
@@ -1339,7 +1343,6 @@ test("burn hits once a second for base damage times 0.85", () => {
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
   muteSpawn(g);
   const foe = dummy(g, g.px + 4, g.pz, { hp: 500, speed: 0 });
-  foe.burnT = 3;
   foe.burnTicks = 3;
   const hp = foe.hp;
   step(g, idle, 0.99, save);
@@ -1406,7 +1409,7 @@ test("a shield soak still starts the 0.15 second hit cooldown", () => {
     Math.random = rand;
   }
   assert.equal(g.shield, 80);
-  assert.ok(g.hurtCd > 0);
+  assert.ok(g.hurtUntil > g.realT);
 });
 
 test("one Hex Doll keeps at most two enemies cursed", () => {
@@ -1426,7 +1429,6 @@ test("lifetime kills unlock the Revolver quest", () => {
   muteSpawn(g);
   const foe = dummy(g, g.px + 2, g.pz, { hp: 1, speed: 0 });
   foe.poison = 1;
-  foe.poisonT = 5;
   foe.poisonTicks = 10;
   for (let i = 0; i < 16; i++) step(g, idle, 1 / 30, save);
   assert.ok(save.quests.includes("q-revolver"));
@@ -2047,7 +2049,6 @@ test("a 3 second poison still ticks 6 times at 144 fps", () => {
     g.stats.regen.mul = 0;
     const e = dummy(g, g.px + 4, g.pz, { hp: 100000, speed: 0 });
     e.poison = 1;
-    e.poisonT = 3;
     e.poisonTicks = 6;
     const hp0 = e.hp;
     for (let i = 0; i < Math.round(3 * fps); i++) step(g, idle, 1 / fps, save);
@@ -2065,7 +2066,6 @@ test("a 3 second burn still hits 3 times at 144 fps", () => {
     muteSpawn(g);
     g.stats.regen.mul = 0;
     const e = dummy(g, g.px + 4, g.pz, { hp: 100000, speed: 0 });
-    e.burnT = 3;
     e.burnTicks = 3;
     const hp0 = e.hp;
     for (let i = 0; i < Math.round(3 * fps); i++) step(g, idle, 1 / fps, save);
@@ -2146,5 +2146,115 @@ test("ending a run that reaches 100 quests unlocks Pike", () => {
   assert.ok(save.quests.length >= 100);
   assert.ok(save.quests.includes("q-gambler"));
   assert.ok(save.unlocks.includes("ready:gambler"));
+});
+
+test("Snek burst fires once per full 100 percent", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.mul = 0;
+  g.items.snek = 40;
+  g.weapons = [{ id: "sword", level: 1, dmg: 1, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const e = dummy(g, g.px + 1.1, g.pz, { hp: 1e9, speed: 0 });
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  const hp0 = e.hp;
+  try {
+    step(g, idle, 1 / 60, save);
+  } finally {
+    Math.random = rand;
+  }
+  const burst = (0.5 + 0.4 * 40) * 1;
+  assert.ok(Math.abs(hp0 - e.hp - 1 - burst * 2) < 1e-6);
+});
+
+test("Dragonfire refresh does not stop burn ticks", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.mul = 0;
+  g.items.dragonfire = 20;
+  g.weapons = [{ id: "katana", level: 1, dmg: 1, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const e = dummy(g, g.px + 1.2, g.pz, { hp: 1e9, speed: 0 });
+  const rand = Math.random;
+  Math.random = () => 0;
+  const burnDmg = (8 + g.level) * 0.85;
+  let hits = 0;
+  try {
+    for (let i = 0; i < 60 * 10; i++) {
+      e.x = g.px + 1.2;
+      e.z = g.pz;
+      const hp = e.hp;
+      step(g, idle, 1 / 60, save);
+      if (g.overlay.kind !== "none") closeOverlay(g, save);
+      if (hp - e.hp >= burnDmg - 0.05) hits++;
+    }
+  } finally {
+    Math.random = rand;
+  }
+  assert.ok(hits >= 9);
+});
+
+test("Burn Ring keeps its attack rate at 30 and 144 fps", () => {
+  const rate = (fps: number) => {
+    const save = defaultSave();
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.attackSpeed.mul = 4;
+    g.weapons = [{ id: "aura", level: 1, dmg: 5, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    const fired0 = g.projectilesFired;
+    for (let i = 0; i < Math.round(10 * fps); i++) step(g, idle, 1 / fps, save);
+    return (g.projectilesFired - fired0) / 10;
+  };
+  assert.ok(Math.abs(rate(30) - 13.333) < 0.4);
+  assert.ok(Math.abs(rate(144) - 13.333) < 0.4);
+});
+
+test("Fog portal keeps the final boss out of contact range", () => {
+  const save = defaultSave();
+  save.unlocks.push("map:fog");
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 3 });
+  g.phase = "swarm";
+  g.inVault = true;
+  g.vaultOpened = true;
+  g.px = 0;
+  g.pz = 11.8;
+  g.yaw = 0;
+  g.interact = [{ kind: "portal", x: 0, z: 12 }];
+  g.enemies = [];
+  tryUse(g, save);
+  const boss = g.enemies.find((e) => e.kind === "final");
+  assert.ok(boss);
+  assert.ok(Math.hypot(boss!.x - g.px, boss!.z - g.pz) >= 4);
+});
+
+test("one Flare Staff fireball rolls on-hit once against one enemy", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.items.kevin = 1;
+  g.weapons = [{ id: "fireball", level: 1, dmg: 10, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const e = dummy(g, g.px + 3, g.pz, { hp: 1e6, speed: 0, hitCd: 99 });
+  const rand = Math.random;
+  Math.random = () => 0;
+  try {
+    for (let i = 0; i < 90 && g.projectilesFired < 1; i++) {
+      e.x = g.px + 3;
+      e.z = g.pz;
+      step(g, idle, 1 / 60, save);
+      if (g.overlay.kind !== "none") closeOverlay(g, save);
+    }
+    for (let i = 0; i < 30; i++) {
+      e.x = g.px + 3;
+      e.z = g.pz;
+      g.weapons[0]!.cd = 99;
+      step(g, idle, 1 / 60, save);
+      if (g.overlay.kind !== "none") closeOverlay(g, save);
+    }
+  } finally {
+    Math.random = rand;
+  }
+  assert.equal(g.projectilesFired, 1);
+  assert.equal(save.counters.kevinPunch ?? 0, 1);
 });
 

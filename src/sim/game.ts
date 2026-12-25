@@ -122,10 +122,8 @@ function rollOpenRarity(g: GameState, save: SaveData, luck: number): ReturnType<
 
 function applyPoison(g: GameState, e: Enemy, stacks: number, seconds = 5 * S(g, "duration")): void {
   e.poison += stacks;
-  if (seconds > e.poisonT) {
-    e.poisonT = seconds;
+  if (seconds > e.poisonTicks * 0.5) {
     e.poisonTicks = Math.round(2 * seconds);
-    e.poisonAcc = 0;
   }
 }
 
@@ -392,12 +390,14 @@ function bossSpecial(g: GameState, e: Enemy, save: SaveData): void {
           ? [7, 4.2, 2.5][phase] ?? 2.5
           : 4
       : 2.5;
-  const ready = bossMoves(g, e).filter(
+  const moves = bossMoves(g, e);
+  const ready = moves.filter(
     (move) => (e.atkCd[move.id] ?? 0) <= 0 && (move.range <= 0 || d <= move.range) && move.skipPhase !== phase,
   );
   const move = ready[0];
   if (!move) {
-    e.specGap = gap;
+    const wait = moves.reduce((best, row) => Math.min(best, e.atkCd[row.id] ?? 0), gap);
+    e.specGap = Math.max(0.05, wait);
     return;
   }
   fireBossMove(g, e, move, save);
@@ -450,10 +450,8 @@ function spawnEnemy(
     boss: extra.boss ?? false,
     miniboss: extra.miniboss ?? false,
     poison: 0,
-    poisonT: 0,
     poisonTicks: 0,
     poisonAcc: 0,
-    burnT: 0,
     burnTicks: 0,
     burnAcc: 0,
     burnSrc: "",
@@ -806,7 +804,7 @@ export function startRun(opts: {
     aegisLeft: 0,
     aegisWait: 0,
     powerShield: 0,
-    hurtCd: 0,
+    hurtUntil: 0,
     damageTome: 1,
     nextZone: 1,
   };
@@ -849,7 +847,7 @@ function applyLock(g: GameState, e: Enemy, kind: "freeze" | "stun", dur: number)
 
 function hurtPlayer(g: GameState, raw: number, boss: boolean, save: SaveData, lethal = true, tick = false): void {
   if (g.overlay.kind !== "none" && g.overlay.kind !== "pause") return;
-  if (!tick && g.hurtCd > 0) return;
+  if (!tick && g.realT < g.hurtUntil) return;
   const c = chal(g);
   if (c?.fragile && lethal) {
     g.hp = 0;
@@ -911,7 +909,7 @@ function hurtPlayer(g: GameState, raw: number, boss: boolean, save: SaveData, le
     g.powerShield = Math.max(0, g.powerShield - take);
     dmg -= take;
   }
-  if (!tick) g.hurtCd = 0.15;
+  if (!tick) g.hurtUntil = g.realT + 0.15;
   if (dmg <= 0) {
     g.noHitT = 0;
     return;
@@ -1105,12 +1103,7 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
     const r = Math.min(12, 4 + 0.05 * (g.level - 1));
     for (const o of g.enemies) {
       if (o.hp > 0 && dist2(e.x, e.z, o.x, o.z) < r * r) {
-        o.poison += e.poison;
-        if (o.poisonT < 5) {
-          o.poisonT = 5;
-          o.poisonTicks = 10;
-          o.poisonAcc = 0;
-        }
+        applyPoison(g, o, e.poison, 5);
       }
     }
   }
@@ -1172,7 +1165,8 @@ function onHitItems(g: GameState, e: Enemy, dmg: number, weapon: WeaponInst, sav
       const sn = g.items.snek * 0.05;
       const sure = Math.floor(sn);
       const left = sn - sure;
-      if (sure > 0 || Math.random() < left * def.proc) deal(g, e, (0.5 + 0.4 * g.items.snek) * dmg, save, "poison", 0, false);
+      const bursts = sure + (Math.random() < left * def.proc ? 1 : 0);
+      for (let n = 0; n < bursts; n++) deal(g, e, (0.5 + 0.4 * g.items.snek) * dmg, save, "poison", 0, false);
     }
     if (g.items.icecrystal && proc(diminishing(0.075, g.items.icecrystal, 0.75))) {
       applyLock(g, e, "freeze", Math.min(6, 2.5 + 0.1 * g.items.icecrystal) * S(g, "duration"));
@@ -1191,10 +1185,11 @@ function onHitItems(g: GameState, e: Enemy, dmg: number, weapon: WeaponInst, sav
     }
     if (g.items.dragonfire) {
       if (proc(diminishing(0.15, g.items.dragonfire, 0.5))) {
-        e.burnT = 3 * S(g, "duration");
-        e.burnTicks = Math.round(e.burnT);
-        e.burnAcc = 0;
-        e.burnSrc = "dragonfire";
+        const next = 3 * S(g, "duration");
+        if (next > e.burnTicks) {
+          e.burnTicks = Math.round(next);
+          e.burnSrc = "dragonfire";
+        }
       }
       if (proc(diminishing(0.15, g.items.dragonfire, 0.5))) {
         g.zones.push({
@@ -1229,7 +1224,7 @@ function onHitItems(g: GameState, e: Enemy, dmg: number, weapon: WeaponInst, sav
       let hit = 0;
       for (const o of g.enemies) {
         if (hit >= 5) break;
-        if (dist2(e.x, e.z, o.x, o.z) < Math.pow(Math.min(10, 6 + g.items.bigbonk), 2)) {
+        if (o.hp > 0 && !o.ally && dist2(e.x, e.z, o.x, o.z) < Math.pow(Math.min(10, 6 + g.items.bigbonk), 2)) {
           deal(g, o, dmg * (20 + 10 * (g.items.bigbonk - 1)), save, "bonk", 0, false);
           hit++;
         }
@@ -1313,9 +1308,9 @@ function deal(
       save.counters.crits = (save.counters.crits ?? 0) + 1;
       if ((save.counters.crits ?? 0) >= 100) completeQuest(save, "q-juice");
       if (g.items.tonic && Math.random() < 0.5 * WEAPON_BY_ID[w.id].proc) {
-        const r = Math.min(8, 3 + g.items.tonic) * S(g, "size");
+        const r = Math.min(8, (3 + g.items.tonic) * S(g, "size"));
         for (const o of g.enemies) {
-          if (!o.ally && dist2(e.x, e.z, o.x, o.z) < r * r) deal(g, o, dmg * 0.5, save, "tonic", 1, false);
+          if (dist2(e.x, e.z, o.x, o.z) < r * r) deal(g, o, dmg * 0.5, save, "tonic", 1, false);
         }
       }
     }
@@ -1455,9 +1450,9 @@ function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, z: Zone):
         save.counters.crits = (save.counters.crits ?? 0) + 1;
         if ((save.counters.crits ?? 0) >= 100) completeQuest(save, "q-juice");
         if (g.items.tonic && Math.random() < 0.5 * def.proc) {
-          const r = Math.min(8, 3 + g.items.tonic) * S(g, "size");
+          const r = Math.min(8, (3 + g.items.tonic) * S(g, "size"));
           for (const o of g.enemies) {
-            if (!o.ally && dist2(e.x, e.z, o.x, o.z) < r * r) deal(g, o, z.dmg * e.zoneCrit[key] * 0.5, save, "tonic", 1, false);
+            if (dist2(e.x, e.z, o.x, o.z) < r * r) deal(g, o, z.dmg * e.zoneCrit[key] * 0.5, save, "tonic", 1, false);
           }
         }
       }
@@ -2035,8 +2030,14 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       });
       if (g.map === "fog") {
         const boss = g.enemies[g.enemies.length - 1];
-        boss.x = clamp(g.px + Math.sin(g.yaw) * 8, -14, 14);
-        boss.z = clamp(g.pz + Math.cos(g.yaw) * 8, -14, 14);
+        let bx = clamp(g.px + Math.sin(g.yaw) * 8, -14, 14);
+        let bz = clamp(g.pz + Math.cos(g.yaw) * 8, -14, 14);
+        if (Math.hypot(bx - g.px, bz - g.pz) < 4) {
+          bx = clamp(g.px + Math.cos(g.yaw) * 8, -14, 14);
+          bz = clamp(g.pz - Math.sin(g.yaw) * 8, -14, 14);
+        }
+        boss.x = bx;
+        boss.z = bz;
         for (let i = 0; i < 4; i++) {
           const a = (i / 4) * Math.PI * 2;
           g.zones.push({
@@ -2667,7 +2668,6 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   if (g.inVault) g.cryptT += dtRaw;
   if (g.phase !== "bossmap") g.runT += dtRaw * g.clock;
   if (swarming(g)) g.swarmT += dtRaw * g.clock;
-  if (g.hurtCd > 0) g.hurtCd = Math.max(0, g.hurtCd - dtRaw);
   if (g.swarmWait > 0) {
     g.swarmWait -= dtRaw * g.clock;
     if (g.swarmWait <= 0) {
@@ -2874,9 +2874,10 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
 
   for (const w of g.weapons) {
     w.cd -= dt;
-    if (w.cd <= 0) {
+    let guard = 0;
+    while (w.cd <= 0 && guard++ < 8) {
       if (w.id !== "aegis") fireWeapon(g, w, save);
-      w.cd = weaponCycle(WEAPON_BY_ID[w.id], w, g);
+      w.cd += weaponCycle(WEAPON_BY_ID[w.id], w, g);
     }
   }
 
@@ -2949,7 +2950,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         s.hit.push(e.id);
         if (s.explode > 0) {
           for (const o of g.enemies) {
-            if (dist2(s.x, s.z, o.x, o.z) < s.explode * s.explode) deal(g, o, s.dmg * 0.6, save, s.weapon, s.kb, true);
+            if (o.id !== e.id && dist2(s.x, s.z, o.x, o.z) < s.explode * s.explode) deal(g, o, s.dmg * 0.6, save, s.weapon, s.kb, true);
           }
           s.life = 0;
         } else if (s.bounce > 0) {
@@ -3121,11 +3122,9 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         e.poisonTicks--;
         e.hp -= e.poison * Math.max(1, S(g, "damage") * S(g, "poisonDamage")) * (e.elite ? S(g, "eliteDamage") : 1);
       }
-      e.poisonT = e.poisonTicks * 0.5;
       if (e.poisonTicks <= 0) {
         e.poison = 0;
         e.poisonAcc = 0;
-        e.poisonT = 0;
       }
     }
     if (e.burnTicks > 0) {
@@ -3135,10 +3134,8 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         e.burnTicks--;
         e.hp -= (8 + g.level) * S(g, "damage") * 0.85;
       }
-      e.burnT = e.burnTicks;
       if (e.burnTicks <= 0) {
         e.burnAcc = 0;
-        e.burnT = 0;
       }
     }
     if (e.cursed > 0) {
@@ -3193,9 +3190,9 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       if (S(g, "thorns") > 0) {
         deal(g, e, S(g, "thorns"), save, "thorns", 0, false);
         if (g.items.quin && Math.random() < 0.5) {
-          const r = Math.min(10, 5 + g.items.quin) * S(g, "size");
+          const r = Math.min(10, (5 + g.items.quin) * S(g, "size"));
           for (const o of g.enemies) {
-            if (!o.ally && dist2(e.x, e.z, o.x, o.z) < r * r) deal(g, o, S(g, "thorns") * 0.5, save, "quin", 1, false);
+            if (dist2(e.x, e.z, o.x, o.z) < r * r) deal(g, o, S(g, "thorns") * 0.5, save, "quin", 1, false);
           }
         }
       }

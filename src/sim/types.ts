@@ -38,10 +38,8 @@ export type Enemy = {
   boss: boolean;
   miniboss: boolean;
   poison: number;
-  poisonT: number;
   poisonTicks: number;
   poisonAcc: number;
-  burnT: number;
   burnTicks: number;
   burnAcc: number;
   burnSrc: string;
@@ -300,7 +298,7 @@ export type GameState = {
   aegisLeft: number;
   aegisWait: number;
   powerShield: number;
-  hurtCd: number;
+  hurtUntil: number;
   damageTome: number;
   nextZone: number;
 };
