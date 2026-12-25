@@ -564,6 +564,11 @@ export function startRun(opts: {
     cloakStacks: 0,
     cannonFired: 0,
     inVault: false,
+    stashInteract: [],
+    stashEnemies: [],
+    stashPx: 0,
+    stashPz: 0,
+    vaultLoot: [],
     xpGained: 0,
     armorBlocked: 0,
     cryptT: 0,
@@ -587,7 +592,7 @@ export function startRun(opts: {
   placeWorld(g, rng);
   if (chal(g)?.vault) {
     g.cryptKey = true;
-    openVault(g, opts.save);
+    enterVault(g, opts.save);
   }
   void opts.save;
   return g;
@@ -1735,10 +1740,14 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     g.goldKey = true;
     return;
   }
-  if (it.kind === "crypt" && !it.used) {
-    if (!g.cryptKey) return;
+  if (it.kind === "crypt") {
+    if (!g.cryptKey && !g.vaultOpened) return;
     it.used = true;
-    openVault(g, save);
+    enterVault(g, save);
+    return;
+  }
+  if (it.kind === "cryptexit") {
+    leaveVault(g, save);
     return;
   }
   if (it.kind === "oldmask") {
@@ -1963,22 +1972,18 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
   }
 }
 
-function openVault(g: GameState, save: SaveData): void {
-  g.inVault = true;
-  g.vaultOpened = true;
-  g.cryptT = 0;
-  g.px = 0;
-  g.pz = 0;
+function fillVaultLoot(g: GameState): void {
+  if (g.vaultLoot.length) return;
   const pots = 16 + Math.floor(Math.random() * 5);
   g.vaultLeft = 6 + pots;
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    g.interact.push({ kind: "chest", x: Math.cos(a) * 10, z: Math.sin(a) * 10, free: false, vault: true });
+    g.vaultLoot.push({ kind: "chest", x: Math.cos(a) * 10, z: Math.sin(a) * 10, free: false, vault: true });
   }
   for (let i = 0; i < pots; i++) {
     const a = Math.random() * Math.PI * 2;
     const d = 4 + Math.random() * 8;
-    g.interact.push({
+    g.vaultLoot.push({
       kind: "pot",
       x: Math.cos(a) * d,
       z: Math.sin(a) * d,
@@ -1988,8 +1993,46 @@ function openVault(g: GameState, save: SaveData): void {
       vault: true,
     });
   }
-  grantItem(g, "snek", save);
-  completeQuest(save, "q-snek");
+}
+
+function enterVault(g: GameState, save: SaveData): void {
+  if (g.inVault) return;
+  if (!g.vaultOpened) {
+    fillVaultLoot(g);
+    g.vaultOpened = true;
+    g.cryptT = 0;
+    grantItem(g, "snek", save);
+    completeQuest(save, "q-snek");
+  }
+  g.stashInteract = g.interact;
+  g.stashEnemies = g.enemies;
+  g.stashPx = g.px;
+  g.stashPz = g.pz;
+  g.interact = [...g.vaultLoot, { kind: "cryptexit", x: 0, z: -12 }];
+  if (g.map === "fog" && g.phase === "swarm") g.interact.push({ kind: "portal", x: 0, z: 12 });
+  g.enemies = [];
+  g.shots = [];
+  g.px = 0;
+  g.pz = 0;
+  g.inVault = true;
+}
+
+function leaveVault(g: GameState, save: SaveData): void {
+  if (!g.inVault) return;
+  g.vaultLoot = g.interact.filter((it) => (it.kind === "chest" || it.kind === "pot") && it.vault);
+  g.vaultLeft = g.vaultLoot.length;
+  g.interact = g.stashInteract;
+  g.enemies = g.stashEnemies;
+  g.px = 8;
+  g.pz = -6;
+  g.inVault = false;
+  const c = chal(g);
+  if (c?.vault) {
+    g.overlay = { kind: "won" };
+    g.over = true;
+    save.challenges++;
+    save.counters[g.challenge!] = (save.counters[g.challenge!] ?? 0) + 1;
+  }
 }
 
 function checkVault(g: GameState, save: SaveData): void {
@@ -1998,13 +2041,6 @@ function checkVault(g: GameState, save: SaveData): void {
   completeQuest(save, "q-steelpot");
   const skin = SKINS.find((s) => s.charId === g.charId && s.unlock !== "default" && s.unlock.kind === "crypt");
   if (skin && skin.unlock !== "default" && skin.unlock.kind === "crypt" && g.cryptT <= skin.unlock.sec) grantSkin(save, skin.id);
-  const c = chal(g);
-  if (c?.vault) {
-    g.overlay = { kind: "won" };
-    g.over = true;
-    save.challenges++;
-    save.counters[g.challenge!] = (save.counters[g.challenge!] ?? 0) + 1;
-  }
 }
 
 export function buyVendor(g: GameState, id: string, price: number, save: SaveData): void {
@@ -2075,6 +2111,11 @@ export function banishOffer(g: GameState, index: number, save: SaveData): void {
 function tickScript(g: GameState, save: SaveData): void {
   const map = MAP_BY_ID[g.map];
   const t = g.stageT;
+  if (g.inVault) {
+    const timer = map.timers[Math.min(g.stage, map.timers.length) - 1];
+    if (g.phase === "stage" && t >= timer) startSwarm(g, save);
+    return;
+  }
   const fire = (key: string, fn: () => void) => {
     if (g.scriptFired.includes(key)) return;
     g.scriptFired.push(key);
@@ -2169,7 +2210,7 @@ function startSwarm(g: GameState, save?: SaveData): void {
   if (save && g.map === "dune" && g.stage === 1 && g.charId === "shade" && g.bossCurses >= 2) grantHat(save, "headset");
   g.phase = "swarm";
   g.swarmT = 0;
-  g.interact.push({ kind: "portal", x: g.px + 6, z: g.pz + 2 });
+  if (g.map !== "fog" || g.inVault) g.interact.push({ kind: "portal", x: g.inVault ? 0 : g.px + 6, z: g.inVault ? 12 : g.pz + 2 });
   const c = chal(g);
   if (c?.winOnSwarm) {
     g.overlay = { kind: "won" };
@@ -2192,6 +2233,7 @@ function growSpawnPool(g: GameState): void {
 }
 
 function spawnTick(g: GameState, dt: number): void {
+  if (g.inVault) return;
   const map = MAP_BY_ID[g.map];
   growSpawnPool(g);
   const progress = clamp(g.stageT / (map.timers[g.stage - 1] ?? 600), 0, 1);
@@ -2329,8 +2371,9 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     g.charge = 0;
   }
   g.vy -= GRAV * dt;
-  g.px = clamp(g.px + g.vx * dt, -WORLD, WORLD);
-  g.pz = clamp(g.pz + g.vz * dt, -WORLD, WORLD);
+  const edge = g.inVault ? 15 : WORLD;
+  g.px = clamp(g.px + g.vx * dt, -edge, edge);
+  g.pz = clamp(g.pz + g.vz * dt, -edge, edge);
   if (CHAR_BY_ID[g.charId].verb === "climb" && g.grounded && moving) {
     const wall = Math.abs(g.px) > WORLD - 1.6 || Math.abs(g.pz) > WORLD - 1.6;
     if (wall) {

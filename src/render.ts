@@ -34,6 +34,7 @@ export class View {
   skinColor = 0x3f4a30;
   hatColor = 0;
   world = new THREE.Group();
+  vaultBuilt = false;
   loader = new GLTFLoader();
   models: Record<string, THREE.Object3D> = {};
   ready = false;
@@ -45,7 +46,7 @@ export class View {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.shadowMap.enabled = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.45;
+    this.renderer.toneMappingExposure = 1.7;
     this.player = new THREE.Group();
     this.scene.add(this.player);
     for (let i = 0; i < 120; i++) {
@@ -164,44 +165,66 @@ export class View {
     const map = MAP_BY_ID[g.map];
     const chal = g.challenge ? CHALLENGE_BY_ID[g.challenge] : null;
     this.scene.background = new THREE.Color(map.sky);
-    this.scene.fog = new THREE.Fog(map.fog, chal?.blind ? 8 : g.map === "fog" ? 10 : 22, chal?.blind ? 32 : g.map === "fog" ? 48 : 92);
-    if (g.map === "fog") {
+    this.scene.fog = new THREE.Fog(map.fog, chal?.blind ? 8 : g.inVault ? 12 : g.map === "fog" ? 10 : 18, chal?.blind ? 32 : g.inVault ? 46 : g.map === "fog" ? 48 : 78);
+    if (g.inVault) {
+      this.scene.background = new THREE.Color(0x08090c);
+      this.scene.fog = new THREE.Fog(0x1a2230, 12, 46);
+      this.hemi.color.setHex(0x9aabbc);
+      this.hemi.groundColor.setHex(0x242830);
+      this.hemi.intensity = 1.15;
+      this.sun.color.setHex(0xc8d4e0);
+      this.sun.intensity = 0.95;
+      this.lamp.color.setHex(0xffe0a0);
+      this.lamp.intensity = 3.4;
+    } else if (g.map === "fog") {
       this.hemi.color.setHex(0x8aa0b8);
       this.hemi.groundColor.setHex(0x1a1c18);
       this.sun.color.setHex(0xb8c8dc);
-      this.sun.intensity = 0.7;
+      this.sun.intensity = 0.85;
       this.lamp.color.setHex(0xc8d4e8);
+      this.lamp.intensity = 2.6;
+      this.hemi.intensity = 1.05;
     } else if (g.map === "dune") {
-      this.hemi.color.setHex(0xe0c090);
-      this.hemi.groundColor.setHex(0x4a3818);
-      this.sun.color.setHex(0xffd090);
-      this.sun.intensity = 1.25;
+      this.hemi.color.setHex(0x8a7050);
+      this.hemi.groundColor.setHex(0x2a2010);
+      this.sun.color.setHex(0xc8a070);
+      this.sun.intensity = 0.9;
       this.lamp.color.setHex(0xffc070);
+      this.lamp.intensity = 2.6;
+      this.hemi.intensity = 1.05;
     } else {
-      this.hemi.color.setHex(0xc5d2b0);
-      this.hemi.groundColor.setHex(0x3a2c18);
-      this.sun.color.setHex(0xffe2b8);
-      this.sun.intensity = 1.15;
+      this.hemi.color.setHex(0x6a7860);
+      this.hemi.groundColor.setHex(0x1a1810);
+      this.sun.color.setHex(0xc8b090);
+      this.sun.intensity = 0.9;
       this.lamp.color.setHex(0xffb060);
+      this.lamp.intensity = 2.8;
+      this.hemi.intensity = 1.1;
     }
     while (this.world.children.length) this.world.remove(this.world.children[0]);
+    this.vaultBuilt = g.inVault;
     const geo = new THREE.PlaneGeometry(200, 200, 56, 56);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
-      pos.setY(i, terrainY(g, pos.getX(i), pos.getZ(i)));
+      pos.setY(i, g.inVault ? 0 : terrainY(g, pos.getX(i), pos.getZ(i)));
     }
     geo.computeVertexNormals();
-    const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: map.ground, roughness: 0.96 }));
+    const ground = new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({ color: g.inVault ? 0x1a1c22 : map.ground, roughness: 0.96 }),
+    );
     this.world.add(ground);
     const wallModel = this.models.wall;
-    for (let i = 0; i < 22; i++) {
-      const a = (i / 22) * Math.PI * 2;
-      const x = Math.cos(a) * 42;
-      const z = Math.sin(a) * 42;
+    const ring = g.inVault ? 16 : 42;
+    const walls = g.inVault ? 16 : 22;
+    for (let i = 0; i < walls; i++) {
+      const a = (i / walls) * Math.PI * 2;
+      const x = Math.cos(a) * ring;
+      const z = Math.sin(a) * ring;
       if (wallModel) {
         const wall = wallModel.clone(true);
-        wall.position.set(x, terrainY(g, x, z), z);
+        wall.position.set(x, g.inVault ? 0 : terrainY(g, x, z), z);
         wall.rotation.y = a;
         this.world.add(wall);
       } else {
@@ -209,24 +232,25 @@ export class View {
           new THREE.BoxGeometry(6.2, 3.4, 1.1),
           new THREE.MeshStandardMaterial({ color: 0x3a3428 }),
         );
-        wall.position.set(x, terrainY(g, x, z) + 1.7, z);
+        wall.position.set(x, (g.inVault ? 0 : terrainY(g, x, z)) + 1.7, z);
         wall.rotation.y = a;
         this.world.add(wall);
       }
     }
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2 + 0.3;
-      const x = Math.cos(a) * 18;
-      const z = Math.sin(a) * 22;
+      const x = Math.cos(a) * (g.inVault ? 13 : 18);
+      const z = Math.sin(a) * (g.inVault ? 13 : 22);
       const src = i % 3 === 0 ? this.models.barrel : i % 3 === 1 ? this.models.crate : this.models.tower;
       if (!src) continue;
       const p = src.clone(true);
-      p.position.set(x, terrainY(g, x, z), z);
+      p.position.set(x, g.inVault ? 0 : terrainY(g, x, z), z);
       this.world.add(p);
     }
   }
 
   sync(g: GameState): void {
+    if (this.vaultBuilt !== g.inVault) this.buildMap(g);
     this.player.position.set(g.px, g.py, g.pz);
     this.player.rotation.y = g.yaw;
     this.lamp.position.set(g.px, g.py + 3.2, g.pz);
@@ -300,7 +324,7 @@ export class View {
                 : 0x8a5a32
               : it.kind === "charge"
                 ? 0x6fbf7a
-                : it.kind === "crypt" || it.kind === "cryptkey"
+                : it.kind === "crypt" || it.kind === "cryptkey" || it.kind === "cryptexit"
                   ? 0x6a88aa
                   : it.kind === "oldmask"
                     ? 0xd8d0c0
@@ -310,6 +334,11 @@ export class View {
       let mesh: THREE.Object3D;
       if (it.kind === "chest" && this.models.chest) {
         mesh = this.models.chest.clone(true);
+      } else if (it.kind === "cryptexit") {
+        mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(1.6, 2.4, 0.35),
+          new THREE.MeshStandardMaterial({ color: 0x8aa0b8, emissive: 0x223344 }),
+        );
       } else if (it.kind === "portal") {
         mesh = new THREE.Mesh(
           new THREE.TorusGeometry(1.15, 0.12, 8, 18),

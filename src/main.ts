@@ -338,7 +338,7 @@ function refreshHud(): void {
   const xpfill = hud.querySelector("#xpfill") as HTMLElement | null;
   if (xpfill) xpfill.style.width = `${Math.min(100, (g.xp / xpToNext(g.level)) * 100)}%`;
   const clockEl = hud.querySelector("#clock");
-  if (clockEl) clockEl.textContent = `${g.phase.toUpperCase()} ${format(timer)}`;
+  if (clockEl) clockEl.textContent = `${g.inVault ? "CRYPT" : g.phase.toUpperCase()} ${format(g.inVault ? g.cryptT : timer)}`;
   const kills = hud.querySelector("#kills");
   if (kills) kills.textContent = `KILLS ${g.kills} · GOLD ${Math.floor(g.gold)}`;
   const diff = hud.querySelector("#diff");

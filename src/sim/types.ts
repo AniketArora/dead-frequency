@@ -114,6 +114,7 @@ export type Interact =
   | { kind: "portal"; x: number; z: number }
   | { kind: "secret"; x: number; z: number; id: string; used: boolean }
   | { kind: "crypt"; x: number; z: number; used: boolean }
+  | { kind: "cryptexit"; x: number; z: number }
   | { kind: "cryptkey"; x: number; z: number }
   | { kind: "egg"; x: number; z: number; used: boolean }
   | { kind: "boom"; x: number; z: number; used: boolean }
@@ -251,6 +252,11 @@ export type GameState = {
   cloakStacks: number;
   cannonFired: number;
   inVault: boolean;
+  stashInteract: Interact[];
+  stashEnemies: Enemy[];
+  stashPx: number;
+  stashPz: number;
+  vaultLoot: Interact[];
   xpGained: number;
   armorBlocked: number;
   cryptT: number;
