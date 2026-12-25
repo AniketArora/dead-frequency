@@ -281,9 +281,11 @@ export class View {
     });
 
     this.shotPool.forEach((mesh, i) => {
-      const s = g.shots[i];
-      mesh.visible = Boolean(s);
-      if (s) mesh.position.set(s.x, s.y, s.z);
+      const shot = g.shots[i];
+      const bolt = shot ? undefined : g.bolts[i - g.shots.length];
+      mesh.visible = Boolean(shot ?? bolt);
+      if (shot) mesh.position.set(shot.x, shot.y, shot.z);
+      else if (bolt) mesh.position.set(bolt.x, terrainY(g, bolt.x, bolt.z) + 1.1, bolt.z);
     });
 
     this.pickupPool.forEach((mesh, i) => {

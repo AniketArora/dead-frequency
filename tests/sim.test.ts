@@ -35,10 +35,11 @@ function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): 
     cursed: 0,
     airborne: 0,
     hitCd: extra.hitCd ?? 99,
-    zoneHit: 0,
-    attackCd: 99,
+    zoneCd: {},
+    attackCd: extra.attackCd ?? 99,
     specGap: 99,
     specCd: 99,
+    atkCd: {},
     challenge: false,
     ally: false,
     life: 0,
@@ -647,13 +648,13 @@ test("Storm Orb strike hits enemies in its radius", () => {
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
   muteSpawn(g);
   buyVendor(g, "orb", 0, save);
+  g.weapons = [{ id: "bone", level: 1, dmg: 11, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 3, kb: 1, cd: 0, diceCrit: 0, bloodHp: 0 }];
   const a = dummy(g, g.px + 1, g.pz, { hp: 500 });
-  const b = dummy(g, g.px + 2, g.pz, { hp: 500 });
-  g.weapons[0].cd = 0;
+  const b = dummy(g, g.px + 8, g.pz, { hp: 500 });
   const rand = Math.random;
   Math.random = () => 0;
   try {
-    for (let i = 0; i < 45; i++) step(g, idle, 1 / 30, save);
+    for (let i = 0; i < 20; i++) step(g, idle, 1 / 30, save);
   } finally {
     Math.random = rand;
   }
@@ -721,4 +722,247 @@ test("Hex Doll boss damage follows the Damage stat", () => {
   for (let i = 0; i < 60; i++) step(g, idle, 1 / 30, save);
   const lost3 = before - boss.hp;
   assert.ok(lost3 > lost1 * 2);
+});
+
+test("Riot Plate waits before restoring a charge", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "aegis", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  dummy(g, g.px, g.pz, { dmg: 40, hitCd: 0 });
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    step(g, idle, 1 / 30, save);
+    assert.equal(g.aegisLeft, 1);
+    step(g, idle, 1 / 30, save);
+    assert.equal(g.aegisLeft, 1);
+  } finally {
+    Math.random = rand;
+  }
+});
+
+test("Live Wire punches do not scale with frame rate on a contact zone", () => {
+  const punches = (fps: number) => {
+    const save = defaultSave();
+    save.unlocks.push("item:kevin", "wep:hole");
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.weapons = [{ id: "hole", level: 1, dmg: 4.5, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 7, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    for (let i = 0; i < 4; i++) buyVendor(g, "kevin", 0, save);
+    dummy(g, g.px + 1, g.pz, { hp: 500000 });
+    const rand = Math.random;
+    Math.random = () => 0;
+    try {
+      for (let i = 0; i < fps; i++) step(g, idle, 1 / fps, save);
+    } finally {
+      Math.random = rand;
+    }
+    return save.counters.kevinPunch ?? 0;
+  };
+  const a = punches(30);
+  const b = punches(120);
+  assert.ok(a >= 1);
+  assert.ok(Math.abs(a - b) <= 2);
+});
+
+test("Burn Ring kills do not count as fire damage", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:aura");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons = [{ id: "aura", level: 1, dmg: 6, size: 1, proj: 0, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0, kb: 0.5, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  dummy(g, g.px + 0.5, g.pz, { hp: 1 });
+  step(g, idle, 1 / 30, save);
+  assert.equal(g.kills, 1);
+  assert.equal(save.counters.fire ?? 0, 0);
+});
+
+test("Arc Staff starts with no chain bounce", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons = [{ id: "lightning", level: 1, dmg: 7, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 1, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const a = dummy(g, g.px + 2, g.pz, { hp: 500 });
+  const b = dummy(g, g.px + 4, g.pz, { hp: 500 });
+  step(g, idle, 1 / 30, save);
+  assert.ok(a.hp < 500);
+  assert.equal(b.hp, 500);
+});
+
+test("a Legendary Wild Card Max HP roll beats a Common roll", () => {
+  const save = defaultSave();
+  save.unlocks.push("tome:chaos");
+  const common = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  const legendary = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  const rand = Math.random;
+  Math.random = () => 0;
+  try {
+    common.overlay = { kind: "level", offers: [{ kind: "newTome", id: "chaos", rarity: "common" }] };
+    pickOffer(common, 0, save);
+    legendary.overlay = { kind: "level", offers: [{ kind: "newTome", id: "chaos", rarity: "legendary" }] };
+    pickOffer(legendary, 0, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.ok(legendary.stats.maxHp.flat > common.stats.maxHp.flat);
+  assert.ok(legendary.hp > common.hp);
+});
+
+test("a shield pickup expires after 15 seconds", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.pickups.push({ x: g.px, z: g.pz, kind: "power", value: 1, power: "shield" });
+  step(g, idle, 1 / 30, save);
+  assert.ok(g.shield >= 25);
+  for (let i = 0; i < 16 * 30; i++) step(g, idle, 1 / 30, save);
+  assert.equal(g.shield, 0);
+});
+
+test("a Bloater explosion damages a nearby player", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons[0].cd = 0;
+  dummy(g, g.px + 1, g.pz, { kind: "bloater", hp: 1, dmg: 30 });
+  const hp = g.hp;
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    for (let i = 0; i < 20; i++) step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.ok(g.hp < hp);
+});
+
+test("Cactus Spit fires a bolt that can hit the player", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "dune", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  dummy(g, g.px + 6, g.pz, { kind: "spitter", hp: 500, dmg: 30, speed: 0, attackCd: 0 });
+  const hp = g.hp;
+  const rand = Math.random;
+  Math.random = () => 0.99;
+  try {
+    for (let i = 0; i < 40; i++) step(g, idle, 1 / 30, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.ok(g.hp < hp);
+});
+
+test("Bandit dash misses beyond 15 and hits inside 15", () => {
+  const save = defaultSave();
+  const far = startRun({ map: "dune", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  const mark = far.interact.find((it) => it.kind === "secret" && it.id === "bandit");
+  assert.ok(mark);
+  far.px = mark!.x;
+  far.pz = mark!.z;
+  tryUse(far, save);
+  far.stats.enemyAmount.mul = 0;
+  far.weapons.forEach((w) => {
+    w.cd = 99;
+  });
+  far.enemies = far.enemies.filter((e) => e.kind === "bandit");
+  far.stats.maxHp.flat = 1e6;
+  far.stats.regen.mul = 0;
+  far.hp = 1e6;
+  const bandit = far.enemies.find((e) => e.kind === "bandit");
+  assert.ok(bandit);
+  bandit!.x = far.px + 20;
+  bandit!.z = far.pz;
+  bandit!.speed = 0;
+  bandit!.attackCd = 99;
+  bandit!.specGap = 0;
+  bandit!.specCd = 0;
+  const hpFar = far.hp;
+  for (let i = 0; i < 20; i++) step(far, idle, 1 / 30, save);
+  assert.ok(far.hp >= hpFar);
+
+  const near = startRun({ map: "dune", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  const mark2 = near.interact.find((it) => it.kind === "secret" && it.id === "bandit");
+  assert.ok(mark2);
+  near.px = mark2!.x;
+  near.pz = mark2!.z;
+  tryUse(near, save);
+  near.stats.enemyAmount.mul = 0;
+  near.weapons.forEach((w) => {
+    w.cd = 99;
+  });
+  near.enemies = near.enemies.filter((e) => e.kind === "bandit");
+  near.stats.maxHp.flat = 1e6;
+  near.stats.regen.mul = 0;
+  near.hp = 1e6;
+  const close = near.enemies.find((e) => e.kind === "bandit");
+  assert.ok(close);
+  close!.x = near.px + 4;
+  close!.z = near.pz;
+  close!.speed = 0;
+  close!.attackCd = 99;
+  close!.specGap = 0;
+  close!.specCd = 0;
+  const hpNear = near.hp;
+  for (let i = 0; i < 20; i++) step(near, idle, 1 / 30, save);
+  assert.ok(near.hp < hpNear);
+});
+
+test("Fog final boss darkness waits 15 seconds then places a wide hazard", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 9 });
+  g.vaultOpened = true;
+  g.phase = "swarm";
+  g.interact.push({ kind: "portal", x: g.px, z: g.pz });
+  tryUse(g, save);
+  const boss = g.enemies.find((e) => e.kind === "final");
+  assert.ok(boss);
+  g.weapons.forEach((w) => {
+    w.cd = 99;
+  });
+  g.stats.maxHp.flat = 1e6;
+  g.hp = 1e6;
+  boss!.attackCd = 99;
+  boss!.specGap = 0;
+  boss!.specCd = 0;
+  for (let i = 0; i < 14 * 30; i++) {
+    g.hp = 1e6;
+    step(g, idle, 1 / 30, save);
+  }
+  assert.equal(g.zones.some((z) => z.kind === "hazard" && z.r >= 7.5), false);
+  for (let i = 0; i < 3 * 30; i++) {
+    g.hp = 1e6;
+    step(g, idle, 1 / 30, save);
+  }
+  assert.ok(g.zones.some((z) => z.kind === "hazard" && z.r >= 7.5));
+});
+
+test("thorns hits on a cactus do not finish the cactus quest until the kill", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "dune", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.thorns.flat = 4;
+  const spit = dummy(g, g.px + 0.4, g.pz, { kind: "spitter", hp: 20, hitCd: 0, dmg: 1 });
+  step(g, idle, 1 / 30, save);
+  assert.equal(save.counters.cactus ?? 0, 0);
+  spit.hp = 0.1;
+  spit.x = g.px + 0.4;
+  spit.z = g.pz;
+  g.stats.thorns.flat = 40;
+  spit.hitCd = 0;
+  step(g, idle, 1 / 30, save);
+  assert.equal(save.counters.cactus ?? 0, 1);
+});
+
+test("repeating a finished challenge does not raise the unique count", () => {
+  const save = defaultSave();
+  save.runs = 3;
+  save.challenges = 1;
+  save.counters["yard-t1-hold"] = 1;
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3, challenge: "yard-t1-hold" });
+  g.hp = 1e9;
+  g.stageT = 600;
+  step(g, idle, 1 / 30, save);
+  assert.equal(g.over, true);
+  assert.equal(save.challenges, 1);
+  assert.equal(save.counters["yard-t1-hold"], 2);
 });

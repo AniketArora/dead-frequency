@@ -112,7 +112,7 @@ function applyTome(g: GameState, id: string, rarity: OfferRarity): void {
   const mul = OFFER_MULT[rarity];
   if (t.stat === "chaos") {
     const stat = CHAOS_STATS[Math.floor(Math.random() * CHAOS_STATS.length)];
-    applyOfferStat(g, stat, 1);
+    applyOfferStat(g, stat, mul);
     return;
   }
   const v = round2(t.perLevel * mul);
@@ -159,45 +159,165 @@ function applyOfferStat(g: GameState, stat: StatId, rarityMul: number): void {
   if (row.how === "flat") addFlat(g.stats, stat, v);
   else addPct(g.stats, stat, v);
   if (stat === "shield") g.shield += v;
+  if (stat === "maxHp") g.hp += v;
+}
+
+type BossMove = {
+  id: string;
+  cd: number;
+  mul: number;
+  range: number;
+  pattern: "burst" | "line" | "predict" | "circle" | "chase" | "laser" | "dash" | "volley";
+  arm: number;
+  life: number;
+  count: number;
+  radius: number;
+  skipPhase?: number;
+};
+
+function bossMoves(g: GameState, e: Enemy): BossMove[] {
+  const phase = e.kind === "final" ? g.bossPhase : 0;
+  const wide = 2.4 + phase * 0.4;
+  if (e.kind === "final" && g.map === "yard") {
+    const mul = phase === 2 ? 0.85 : 1;
+    const arm = phase === 0 ? 1 : phase === 1 ? 0.88 : 0.75;
+    return [
+      { id: "roots", cd: phase === 0 ? 15 : 13, mul, range: 0, pattern: "chase", arm, life: 2.4, count: 1, radius: wide },
+      { id: "lines3", cd: 8, mul, range: 0, pattern: "line", arm, life: 1.4, count: 3, radius: wide, skipPhase: 1 },
+      { id: "line1", cd: 12, mul, range: 0, pattern: "line", arm, life: 1.4, count: 1, radius: wide },
+      { id: "predict", cd: 12, mul, range: 0, pattern: "predict", arm, life: 1.4, count: 1, radius: wide },
+      { id: "close", cd: 10, mul, range: 15, pattern: "burst", arm, life: 1.1, count: 1, radius: 3.2 + phase * 0.4 },
+    ];
+  }
+  if (e.kind === "final" && g.map === "dune") {
+    return [
+      { id: "disco", cd: 25, mul: 0.15, range: 0, pattern: "volley", arm: 0.4, life: 14.5, count: 6, radius: 1.4 },
+      { id: "laser", cd: [40, 30, 45][phase] ?? 40, mul: 0.05, range: 0, pattern: "laser", arm: 0.3, life: 8, count: 1, radius: 1.2 },
+      { id: "predict", cd: 15, mul: 0.75, range: 0, pattern: "predict", arm: 0.8, life: 1.2, count: 3, radius: 1.8 },
+      { id: "circle", cd: 15, mul: 0.75, range: 0, pattern: "circle", arm: 0.8, life: 1.2, count: 5, radius: 1.8 },
+    ];
+  }
+  if (e.kind === "final" && g.map === "fog") {
+    return [
+      { id: "dark", cd: 40, mul: 1, range: 0, pattern: "burst", arm: 6.5, life: 2, count: 1, radius: 8 },
+      { id: "roots", cd: 22, mul: 0.85, range: 0, pattern: "chase", arm: 0.8, life: 2.6, count: 1, radius: 2.4 },
+      { id: "spikes", cd: 22, mul: 0.8, range: 0, pattern: "volley", arm: 1.5, life: 1.4, count: 4, radius: 1.6 },
+    ];
+  }
+  if (e.kind === "bandit") {
+    return [{ id: "dash", cd: 10, mul: 0.8, range: 15, pattern: "dash", arm: 0, life: 0, count: 1, radius: 0 }];
+  }
+  if (e.kind === "bush" || e.kind === "lang") {
+    return [{ id: "snipe", cd: 12, mul: 0.8, range: 0, pattern: "dash", arm: 0, life: 0, count: 1, radius: 0 }];
+  }
+  if (e.kind === "ghostham" || e.kind === "brute") {
+    return [
+      { id: "slam", cd: 5, mul: 1, range: 14, pattern: "burst", arm: 0.4, life: 1, count: 1, radius: 2.6 },
+      { id: "mud", cd: 5, mul: 0.7, range: 0, pattern: "burst", arm: 0.5, life: 1.1, count: 1, radius: 2.4 },
+      { id: "mudlead", cd: 5, mul: 0.7, range: 0, pattern: "predict", arm: 0.5, life: 1.1, count: 1, radius: 2.4 },
+    ];
+  }
+  if (e.kind === "golem" || e.kind === "sandgolem") {
+    return [
+      { id: "stone", cd: 8, mul: 1, range: 17, pattern: "burst", arm: 0.5, life: 1, count: 1, radius: 2.8 },
+      { id: "stones", cd: 16, mul: 0.75, range: 0, pattern: "chase", arm: 0.4, life: 2.2, count: 1, radius: 2.2 },
+    ];
+  }
+  if (e.kind === "scorp") {
+    return [
+      { id: "spikes", cd: 16, mul: 0.8, range: 0, pattern: "volley", arm: 0.5, life: 1.1, count: 4, radius: 1.5 },
+      { id: "predict", cd: 12, mul: 1, range: 0, pattern: "predict", arm: 0.5, life: 1.1, count: 2, radius: 1.6 },
+      { id: "hitscan", cd: 12, mul: 0.8, range: 0, pattern: "dash", arm: 0, life: 0, count: 1, radius: 0 },
+    ];
+  }
+  if (e.kind === "calcium") {
+    return [
+      { id: "predict", cd: 15, mul: 0.75, range: 0, pattern: "predict", arm: 0.7, life: 1.2, count: 3, radius: 1.8 },
+      { id: "circle", cd: 15, mul: 0.75, range: 0, pattern: "circle", arm: 0.7, life: 1.2, count: 5, radius: 1.8 },
+      { id: "laser", cd: 40, mul: 0.05, range: 0, pattern: "laser", arm: 0.3, life: 8, count: 1, radius: 1.2 },
+    ];
+  }
+  return [{ id: "slam", cd: 5, mul: 0.8, range: 0, pattern: "burst", arm: 0.4, life: 1, count: 1, radius: 2.6 }];
+}
+
+function placeHazard(
+  g: GameState,
+  x: number,
+  z: number,
+  r: number,
+  dmg: number,
+  life: number,
+  arm: number,
+  chase = 0,
+): void {
+  g.zones.push({ x, z, r, life: life + arm, dmg, kind: "hazard", weapon: "hazard", proc: 0, arm, chase });
+}
+
+function fireBossMove(g: GameState, e: Enemy, move: BossMove, save: SaveData): void {
+  const dmg = e.dmg * move.mul;
+  if (move.pattern === "dash") {
+    hurtPlayer(g, dmg, true, save);
+    return;
+  }
+  if (move.pattern === "burst") {
+    placeHazard(g, g.px, g.pz, move.radius, dmg, move.life, move.arm);
+    return;
+  }
+  if (move.pattern === "predict") {
+    for (let i = 0; i < move.count; i++) {
+      const lead = 0.8 + i * 0.15;
+      placeHazard(g, g.px + g.vx * lead, g.pz + g.vz * lead, move.radius, dmg, move.life, move.arm);
+    }
+    return;
+  }
+  if (move.pattern === "line") {
+    const dx = g.px - e.x;
+    const dz = g.pz - e.z;
+    const len = Math.hypot(dx, dz) || 1;
+    for (let i = 1; i <= move.count; i++) {
+      placeHazard(g, e.x + (dx / len) * i * 3.2, e.z + (dz / len) * i * 3.2, move.radius, dmg, move.life, move.arm);
+    }
+    return;
+  }
+  if (move.pattern === "circle") {
+    for (let i = 0; i < move.count; i++) {
+      const a = (i / move.count) * Math.PI * 2;
+      placeHazard(g, g.px + Math.cos(a) * 4, g.pz + Math.sin(a) * 4, move.radius, dmg, move.life, move.arm);
+    }
+    return;
+  }
+  if (move.pattern === "chase" || move.pattern === "laser") {
+    placeHazard(g, e.x, e.z, move.radius, dmg, move.life, move.arm, move.pattern === "laser" ? 18 : 7);
+    return;
+  }
+  for (let i = 0; i < move.count; i++) {
+    const a = (i / move.count) * Math.PI * 2 + Math.random();
+    const dist = 2 + Math.random() * 3;
+    placeHazard(g, g.px + Math.cos(a) * dist, g.pz + Math.sin(a) * dist, move.radius, dmg, move.life, move.arm);
+  }
 }
 
 function bossSpecial(g: GameState, e: Enemy, save: SaveData): void {
   const d = Math.hypot(g.px - e.x, g.pz - e.z);
   const phase = e.kind === "final" ? g.bossPhase : 0;
-  const gap = e.kind === "final" ? (g.map === "yard" ? [3, 2.5, 2.25][phase] ?? 2.25 : g.map === "dune" ? [7, 4.2, 2.5][phase] ?? 2.5 : 4) : 2.5;
-  const place = (x: number, z: number, r: number, mul: number, life: number) => {
-    g.zones.push({ x, z, r, life, dmg: e.dmg * mul, kind: "hazard", weapon: e.kind, proc: 0 });
-  };
-  if (e.kind === "final" && g.map === "yard") {
-    if (d < 15) {
-      place(g.px, g.pz, 3.2 + phase * 0.4, phase === 2 ? 0.85 : 1, 1.1);
-    } else {
-      const lead = 0.8;
-      place(g.px + g.vx * lead, g.pz + g.vz * lead, 2.4 + phase * 0.5, phase === 2 ? 0.85 : 1, 1.4);
-    }
-    e.specCd = phase === 0 ? 10 : 8;
-  } else if (e.kind === "final" && g.map === "dune") {
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      place(g.px + Math.cos(a) * 4, g.pz + Math.sin(a) * 4, 1.8, 0.75, 1.2);
-    }
-    e.specCd = 15;
-  } else if (e.kind === "final" && g.map === "fog") {
-    place(g.px, g.pz, 6, 0.85, 1.6);
-    place(g.px + 3, g.pz - 2, 2.2, 0.8, 1.5);
-    e.specCd = 18;
-  } else if (e.kind === "bandit" && d < 15) {
-    hurtPlayer(g, e.dmg * 0.8, true, save);
-    e.specCd = 10;
-  } else if (e.kind === "bush") {
-    hurtPlayer(g, e.dmg * 0.8, true, save);
-    e.specCd = 12;
-  } else if (e.miniboss) {
-    place(g.px, g.pz, 2.6, 0.8, 1);
-    e.specCd = 5;
-  } else {
-    e.specCd = 8;
+  const gap =
+    e.kind === "final"
+      ? g.map === "yard"
+        ? [3, 2.5, 2.25][phase] ?? 2.25
+        : g.map === "dune"
+          ? [7, 4.2, 2.5][phase] ?? 2.5
+          : 4
+      : 2.5;
+  const ready = bossMoves(g, e).filter(
+    (move) => (e.atkCd[move.id] ?? 0) <= 0 && (move.range <= 0 || d <= move.range) && move.skipPhase !== phase,
+  );
+  const move = ready[0];
+  if (!move) {
+    e.specGap = gap;
+    return;
   }
+  fireBossMove(g, e, move, save);
+  e.atkCd[move.id] = move.cd;
   e.specGap = gap;
 }
 
@@ -256,10 +376,11 @@ function spawnEnemy(
     cursed: 0,
     airborne: 0,
     hitCd: 0,
-    zoneHit: 0,
+    zoneCd: {},
     attackCd: 2,
     specGap: 0,
     specCd: 4,
+    atkCd: kind === "final" && g.map === "fog" ? { dark: 15 } : {},
     challenge: extra.challenge ?? false,
     ally: extra.ally ?? false,
     life: extra.life ?? 0,
@@ -497,6 +618,7 @@ export function startRun(opts: {
     jumpsLeft: 0,
     enemies: [],
     shots: [],
+    bolts: [],
     zones: [],
     pickups: [],
     interact: [],
@@ -590,6 +712,7 @@ export function startRun(opts: {
     carried: false,
     aegisLeft: 0,
     aegisWait: 0,
+    powerShield: 0,
   };
   const c = chal(g);
   if (c) {
@@ -652,6 +775,7 @@ function hurtPlayer(g: GameState, raw: number, boss: boolean, save: SaveData, le
   const plate = g.weapons.find((w) => w.id === "aegis");
   if (plate && g.aegisLeft > 0) {
     g.aegisLeft--;
+    g.aegisWait = 1.5 / Math.max(0.2, S(g, "attackSpeed"));
     save.counters.aegisHits = (save.counters.aegisHits ?? 0) + 1;
     if ((save.counters.aegisHits ?? 0) >= 250) completeQuest(save, "q-thorns");
     return;
@@ -668,6 +792,7 @@ function hurtPlayer(g: GameState, raw: number, boss: boolean, save: SaveData, le
   if (g.shield > 0) {
     const take = Math.min(g.shield, dmg);
     g.shield -= take;
+    g.powerShield = Math.max(0, g.powerShield - take);
     dmg -= take;
   }
   if (dmg <= 0) {
@@ -728,6 +853,9 @@ function hurtPlayer(g: GameState, raw: number, boss: boolean, save: SaveData, le
 
 function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void {
   e.hp = 0;
+  if (e.kind === "bloater" && dist2(g.px, g.pz, e.x, e.z) < 16) {
+    hurtPlayer(g, e.dmg, false, save);
+  }
   g.kills++;
   save.kills++;
   save.counters[`k:${weapon}`] = (save.counters[`k:${weapon}`] ?? 0) + 1;
@@ -739,6 +867,10 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
     if ((save.counters.tornadoAir ?? 0) >= 100) completeQuest(save, "q-glider");
   }
   if (g.idleT > 0.4) save.counters.idle = (save.counters.idle ?? 0) + 1;
+  if (weapon === "thorns" && e.kind === "spitter") {
+    save.counters.cactus = (save.counters.cactus ?? 0) + 1;
+    if ((save.counters.cactus ?? 0) >= 100) completeQuest(save, "q-cactus");
+  }
   const c = chal(g);
   const xp = (e.elite ? 10 : 1) * S(g, "xpGain") * (c?.xp ?? 1);
   if (!c?.noXp) g.pickups.push({ x: e.x, z: e.z, kind: "xp", value: xp });
@@ -780,15 +912,10 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
     g.bloodHits++;
     if (g.bloodHits >= 400) completeQuest(save, "q-bloodhp");
   }
-  if (weapon === "thorns" && e.kind === "spitter") {
-    save.counters.cactus = (save.counters.cactus ?? 0) + 1;
-    if ((save.counters.cactus ?? 0) >= 100) completeQuest(save, "q-cactus");
-  }
   if (
     weapon === "fireball" ||
     weapon === "trail" ||
     weapon === "cone" ||
-    weapon === "aura" ||
     weapon === "dragonfire" ||
     (weapon === "dot" && e.burnSrc === "dragonfire")
   ) {
@@ -1123,12 +1250,12 @@ function deal(
     e.poison += 3;
     e.poisonT = 5 * S(g, "duration");
   }
-  if (g.items.kevin && Math.random() < 0.25 * g.items.kevin) {
+  if (fromWeapon && g.items.kevin && Math.random() < 0.25 * g.items.kevin) {
     hurtPlayer(g, 4, false, save, false);
     save.counters.kevinPunch = (save.counters.kevinPunch ?? 0) + 1;
     if ((save.counters.kevinPunch ?? 0) >= 100000) grantHat(save, "kevin");
   }
-  if (g.items.demonblade && S(g, "lifesteal") > 0 && Math.random() < 0.25 * g.items.demonblade) {
+  if (fromWeapon && g.items.demonblade && S(g, "lifesteal") > 0 && Math.random() < 0.25 * g.items.demonblade) {
     heal(g, 4);
   }
   if (g.items.slurp) {
@@ -1188,12 +1315,18 @@ function deal(
 function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, weapon: string, kb: number): void {
   const def = WEAPON_BY_ID[weapon];
   let procHit = false;
-  if (def && e.zoneHit <= 0) {
+  if (def && (e.zoneCd[weapon] ?? 0) <= 0) {
     procHit = true;
     const w = g.weapons.find((row) => row.id === weapon);
-    e.zoneHit = Math.max(0.2, w ? weaponCycle(def, w, g) : def.cd);
+    e.zoneCd[weapon] = Math.max(0.2, w ? weaponCycle(def, w, g) : def.cd);
   }
   deal(g, e, dmg, save, weapon, kb, procHit);
+}
+
+function finishChallenge(g: GameState, save: SaveData): void {
+  if (!g.challenge) return;
+  if ((save.counters[g.challenge] ?? 0) < 1) save.challenges++;
+  save.counters[g.challenge] = (save.counters[g.challenge] ?? 0) + 1;
 }
 
 function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
@@ -1697,10 +1830,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     if (g.phase === "bossmap") {
       g.overlay = { kind: "won" };
       g.over = true;
-      if (g.challenge) {
-        save.challenges++;
-        save.counters[g.challenge] = (save.counters[g.challenge] ?? 0) + 1;
-      }
+      finishChallenge(g, save);
       return;
     }
     const map = MAP_BY_ID[g.map];
@@ -1725,7 +1855,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
         boss: true,
         flying: g.map === "fog",
         executable: g.map !== "fog",
-        kb: 2,
+        kb: g.map === "fog" ? 999 : 2,
       });
       if (g.map === "fog") {
         for (let i = 0; i < 4; i++) {
@@ -2082,8 +2212,7 @@ function leaveVault(g: GameState, save: SaveData): void {
   if (c?.vault) {
     g.overlay = { kind: "won" };
     g.over = true;
-    save.challenges++;
-    save.counters[g.challenge!] = (save.counters[g.challenge!] ?? 0) + 1;
+    finishChallenge(g, save);
   }
 }
 
@@ -2277,10 +2406,7 @@ function startSwarm(g: GameState, save?: SaveData): void {
   if (c?.winOnSwarm) {
     g.overlay = { kind: "won" };
     g.over = true;
-    if (save && g.challenge) {
-      save.challenges++;
-      save.counters[g.challenge] = (save.counters[g.challenge] ?? 0) + 1;
-    }
+    if (save) finishChallenge(g, save);
   }
 }
 
@@ -2530,6 +2656,10 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     if (g.powerT[key] <= 0) {
       delete g.powerT[key];
       if (key === "cloak") g.cloakStacks = 0;
+      if (key === "shield") {
+        g.shield = Math.max(0, g.shield - g.powerShield);
+        g.powerShield = 0;
+      }
     }
   }
 
@@ -2651,6 +2781,17 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
 
   for (const z of g.zones) {
     z.life -= dt;
+    if (z.chase) {
+      const dx = g.px - z.x;
+      const dz = g.pz - z.z;
+      const len = Math.hypot(dx, dz) || 1;
+      z.x += (dx / len) * z.chase * dt;
+      z.z += (dz / len) * z.chase * dt;
+    }
+    if (z.arm && z.arm > 0) {
+      z.arm -= dt;
+      continue;
+    }
     if (z.kind === "orbit") {
       z.ang = (z.ang ?? 0) + dt * (z.spd ?? 1.5) * S(g, "projSpeed");
       z.x = g.px + Math.cos(z.ang) * 2.4 * S(g, "size");
@@ -2696,11 +2837,16 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         z.x = target.x;
         z.z = target.z;
         const steps = 8;
+        const hit = new Set<number>();
         for (let i = 1; i <= steps; i++) {
           const x = g.px + ((target.x - g.px) * i) / steps;
           const zz = g.pz + ((target.z - g.pz) * i) / steps;
           for (const e of g.enemies) {
-            if (dist2(x, zz, e.x, e.z) < z.r * z.r) zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon, 0.4);
+            if (hit.has(e.id)) continue;
+            if (dist2(x, zz, e.x, e.z) < z.r * z.r) {
+              hit.add(e.id);
+              zoneDeal(g, e, z.dmg * dt * 2, save, z.weapon, 0.4);
+            }
           }
         }
       }
@@ -2792,7 +2938,19 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     }
     e.y = heightAt(g.seed, e.x, e.z) + (e.flying ? 1.4 : 0);
     e.hitCd -= dt;
-    e.zoneHit -= dt;
+    for (const key of Object.keys(e.zoneCd)) e.zoneCd[key] -= dt;
+    if (e.kind === "spitter" && e.attackCd <= 0 && d < 22) {
+      const inv = d || 1;
+      g.bolts.push({
+        x: e.x,
+        z: e.z,
+        vx: (dx / inv) * 14,
+        vz: (dz / inv) * 14,
+        dmg: e.dmg,
+        life: 2.2,
+      });
+      e.attackCd = 2;
+    }
     if (d < e.r + 0.55 && e.hitCd <= 0) {
       hurtPlayer(g, e.dmg, e.boss || e.miniboss, save);
       e.hitCd = 0.7;
@@ -2810,6 +2968,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       e.attackCd -= dt;
       e.specGap -= dt;
       e.specCd -= dt;
+      for (const key of Object.keys(e.atkCd)) e.atkCd[key] -= dt;
       if (e.attackCd <= 0 && d < 18) {
         hurtPlayer(g, e.dmg * (e.kind === "final" ? 1.4 : 1.1), true, save);
         e.attackCd = e.kind === "final" ? 2.4 : 3.2;
@@ -2818,6 +2977,17 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     }
   }
   g.enemies = g.enemies.filter((e) => e.hp > 0);
+
+  for (const b of g.bolts) {
+    b.x += b.vx * dt;
+    b.z += b.vz * dt;
+    b.life -= dt;
+    if (b.life > 0 && dist2(b.x, b.z, g.px, g.pz) < 0.7) {
+      hurtPlayer(g, b.dmg, false, save);
+      b.life = 0;
+    }
+  }
+  g.bolts = g.bolts.filter((b) => b.life > 0);
 
   const pickupR = S(g, "pickup");
   for (const p of g.pickups) {
@@ -2855,7 +3025,12 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         if (p.power === "time") g.powerT.time = 12 * boost;
         if (p.power === "haste") g.powerT.haste = 20 * boost;
         if (p.power === "rage") g.powerT.rage = 15 * boost;
-        if (p.power === "shield") g.shield += 25 * boost;
+        if (p.power === "shield") {
+          const add = 25 * boost;
+          g.shield += add;
+          g.powerShield += add;
+          g.powerT.shield = 15 * boost;
+        }
         if (p.power === "stonks") g.powerT.stonks = 15 * boost;
         if (p.power === "magnet") g.powerT.magnet = 1;
       }

@@ -48,10 +48,11 @@ export type Enemy = {
   cursed: number;
   airborne: number;
   hitCd: number;
-  zoneHit: number;
+  zoneCd: Record<string, number>;
   attackCd: number;
   specGap: number;
   specCd: number;
+  atkCd: Record<string, number>;
   challenge: boolean;
   ally: boolean;
   life: number;
@@ -89,6 +90,8 @@ export type Zone = {
   proc: number;
   ang?: number;
   spd?: number;
+  arm?: number;
+  chase?: number;
 };
 
 export type Pickup = {
@@ -97,6 +100,15 @@ export type Pickup = {
   kind: "xp" | "gold" | "power";
   value: number;
   power?: string;
+};
+
+export type Bolt = {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  dmg: number;
+  life: number;
 };
 
 export type Interact =
@@ -179,6 +191,7 @@ export type GameState = {
   jumpsLeft: number;
   enemies: Enemy[];
   shots: Shot[];
+  bolts: Bolt[];
   zones: Zone[];
   pickups: Pickup[];
   interact: Interact[];
@@ -272,4 +285,5 @@ export type GameState = {
   carried: boolean;
   aegisLeft: number;
   aegisWait: number;
+  powerShield: number;
 };

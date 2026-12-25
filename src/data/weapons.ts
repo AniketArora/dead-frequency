@@ -224,7 +224,7 @@ export const WEAPONS: WeaponDef[] = [
   }),
   W("lightning", "Arc Staff", "lightning", 7, 1, 1.1, 1, {
     defaultUnlock: true,
-    bounce: 1, dur: 1, durCap: 1, usesSpd: false, freeBurst: 7,
+    bounce: 0, dur: 1, durCap: 1, usesSpd: false, freeBurst: 7,
     lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.2 }, { stat: "proj", add: 1 }, { stat: "bounce", add: 1 }],
   }),
   W("mine", "Claymore Mine", "mine", 10, 1, 1, 0.8, {

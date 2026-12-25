@@ -226,6 +226,6 @@ export const MINIBOSS: Record<string, { name: string; hp: number; dmg: number; s
   brute: { name: "Yard Brute", hp: 250, dmg: 40, speed: 6, kb: 3 },
   sandgolem: { name: "Dust Golem", hp: 250, dmg: 40, speed: 6, kb: 4 },
   scorp: { name: "Ridge Queen", hp: 250, dmg: 35, speed: 7, kb: 3 },
-  ghostham: { name: "Ghostham", hp: 250, dmg: 40, speed: 6, kb: 3 },
-  calcium: { name: "Ash Father", hp: 250, dmg: 40, speed: 6, kb: 4 },
+  ghostham: { name: "Ghostham", hp: 320, dmg: 45, speed: 6.5, kb: 3 },
+  calcium: { name: "Ash Father", hp: 320, dmg: 40, speed: 8, kb: 4 },
 };
