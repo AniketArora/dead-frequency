@@ -354,7 +354,17 @@ function fireBossMove(g: GameState, e: Enemy, move: BossMove, save: SaveData): v
   for (let i = 0; i < move.count; i++) {
     const a = (i / move.count) * Math.PI * 2 + Math.random();
     const dist = 2 + Math.random() * 3;
-    placeHazard(g, g.px + Math.cos(a) * dist, g.pz + Math.sin(a) * dist, move.radius, dmg, move.life, move.arm);
+    placeHazard(
+      g,
+      g.px + Math.cos(a) * dist,
+      g.pz + Math.sin(a) * dist,
+      move.radius,
+      dmg,
+      move.life,
+      move.arm,
+      0,
+      move.id === "disco",
+    );
   }
 }
 
@@ -418,7 +428,7 @@ function spawnEnemy(
     hp,
     maxHp: hp,
     dmg,
-    speed,
+    speed: extra.ally ? speed : speed * (chal(g)?.enemy ?? 1) * (chal(g)?.enemySpeed ?? 1),
     r: extra.boss ? 2.2 : extra.miniboss ? 1.4 : 0.55,
     flying: extra.flying ?? false,
     elite: extra.elite ?? false,
@@ -757,6 +767,7 @@ export function startRun(opts: {
     glovesCd: 0,
     tickHeal: 0,
     cloakStacks: 0,
+    scytheCharge: false,
     cannonFired: 0,
     inVault: false,
     stashInteract: [],
@@ -955,6 +966,7 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
     if ((save.counters.tornadoAir ?? 0) >= 100) completeQuest(save, "q-glider");
   }
   if (g.idleT > 0.4) save.counters.idle = (save.counters.idle ?? 0) + 1;
+  if (weapon === "scythe" && e.elite) g.scytheCharge = true;
   if (weapon === "thorns" && e.kind === "spitter") {
     save.counters.cactus = (save.counters.cactus ?? 0) + 1;
     if ((save.counters.cactus ?? 0) >= 100) completeQuest(save, "q-cactus");
@@ -1407,8 +1419,7 @@ function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, weapon: s
   let procHit = false;
   if (def && (e.zoneCd[weapon] ?? 0) <= 0) {
     procHit = true;
-    const w = g.weapons.find((row) => row.id === weapon);
-    e.zoneCd[weapon] = Math.max(0.2, w ? weaponCycle(def, w, g) : def.cd);
+    e.zoneCd[weapon] = 0.2;
   }
   deal(g, e, dmg, save, weapon, kb, procHit, true);
 }
@@ -1498,7 +1509,9 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
     case "scythe":
     case "hero":
     case "corrupt": {
-      const r = (def.kind === "scythe" ? 3.4 : 2.6) * size;
+      const charged = def.kind === "scythe" && g.scytheCharge;
+      const r = (def.kind === "scythe" ? 3.4 : 2.6) * size * (charged ? 1.2 : 1);
+      if (charged) g.scytheCharge = false;
       for (let n = 0; n < qty; n++) {
         for (const e of g.enemies) {
           const dx = e.x - g.px;
@@ -1512,7 +1525,7 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
             facing > 0.1 ||
             (def.kind === "corrupt" && facing < -0.1);
           if (ok) {
-            deal(g, e, dmgBase(), save, w.id, w.kb, true);
+            deal(g, e, dmgBase() * (charged ? 2 : 1), save, w.id, w.kb, true);
             if (def.kind === "execute" && Math.random() < 0.12) execute(g, e, save);
           }
         }
@@ -1691,7 +1704,7 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
         const sn = Math.sin(spread);
         const vx = dirx * cs - dirz * sn;
         const vz = dirx * sn + dirz * cs;
-        const spd = 16 * Math.max(0.4, w.spd) * spdMul;
+        const spd = (def.kind === "flask" ? w.spd : 16 * Math.max(0.4, w.spd)) * spdMul;
         addShot({ vx: vx * spd, vz: vz * spd });
       }
     }
@@ -1711,6 +1724,7 @@ function weaponCycle(def: WeaponDef, w: WeaponInst, g: GameState): number {
 }
 
 function gainXp(g: GameState, amount: number, save: SaveData): void {
+  if (chal(g)?.noXp) return;
   if (g.level >= 9999) return;
   g.xp += amount;
   g.xpGained += amount;
@@ -1748,13 +1762,15 @@ function rollOffers(g: GameState, save: SaveData): Offer[] {
   for (let i = 0; i < 3; i++) {
     const rarity = rollOfferRarity(luck, Math.random);
     const pool: Offer[] = [];
-    for (const w of g.weapons) {
-      if (w.level < wCap && !g.banned.includes(w.id)) pool.push({ kind: "weapon", id: w.id, rarity });
+    if (!chal(g)?.noWeapons) {
+      for (const w of g.weapons) {
+        if (w.level < wCap && !g.banned.includes(w.id)) pool.push({ kind: "weapon", id: w.id, rarity });
+      }
     }
     for (const t of g.tomes) {
       if (t.level < tCap && !g.banned.includes(t.id)) pool.push({ kind: "tome", id: t.id, rarity });
     }
-    const wSlots = chal(g)?.slots || weaponSlots(save);
+    const wSlots = chal(g)?.noWeapons ? 0 : chal(g)?.slots || weaponSlots(save);
     if (g.weapons.length < wSlots) {
       for (const w of WEAPONS) {
         if (!hasUnlock(save, `wep:${w.id}`) && !w.defaultUnlock) continue;
@@ -2229,7 +2245,7 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
     if (it.id === "disc") {
       grant(save, "wep:rang");
       completeQuest(save, "q-rang");
-      if (g.weapons.length < weaponSlots(save) && !g.weapons.some((w) => w.id === "rang")) {
+      if (!chal(g)?.noWeapons && g.weapons.length < weaponSlots(save) && !g.weapons.some((w) => w.id === "rang")) {
         g.weapons.push(makeWeapon("rang"));
       }
     }
@@ -2577,7 +2593,7 @@ function spawnTick(g: GameState, dt: number): void {
         def.id,
         scaleHp(g, def.hp, elite, false, false),
         scaleDmg(g, def.dmg, elite),
-        def.speed * (c?.enemy ?? 1) * (c?.enemySpeed ?? 1),
+        def.speed,
         { flying: def.flying, elite, executable: def.executable, kb: def.kb },
       );
     }
@@ -2894,6 +2910,20 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         } else if (s.pierce > 1) s.pierce--;
         else s.life = 0;
       }
+    }
+    if (s.weapon === "flask" && s.life <= 0) {
+      const w = g.weapons.find((row) => row.id === "flask")!;
+      const size = Math.min(WEAPON_BY_ID.flask.sizeCap, w.size * S(g, "size"));
+      g.zones.push({
+        x: s.x,
+        z: s.z,
+        r: 2.2 * size,
+        life: Math.min(WEAPON_BY_ID.flask.durCap, w.dur * S(g, "duration")),
+        dmg: s.dmg,
+        kind: "poison",
+        weapon: "flask",
+        proc: 0.9,
+      });
     }
   }
   g.shots = g.shots.filter((s) => s.life > 0);

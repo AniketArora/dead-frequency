@@ -273,6 +273,7 @@ export type GameState = {
   glovesCd: number;
   tickHeal: number;
   cloakStacks: number;
+  scytheCharge: boolean;
   cannonFired: number;
   inVault: boolean;
   stashInteract: Interact[];

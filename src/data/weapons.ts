@@ -204,7 +204,7 @@ export const WEAPONS: WeaponDef[] = [
   }),
   W("trail", "Incendiary Trail", "trail", 5, 1, 0, 0.8, {
     defaultUnlock: true,
-    dur: 1.5, durCap: 8, kb: 0, usesDur: true, usesSpd: false, usesKb: false, freeBurst: 0,
+    dur: 1.5, durCap: 8, kb: 0, usesDur: true, usesSpd: false, usesKb: false, freeBurst: 0, minGap: 0.15,
     lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.15 }, { stat: "proj", add: 1 }, { stat: "dur", pct: 0.12 }],
   }),
   W("frost", "Cryo Pulse", "frost", 9, 0, 1.25, 0.9, {

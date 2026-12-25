@@ -19,7 +19,7 @@ function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): 
     speed: extra.speed ?? 0,
     r: extra.r ?? 0.55,
     flying: false,
-    elite: false,
+    elite: extra.elite ?? false,
     executable: extra.executable ?? true,
     kb: 0,
     boss: extra.boss ?? false,
@@ -1520,3 +1520,176 @@ test("higher Difficulty refills the final swarm faster", () => {
   };
   assert.ok(idleRun(10) > idleRun(0));
 });
+
+test("No Signal does not gain XP from a pot", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 3, challenge: "fog-t3-nosignal" });
+  muteSpawn(g);
+  g.interact = [{ kind: "pot", x: g.px, z: g.pz, big: false, silver: false, pumpkin: true, vault: false }];
+  const rand = Math.random;
+  Math.random = () => 0.5;
+  try {
+    tryUse(g, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.equal(g.xp, 0);
+  assert.equal(g.xpGained, 0);
+  assert.equal(g.level, 1);
+});
+
+test("No Steel never offers a weapon", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3, challenge: "yard-t1-nosteel" });
+  muteSpawn(g);
+  assert.equal(g.weapons.length, 0);
+  const kinds: string[] = [];
+  for (let n = 0; n < 8; n++) {
+    g.pickups.push({ x: g.px, z: g.pz, kind: "xp", value: 40 });
+    step(g, idle, 1 / 60, save);
+    if (g.overlay.kind === "level") {
+      for (const o of g.overlay.offers) kinds.push(o.kind);
+      pickOffer(g, 0, save);
+      if (g.overlay.kind !== "none") closeOverlay(g, save);
+    }
+  }
+  assert.equal(g.weapons.length, 0);
+  assert.ok(kinds.length > 0);
+  assert.ok(kinds.every((kind) => kind === "newTome" || kind === "tome"));
+  g.interact = [{ kind: "secret", id: "disc", x: g.px, z: g.pz, used: false }];
+  tryUse(g, save);
+  assert.equal(g.weapons.length, 0);
+  assert.ok(save.unlocks.includes("wep:rang"));
+});
+
+test("Hard Contact speeds up swarm-event and final-swarm spawns", () => {
+  const save = defaultSave();
+  const hard = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 7, challenge: "yard-t1-hard" });
+  const plain = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 7 });
+  const speedOf = (g: GameState, setup: (row: GameState) => void) => {
+    g.enemies = [];
+    g.interact = [];
+    setup(g);
+    for (let i = 0; i < 60; i++) step(g, idle, 1 / 30, save);
+    return g.enemies.find((e) => e.hp > 0)?.speed ?? 0;
+  };
+  const event = (g: GameState) => {
+    g.phase = "stage";
+    g.stageT = 250;
+    g.swarmEventUntil = 280;
+    g.swarmEventEnemy = "shambler";
+    g.spawnBudget = 20;
+  };
+  const swarm = (g: GameState) => {
+    g.phase = "swarm";
+    g.swarmT = 30;
+    g.spawnBudget = 20;
+  };
+  assert.ok(speedOf(hard, event) > speedOf(plain, event));
+  assert.ok(speedOf(hard, swarm) > speedOf(plain, swarm));
+});
+
+test("Toxin Flask hits a far dummy and leaves a poison pool", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:flask");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons = [{ id: "flask", level: 1, dmg: 1, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 16, dur: 3, kb: 1, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const far = dummy(g, g.px + 12, g.pz, { hp: 500, speed: 0 });
+  for (let i = 0; i < 180; i++) {
+    if (g.overlay.kind !== "none") closeOverlay(g, save);
+    step(g, idle, 1 / 60, save);
+  }
+  assert.ok(far.hp < 500 || far.poison > 0);
+  assert.ok(g.zones.some((z) => z.kind === "poison"));
+});
+
+test("Incendiary Trail drops more patches at higher Attack Speed", () => {
+  const save = defaultSave();
+  const patches = (as: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.attackSpeed.mul = as;
+    g.weapons = [{ id: "trail", level: 1, dmg: 5, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1.5, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+    for (let i = 0; i < 24; i++) step(g, idle, 1 / 60, save);
+    return g.zones.length;
+  };
+  assert.ok(patches(3) > patches(1));
+});
+
+test("a War Scythe elite kill charges the next sweep", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:scythe");
+  const g = startRun({ map: "yard", tier: 1, charId: "reaper", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons = [{ id: "scythe", level: 1, dmg: 11, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0.5, kb: 1, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  dummy(g, g.px + 1, g.pz, { hp: 1, elite: true, speed: 0 });
+  step(g, idle, 1 / 60, save);
+  assert.equal(g.kills, 1);
+  assert.equal(g.scytheCharge, true);
+  if (g.overlay.kind !== "none") closeOverlay(g, save);
+  g.weapons[0].cd = 0;
+  const foe = dummy(g, g.px + 1, g.pz, { hp: 5000, speed: 0 });
+  step(g, idle, 1 / 60, save);
+  assert.ok(5000 - foe.hp > 11);
+  assert.equal(g.scytheCharge, false);
+});
+
+test("a disco laser hits more than once", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "dune", tier: 1, charId: "warden", save, clock: 1, seed: 5 });
+  muteSpawn(g);
+  g.phase = "bossmap";
+  g.hp = 5000;
+  g.stats.maxHp.flat = 4900;
+  g.stats.armor.flat = 0;
+  g.stats.armor.mul = 0;
+  g.stats.evasion.flat = 0;
+  g.stats.evasion.mul = 0;
+  g.shield = 0;
+  g.stats.regen.mul = 0;
+  dummy(g, g.px, g.pz, {
+    kind: "final",
+    hp: 8000,
+    dmg: 40,
+    speed: 0,
+    boss: true,
+    specCd: 0,
+  });
+  g.enemies[0].specGap = 0;
+  g.enemies[0].specCd = 0;
+  g.enemies[0].atkCd = { disco: 0, laser: 99, predict: 99, circle: 99 };
+  let hits = 0;
+  let last = g.hp;
+  for (let i = 0; i < 60 * 8; i++) {
+    const z = g.zones.find((row) => row.kind === "hazard" && (row.arm ?? 0) <= 0);
+    if (z) {
+      g.px = z.x;
+      g.pz = z.z;
+    }
+    step(g, idle, 1 / 60, save);
+    if (g.hp < last - 0.01) hits++;
+    last = g.hp;
+  }
+  assert.ok(hits > 1);
+});
+
+test("Orbit Stones can roll a contact proc more than once in one cycle", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons = [{ id: "orbit", level: 1, dmg: 12, size: 1, proj: 3, bounce: 0, crit: 0, critDmg: 0, spd: 1.5, dur: 3, kb: 2.5, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const e = dummy(g, g.px + 2.4, g.pz, { hp: 1e6, speed: 0 });
+  let procs = 0;
+  let lastCd = 0;
+  for (let i = 0; i < 60; i++) {
+    e.x = g.px + 2.4;
+    e.z = g.pz;
+    step(g, idle, 1 / 60, save);
+    const cd = e.zoneCd.orbit ?? 0;
+    if (cd > lastCd + 0.05) procs++;
+    lastCd = cd;
+  }
+  assert.ok(procs >= 2);
+});
+
