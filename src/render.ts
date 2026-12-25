@@ -34,6 +34,7 @@ export class View {
   skinColor = 0x3f4a30;
   hatColor = 0;
   world = new THREE.Group();
+  ground: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null = null;
   vaultBuilt = false;
   loader = new GLTFLoader();
   models: Record<string, THREE.Object3D> = {};
@@ -214,6 +215,7 @@ export class View {
       geo,
       new THREE.MeshStandardMaterial({ color: g.inVault ? 0x1a1c22 : map.ground, roughness: 0.96 }),
     );
+    this.ground = ground;
     this.world.add(ground);
     const wallModel = this.models.wall;
     const ring = g.inVault ? 16 : 42;
@@ -251,6 +253,12 @@ export class View {
 
   sync(g: GameState): void {
     if (this.vaultBuilt !== g.inVault) this.buildMap(g);
+    const chal = g.challenge ? CHALLENGE_BY_ID[g.challenge] : null;
+    const lavaOn = !!chal?.lava && Math.floor(g.stageT) % 8 < 3;
+    if (this.ground) {
+      const map = MAP_BY_ID[g.map];
+      this.ground.material.color.setHex(lavaOn ? 0xc45a12 : g.inVault ? 0x1a1c22 : map.ground);
+    }
     this.player.position.set(g.px, g.py, g.pz);
     this.player.rotation.y = g.yaw;
     this.lamp.position.set(g.px, g.py + 3.2, g.pz);

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buyReadyChar, completeQuest, defaultSave } from "../src/save.ts";
-import { finalStat } from "../src/math.ts";
+import { finalStat, xpToNext } from "../src/math.ts";
+import { WEAPON_BY_ID } from "../src/data/weapons.ts";
 import { acceptBalance, banishChest, buyVendor, closeOverlay, endRun, pickOffer, pickStat, startRun, step, tryUse } from "../src/sim/game.ts";
 import { QUESTS, SHOP } from "../src/data/quests.ts";
 import type { Enemy, GameState } from "../src/sim/types.ts";
@@ -2256,5 +2257,194 @@ test("one Flare Staff fireball rolls on-hit once against one enemy", () => {
   }
   assert.equal(g.projectilesFired, 1);
   assert.equal(save.counters.kevinPunch ?? 0, 1);
+});
+
+test("a capped tome cannot be raised past its cap", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.weapons = [
+    { id: "sword", level: 40, dmg: 11, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 1, cd: 99, diceCrit: 0, bloodHp: 0 },
+    { id: "aura", level: 40, dmg: 6, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 99, diceCrit: 0, bloodHp: 0 },
+  ];
+  g.tomes = [
+    { id: "health", level: 99 },
+    { id: "damage", level: 99 },
+  ];
+  g.pickups.push({ x: g.px, z: g.pz, kind: "xp", value: xpToNext(g.level) + 1 });
+  step(g, idle, 1 / 60, save);
+  assert.equal(g.overlay.kind, "none");
+  assert.equal(g.tomes.find((t) => t.id === "health")?.level, 99);
+});
+
+test("one Claymore Mine explodes once when two enemies stand on it", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.mul = 0;
+  const a = dummy(g, 0, 0, { hp: 100, speed: 0 });
+  const b = dummy(g, 0.2, 0, { hp: 100, speed: 0 });
+  g.px = 20;
+  g.pz = 20;
+  g.zones.push({ x: 0, z: 0, r: 1, life: 2, dmg: 10, kind: "mine", weapon: "mine", proc: 0.8 });
+  step(g, idle, 1 / 60, save);
+  assert.equal(a.hp, 90);
+  assert.equal(b.hp, 90);
+});
+
+test("overlapping enemies take one Flare Staff hit and one splash", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.mul = 0;
+  g.items.snek = 1;
+  g.weapons = [{ id: "fireball", level: 1, dmg: 10, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const a = dummy(g, g.px + 3, g.pz, { hp: 1e6, speed: 0 });
+  const b = dummy(g, g.px + 3, g.pz, { hp: 1e6, speed: 0 });
+  for (let i = 0; i < 40 && g.projectilesFired < 1; i++) {
+    a.x = b.x = g.px + 3;
+    a.z = b.z = g.pz;
+    step(g, idle, 1 / 60, save);
+    if (g.overlay.kind !== "none") closeOverlay(g, save);
+  }
+  for (let i = 0; i < 20; i++) {
+    g.weapons[0]!.cd = 99;
+    a.x = b.x = g.px + 3;
+    step(g, idle, 1 / 60, save);
+  }
+  const lost = [1e6 - a.hp, 1e6 - b.hp].sort((x, y) => x - y);
+  assert.deepEqual(lost, [6, 10]);
+  assert.equal(a.poison, 4);
+  assert.equal(b.poison, 4);
+});
+
+test("an allied ghost does not eat a Flare Staff fireball", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.mul = 0;
+  g.weapons = [{ id: "fireball", level: 1, dmg: 10, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const ally = dummy(g, g.px + 2, g.pz, { hp: 100, speed: 0 });
+  ally.ally = true;
+  ally.life = 30;
+  const foe = dummy(g, g.px + 4, g.pz, { hp: 100, speed: 0 });
+  for (let i = 0; i < 40 && g.projectilesFired < 1; i++) {
+    ally.x = g.px + 2;
+    foe.x = g.px + 4;
+    step(g, idle, 1 / 60, save);
+  }
+  for (let i = 0; i < 20; i++) {
+    g.weapons[0]!.cd = 99;
+    step(g, idle, 1 / 60, save);
+  }
+  assert.equal(foe.hp, 90);
+  assert.equal(ally.hp, 100);
+});
+
+test("a failed Mold Ration roll does not refresh poison", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.mul = 0;
+  g.items.cheese = 1;
+  g.weapons = [{ id: "sword", level: 1, dmg: 1, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const e = dummy(g, g.px + 1.1, g.pz, { hp: 1e6, speed: 0 });
+  e.poison = 5;
+  e.poisonTicks = 2;
+  const rand = Math.random;
+  Math.random = () => 0.999;
+  try {
+    step(g, idle, 1 / 60, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.equal(e.poison, 5);
+  assert.ok(e.poisonTicks <= 2);
+});
+
+test("Dragon Breath duration is not capped at 99 seconds", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.duration.mul = 15;
+  g.weapons = [{ id: "cone", level: 1, dmg: 16, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 10, kb: 0.5, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  step(g, idle, 1 / 60, save);
+  assert.ok((g.zones[0]?.life ?? 0) > 140);
+});
+
+test("Service Revolver starts with no bounce", () => {
+  assert.equal(WEAPON_BY_ID.revolver.bounce, 0);
+});
+
+test("Burn Grid lava hurts the player away from the map center", () => {
+  const save = defaultSave();
+  save.unlocks.push("map:dune");
+  const g = startRun({ map: "dune", tier: 1, charId: "scout", save, clock: 1, seed: 3, challenge: "dune-t1-burn" });
+  muteSpawn(g);
+  g.stats.evasion.mul = 0;
+  g.stats.armor.mul = 0;
+  g.stats.regen.mul = 0;
+  g.stats.maxHp.flat = 1e6;
+  g.hp = 1e6;
+  g.stageT = 0.1;
+  g.px = 40;
+  g.pz = 40;
+  const hp = g.hp;
+  for (let i = 0; i < 60; i++) step(g, idle, 1 / 60, save);
+  assert.ok(hp - g.hp > 70);
+});
+
+test("Fog portal keeps the final boss in front of the player", () => {
+  const save = defaultSave();
+  save.unlocks.push("map:fog");
+  const g = startRun({ map: "fog", tier: 3, charId: "scout", save, clock: 1, seed: 3 });
+  g.phase = "swarm";
+  g.inVault = true;
+  g.vaultOpened = true;
+  g.px = 3;
+  g.pz = 11.8;
+  g.yaw = 0;
+  g.interact = [{ kind: "portal", x: 3, z: 12 }];
+  g.enemies = [];
+  tryUse(g, save);
+  const boss = g.enemies.find((e) => e.kind === "final");
+  assert.ok(boss);
+  assert.ok(Math.hypot(boss!.x - g.px, boss!.z - g.pz) >= 4);
+  const facing = ((boss!.x - g.px) * Math.sin(g.yaw) + (boss!.z - g.pz) * Math.cos(g.yaw)) / Math.hypot(boss!.x - g.px, boss!.z - g.pz);
+  assert.ok(facing > 0.4);
+});
+
+test("two Common Burn Ring size upgrades add instead of compounding", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  g.weapons = [{ id: "aura", level: 1, dmg: 6, size: 1, proj: 0, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0, kb: 0.5, cd: 99, diceCrit: 0, bloodHp: 0 }];
+  g.overlay = { kind: "level", offers: [{ kind: "weapon", id: "aura", rarity: "common" }] };
+  const rand = Math.random;
+  Math.random = () => 0;
+  try {
+    pickOffer(g, 0, save);
+    g.overlay = { kind: "level", offers: [{ kind: "weapon", id: "aura", rarity: "common" }] };
+    pickOffer(g, 0, save);
+  } finally {
+    Math.random = rand;
+  }
+  assert.equal(Number(g.weapons[0]!.size.toFixed(4)), 1.28);
+});
+
+test("Hemorrhage Bolt mid-run proc rate matches 5.88 shots a second", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  g.stats.enemyAmount.mul = 0;
+  g.interact = [];
+  g.enemies = [];
+  g.stats.attackSpeed.mul = 2;
+  g.stats.quantity.flat = 4;
+  g.weapons = [{ id: "blood", level: 1, dmg: 9, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 0.75, kb: 1, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  g.projectilesFired = 0;
+  for (let i = 0; i < 3600; i++) {
+    g.overlay = { kind: "none" };
+    step(g, idle, 1 / 60, save);
+  }
+  assert.ok(Math.abs((g.projectilesFired - 5) / 60 - 5.88) < 0.05);
 });
 

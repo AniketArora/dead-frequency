@@ -401,8 +401,8 @@ function bossSpecial(g: GameState, e: Enemy, save: SaveData): void {
     return;
   }
   fireBossMove(g, e, move, save);
-  e.atkCd[move.id] = move.cd;
-  e.specGap = move.pattern === "laser" ? move.life + 5 : gap;
+  e.atkCd[move.id] = (e.atkCd[move.id] ?? 0) + move.cd;
+  e.specGap = e.specGap + (move.pattern === "laser" ? move.life + 5 : gap);
 }
 
 function nearest(g: GameState, x: number, z: number, max = 40): Enemy | null {
@@ -847,7 +847,7 @@ function applyLock(g: GameState, e: Enemy, kind: "freeze" | "stun", dur: number)
 
 function hurtPlayer(g: GameState, raw: number, boss: boolean, save: SaveData, lethal = true, tick = false): void {
   if (g.overlay.kind !== "none" && g.overlay.kind !== "pause") return;
-  if (!tick && g.realT < g.hurtUntil) return;
+  if (!tick && g.realT + 1e-4 < g.hurtUntil) return;
   const c = chal(g);
   if (c?.fragile && lethal) {
     g.hp = 0;
@@ -1154,8 +1154,8 @@ function onHitItems(g: GameState, e: Enemy, dmg: number, weapon: WeaponInst, sav
       const guaranteed = Math.floor(n);
       const left = n - guaranteed;
       const added = guaranteed + (Math.random() < left * def.proc ? 1 : 0);
-      applyPoison(g, e, added);
       if (added > 0) {
+        applyPoison(g, e, added);
         save.counters.cheesePoison = (save.counters.cheesePoison ?? 0) + 1;
         if ((save.counters.cheesePoison ?? 0) >= 50000) completeQuest(save, "q-plague");
       }
@@ -1442,7 +1442,7 @@ function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, z: Zone):
   let procHit = false;
   if (def && (e.zoneCd[key] ?? 0) <= 0) {
     procHit = true;
-    e.zoneCd[key] = contact ? 0.2 : Number.POSITIVE_INFINITY;
+    e.zoneCd[key] = contact ? (e.zoneCd[key] ?? 0) + 0.2 : Number.POSITIVE_INFINITY;
     if (w) {
       const crits = rollCrits(S(g, "crit") + w.crit + w.diceCrit, Math.random);
       e.zoneCrit[key] = crits > 0 ? overcritMultiplier(crits) * (S(g, "critDamage") + w.critDmg) : 1;
@@ -1611,7 +1611,7 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
       const hit = new Set<number>();
       for (let n = 0; n < qty; n++) {
         let current =
-          g.enemies.find((e) => e.hp > 0 && !hit.has(e.id) && dist2(g.px, g.pz, e.x, e.z) < (18 * size) ** 2) ??
+          g.enemies.find((e) => e.hp > 0 && !e.ally && !hit.has(e.id) && dist2(g.px, g.pz, e.x, e.z) < (18 * size) ** 2) ??
           null;
         for (let b = 0; b <= w.bounce && current; b++) {
           if (hit.has(current.id)) break;
@@ -1619,7 +1619,7 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
           deal(g, current, dmgBase(), save, w.id, w.kb, true);
           save.counters.chains = (save.counters.chains ?? 0) + 1;
           const next = g.enemies.find(
-            (e) => e.hp > 0 && !hit.has(e.id) && dist2(current!.x, current!.z, e.x, e.z) < 64,
+            (e) => e.hp > 0 && !e.ally && !hit.has(e.id) && dist2(current!.x, current!.z, e.x, e.z) < 64,
           );
           current = next ?? null;
         }
@@ -1764,10 +1764,11 @@ function weaponCycle(def: WeaponDef, w: WeaponInst, g: GameState): number {
     const spd = Math.hypot(g.vx, g.vz);
     as *= 1 + Math.min(0.4 * g.items.skates, Math.max(0, (spd - 4) / 8) * 0.4 * g.items.skates);
   }
-  if (!def.usesQty) return Math.max(0.05, def.cd / as);
+  if (!def.usesQty) return Math.max(0.02, def.cd / as);
   const qty = Math.max(1, w.proj + Math.floor(S(g, "quantity")));
-  const interval = Math.max(def.burst / qty, def.minGap);
-  return Math.max(0.05, (def.cd + qty * interval) / as);
+  if (def.kind === "trail") return Math.max(0.02, (def.minGap * qty) / as);
+  const interval = def.burst > 0 ? Math.max(def.burst / qty / as, def.minGap / as, 0.02) : 0;
+  return Math.max(0.02, def.cd / as + qty * interval);
 }
 
 function gainXp(g: GameState, amount: number, save: SaveData): void {
@@ -1798,7 +1799,8 @@ function onLevel(g: GameState, save: SaveData): void {
     const stat = CHAOS_STATS[Math.floor(Math.random() * CHAOS_STATS.length)];
     applyOfferStat(g, stat, mul);
   }
-  g.overlay = { kind: "level", offers: rollOffers(g, save) };
+  const offers = rollOffers(g, save);
+  g.overlay = offers.length ? { kind: "level", offers } : { kind: "none" };
 }
 
 function rollOffers(g: GameState, save: SaveData): Offer[] {
@@ -1835,7 +1837,7 @@ function rollOffers(g: GameState, save: SaveData): Offer[] {
     }
     const fresh = pool.filter((row) => !offers.some((o) => o.id === row.id));
     const pickFrom = fresh.length ? fresh : pool;
-    if (!pickFrom.length) pickFrom.push({ kind: "tome", id: g.tomes[0]?.id ?? "health", rarity });
+    if (!pickFrom.length) break;
     offers.push(pickFrom[Math.floor(Math.random() * pickFrom.length)]);
   }
   return offers;
@@ -1858,7 +1860,7 @@ export function pickOffer(g: GameState, index: number, save: SaveData): void {
   }
   if (offer.kind === "tome") {
     const t = g.tomes.find((x) => x.id === offer.id);
-    if (t) {
+    if (t && t.level < 99 + capBonus(g.items.hat ?? 0)) {
       t.level++;
       applyTome(g, offer.id, offer.rarity);
     }
@@ -1879,15 +1881,15 @@ export function pickOffer(g: GameState, index: number, save: SaveData): void {
         const line = lines[i];
         const m = OFFER_MULT[offer.rarity];
         if (line.stat === "dmg") w.dmg += line.add * m;
-        if (line.stat === "size") w.size *= 1 + line.pct * m;
+        if (line.stat === "size") w.size += line.pct * m;
         if (line.stat === "proj") {
           const add = Math.max(1, Math.round(line.add * m));
           w.proj += add;
           if (w.id === "aegis") g.aegisLeft += add;
         }
-        if (line.stat === "kb") w.kb *= 1 + line.pct * m;
-        if (line.stat === "dur") w.dur += (line.add ?? w.dur * (line.pct ?? 0)) * m;
-        if (line.stat === "spd") w.spd += (line.add ?? w.spd * (line.pct ?? 0)) * m;
+        if (line.stat === "kb") w.kb += def.kb * line.pct * m;
+        if (line.stat === "dur") w.dur += (line.add ?? def.dur * (line.pct ?? 0)) * m;
+        if (line.stat === "spd") w.spd += (line.add ?? def.speed * (line.pct ?? 0)) * m;
         if (line.stat === "bounce") w.bounce += Math.max(1, Math.round(line.add * m));
         if (line.stat === "crit") w.crit += line.add * m;
         if (line.stat === "critDmg") w.critDmg += line.add * m;
@@ -2030,14 +2032,25 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
       });
       if (g.map === "fog") {
         const boss = g.enemies[g.enemies.length - 1];
-        let bx = clamp(g.px + Math.sin(g.yaw) * 8, -14, 14);
-        let bz = clamp(g.pz + Math.cos(g.yaw) * 8, -14, 14);
-        if (Math.hypot(bx - g.px, bz - g.pz) < 4) {
-          bx = clamp(g.px + Math.cos(g.yaw) * 8, -14, 14);
-          bz = clamp(g.pz - Math.sin(g.yaw) * 8, -14, 14);
+        let best = -2;
+        let bx = g.px;
+        let bz = g.pz;
+        for (let i = 0; i < 24; i++) {
+          const a = g.yaw + ((i - 12) * Math.PI) / 24;
+          const x = clamp(g.px + Math.sin(a) * 8, -14, 14);
+          const z = clamp(g.pz + Math.cos(a) * 8, -14, 14);
+          const d = Math.hypot(x - g.px, z - g.pz);
+          if (d < 4) continue;
+          const score = ((x - g.px) * Math.sin(g.yaw) + (z - g.pz) * Math.cos(g.yaw)) / d;
+          if (score > best) {
+            best = score;
+            bx = x;
+            bz = z;
+          }
         }
         boss.x = bx;
         boss.z = bz;
+        g.yaw = Math.atan2(bx - g.px, bz - g.pz);
         for (let i = 0; i < 4; i++) {
           const a = (i / 4) * Math.PI * 2;
           g.zones.push({
@@ -2428,7 +2441,8 @@ export function refreshOffers(g: GameState, save: SaveData): void {
   if (g.gold < cost) return;
   g.gold -= cost;
   g.refreshUsed++;
-  g.overlay = { kind: "level", offers: rollOffers(g, save) };
+  const offers = rollOffers(g, save);
+  g.overlay = offers.length ? { kind: "level", offers } : { kind: "none" };
 }
 
 export function skipOffer(g: GameState, save: SaveData): void {
@@ -2465,7 +2479,8 @@ export function banishOffer(g: GameState, index: number, save: SaveData): void {
   g.gold -= cost;
   g.banishUsed++;
   g.banned.push(offer.id);
-  g.overlay = { kind: "level", offers: rollOffers(g, save) };
+  const offers = rollOffers(g, save);
+  g.overlay = offers.length ? { kind: "level", offers } : { kind: "none" };
 }
 
 function tickScript(g: GameState, save: SaveData): void {
@@ -2811,7 +2826,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   if (g.items.mittTick) g.items.mittTick -= dt;
   if (g.items.mirrorCd) g.items.mirrorCd -= dt;
   if (g.items.beaconTick) g.items.beaconTick -= dt;
-  if (c?.lava && Math.floor(g.stageT) % 8 < 3 && Math.abs(g.px) + Math.abs(g.pz) < 50) {
+  if (c?.lava && Math.floor(g.stageT) % 8 < 3 && Math.abs(g.px) < 75 && Math.abs(g.pz) < 75) {
     hurtPlayer(g, 8 * dt * 10, false, save, true, true);
   }
   if (g.items.bob) {
@@ -2944,18 +2959,19 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
     s.z += s.vz * dt;
     s.life -= dt;
     for (const e of g.enemies) {
-      if (e.hp <= 0 || s.hit.includes(e.id)) continue;
+      if (e.hp <= 0 || e.ally || s.life <= 0 || s.hit.includes(e.id)) continue;
       if (dist2(s.x, s.z, e.x, e.z) < (s.r + e.r) * (s.r + e.r)) {
         deal(g, e, s.dmg, save, s.weapon, s.kb, s.weapon !== "flask");
         s.hit.push(e.id);
         if (s.explode > 0) {
           for (const o of g.enemies) {
-            if (o.id !== e.id && dist2(s.x, s.z, o.x, o.z) < s.explode * s.explode) deal(g, o, s.dmg * 0.6, save, s.weapon, s.kb, true);
+            if (o.id !== e.id && !o.ally && dist2(s.x, s.z, o.x, o.z) < s.explode * s.explode) deal(g, o, s.dmg * 0.6, save, s.weapon, s.kb, true);
           }
           s.life = 0;
+          break;
         } else if (s.bounce > 0) {
           s.bounce--;
-          const t = g.enemies.find((o) => o.hp > 0 && !s.hit.includes(o.id));
+          const t = g.enemies.find((o) => o.hp > 0 && !o.ally && !s.hit.includes(o.id));
           if (t) {
             const dx = t.x - s.x;
             const dz = t.z - s.z;
@@ -2965,7 +2981,10 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
             s.vz = (dz / len) * spd;
           }
         } else if (s.pierce > 1) s.pierce--;
-        else s.life = 0;
+        else {
+          s.life = 0;
+          break;
+        }
       }
     }
     if (s.weapon === "flask" && s.life <= 0) {
@@ -3082,10 +3101,12 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       if (e.hp <= 0) continue;
       if (dist2(z.x, z.z, e.x, e.z) < (z.r + e.r) * (z.r + e.r)) {
         if (z.kind === "mine") {
+          if (z.life <= 0) break;
           for (const o of g.enemies) {
-            if (dist2(z.x, z.z, o.x, o.z) < 9) deal(g, o, z.dmg, save, z.weapon, 4, true);
+            if (o.hp > 0 && !o.ally && dist2(z.x, z.z, o.x, o.z) < 9) deal(g, o, z.dmg, save, z.weapon, 4, true);
           }
           z.life = 0;
+          break;
         } else {
           zoneDeal(g, e, z.dmg * dt * 2, save, z);
         }
