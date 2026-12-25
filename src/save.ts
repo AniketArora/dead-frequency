@@ -69,7 +69,7 @@ export function loadSave(): SaveData {
     next.charXp = { ...(next.charXp ?? {}) };
     next.counters = { ...(next.counters ?? {}) };
     next.quests = [...(next.quests ?? [])];
-    if (next.quests.length >= 100) completeQuest(next, "q-gambler");
+    sweepQuestMilestones(next);
     return next;
   } catch {
     return defaultSave();
@@ -156,15 +156,33 @@ export function grantHat(save: SaveData, id: string): void {
   save.silver += hat.reward;
 }
 
+const QUEST_MILESTONES: [number, string][] = [
+  [20, "q-shop-refresh"],
+  [25, "q-shop-w1"],
+  [30, "q-shop-skip"],
+  [35, "q-shop-t1"],
+  [40, "q-shop-banish"],
+  [45, "q-shop-w2"],
+  [55, "q-shop-t2"],
+  [100, "q-gambler"],
+];
+
+export function sweepQuestMilestones(save: SaveData): void {
+  for (const [need, id] of QUEST_MILESTONES) {
+    if (save.quests.length >= need && !save.quests.includes(id)) completeQuest(save, id);
+  }
+}
+
 export function completeQuest(save: SaveData, questId: string): void {
-  if (save.quests.includes(questId)) return;
-  const q = QUESTS.find((row) => row.id === questId);
-  if (!q) return;
-  save.quests.push(questId);
-  save.silver += q.reward;
-  if (q.unlock.startsWith("char:")) tryUnlockChars(save);
-  else grant(save, q.unlock);
-  if (save.quests.length >= 100) completeQuest(save, "q-gambler");
+  if (!save.quests.includes(questId)) {
+    const q = QUESTS.find((row) => row.id === questId);
+    if (!q) return;
+    save.quests.push(questId);
+    save.silver += q.reward;
+    if (q.unlock.startsWith("char:")) tryUnlockChars(save);
+    else grant(save, q.unlock);
+  }
+  sweepQuestMilestones(save);
 }
 
 export function buyReadyChar(save: SaveData, id: string): boolean {

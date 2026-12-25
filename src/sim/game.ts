@@ -32,7 +32,7 @@ import {
   type OfferRarity,
   type StatId,
 } from "../math";
-import { addCharXp, completeQuest, grant, grantHat, grantSkin, hasUnlock, rankOf, tomeSlots, weaponSlots, type SaveData } from "../save";
+import { addCharXp, completeQuest, grant, grantHat, grantSkin, hasUnlock, rankOf, sweepQuestMilestones, tomeSlots, weaponSlots, type SaveData } from "../save";
 import type { Enemy, GameState, Interact, Offer, Pickup, Shot, WeaponInst, Zone } from "./types";
 
 const MOVE = 8.5;
@@ -122,7 +122,11 @@ function rollOpenRarity(g: GameState, save: SaveData, luck: number): ReturnType<
 
 function applyPoison(g: GameState, e: Enemy, stacks: number, seconds = 5 * S(g, "duration")): void {
   e.poison += stacks;
-  e.poisonT = Math.max(e.poisonT, seconds);
+  if (seconds > e.poisonT) {
+    e.poisonT = seconds;
+    e.poisonTicks = Math.round(2 * seconds);
+    e.poisonAcc = 0;
+  }
 }
 
 function flaskTime(g: GameState): number {
@@ -447,8 +451,10 @@ function spawnEnemy(
     miniboss: extra.miniboss ?? false,
     poison: 0,
     poisonT: 0,
+    poisonTicks: 0,
     poisonAcc: 0,
     burnT: 0,
+    burnTicks: 0,
     burnAcc: 0,
     burnSrc: "",
     freezeT: 0,
@@ -460,6 +466,7 @@ function spawnEnemy(
     hitCd: 0,
     zoneCd: {},
     zoneCrit: {},
+    zoneFork: {},
     attackCd: 2,
     specGap: 0,
     specCd: 4,
@@ -1099,7 +1106,11 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
     for (const o of g.enemies) {
       if (o.hp > 0 && dist2(e.x, e.z, o.x, o.z) < r * r) {
         o.poison += e.poison;
-        o.poisonT = Math.max(o.poisonT, 5);
+        if (o.poisonT < 5) {
+          o.poisonT = 5;
+          o.poisonTicks = 10;
+          o.poisonAcc = 0;
+        }
       }
     }
   }
@@ -1181,6 +1192,8 @@ function onHitItems(g: GameState, e: Enemy, dmg: number, weapon: WeaponInst, sav
     if (g.items.dragonfire) {
       if (proc(diminishing(0.15, g.items.dragonfire, 0.5))) {
         e.burnT = 3 * S(g, "duration");
+        e.burnTicks = Math.round(e.burnT);
+        e.burnAcc = 0;
         e.burnSrc = "dragonfire";
       }
       if (proc(diminishing(0.15, g.items.dragonfire, 0.5))) {
@@ -1283,6 +1296,7 @@ function deal(
   kb: number,
   fromWeapon: boolean,
   rollCrit = fromWeapon,
+  procDmg?: number,
 ): void {
   if (e.hp <= 0 || e.ally) return;
   let dmg = raw;
@@ -1361,7 +1375,7 @@ function deal(
   if (g.items.eagle && fromWeapon && w && Math.random() < diminishing(0.08, g.items.eagle, 0.5) * WEAPON_BY_ID[w.id].proc) {
     e.airborne = 1.2;
   }
-  if (fromWeapon && w) onHitItems(g, e, dmg, w, save);
+  if (fromWeapon && w) onHitItems(g, e, procDmg ?? dmg, w, save);
   if (fromWeapon && g.items.kevin && Math.random() < 0.25 * g.items.kevin) {
     hurtPlayer(g, 4, false, save, false);
     save.counters.kevinPunch = (save.counters.kevinPunch ?? 0) + 1;
@@ -1443,14 +1457,16 @@ function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, z: Zone):
         if (g.items.tonic && Math.random() < 0.5 * def.proc) {
           const r = Math.min(8, 3 + g.items.tonic) * S(g, "size");
           for (const o of g.enemies) {
-            if (!o.ally && dist2(e.x, e.z, o.x, o.z) < r * r) deal(g, o, dmg * e.zoneCrit[key] * 0.5, save, "tonic", 1, false);
+            if (!o.ally && dist2(e.x, e.z, o.x, o.z) < r * r) deal(g, o, z.dmg * e.zoneCrit[key] * 0.5, save, "tonic", 1, false);
           }
         }
       }
-      if (g.items.fork && Math.random() < 0.14 * g.items.fork * def.proc) dmg *= 4 + 0.15 * g.items.fork;
+      if (g.items.fork && Math.random() < 0.14 * g.items.fork * def.proc) e.zoneFork[key] = 4 + 0.15 * g.items.fork;
+      else e.zoneFork[key] = 1;
     }
   }
-  deal(g, e, dmg * (e.zoneCrit[key] ?? 1), save, weapon, procHit ? (w ? w.kb : 0.4) : 0, procHit, false);
+  const hitMul = (e.zoneCrit[key] ?? 1) * (e.zoneFork[key] ?? 1);
+  deal(g, e, dmg * hitMul, save, weapon, procHit ? (w ? w.kb : 0.4) : 0, procHit, false, procHit ? z.dmg * hitMul : undefined);
   if (weapon === "flask" && procHit) applyPoison(g, e, 3, flaskTime(g));
 }
 
@@ -2018,6 +2034,9 @@ function useInteract(g: GameState, it: Interact, save: SaveData): void {
         kb: g.map === "fog" ? 999 : 2,
       });
       if (g.map === "fog") {
+        const boss = g.enemies[g.enemies.length - 1];
+        boss.x = clamp(g.px + Math.sin(g.yaw) * 8, -14, 14);
+        boss.z = clamp(g.pz + Math.cos(g.yaw) * 8, -14, 14);
         for (let i = 0; i < 4; i++) {
           const a = (i / 4) * Math.PI * 2;
           g.zones.push({
@@ -3095,26 +3114,32 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       }
       continue;
     }
-    if (e.poisonT > 0) {
+    if (e.poisonTicks > 0) {
       e.poisonAcc += dt;
-      while (e.poisonAcc >= 0.5 && e.poisonT > 0) {
+      while (e.poisonAcc + 1e-8 >= 0.5 && e.poisonTicks > 0) {
         e.poisonAcc -= 0.5;
+        e.poisonTicks--;
         e.hp -= e.poison * Math.max(1, S(g, "damage") * S(g, "poisonDamage")) * (e.elite ? S(g, "eliteDamage") : 1);
       }
-      e.poisonT -= dt;
-      if (e.poisonT <= 0) {
+      e.poisonT = e.poisonTicks * 0.5;
+      if (e.poisonTicks <= 0) {
         e.poison = 0;
         e.poisonAcc = 0;
+        e.poisonT = 0;
       }
     }
-    if (e.burnT > 0) {
+    if (e.burnTicks > 0) {
       e.burnAcc += dt;
-      while (e.burnAcc >= 1 && e.burnT > 0) {
+      while (e.burnAcc + 1e-8 >= 1 && e.burnTicks > 0) {
         e.burnAcc -= 1;
+        e.burnTicks--;
         e.hp -= (8 + g.level) * S(g, "damage") * 0.85;
       }
-      e.burnT -= dt;
-      if (e.burnT <= 0) e.burnAcc = 0;
+      e.burnT = e.burnTicks;
+      if (e.burnTicks <= 0) {
+        e.burnAcc = 0;
+        e.burnT = 0;
+      }
     }
     if (e.cursed > 0) {
       e.cursed -= dt;
@@ -3147,6 +3172,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       if (key.includes(":") && !liveZones.has(key)) {
         delete e.zoneCd[key];
         delete e.zoneCrit[key];
+        delete e.zoneFork[key];
       } else e.zoneCd[key] -= dt;
     }
     if (e.kind === "spitter" && e.attackCd <= 0 && d < 22) {
@@ -3404,15 +3430,8 @@ export function endRun(g: GameState, save: SaveData): void {
   if ((save.counters.chests ?? 0) >= 25) completeQuest(save, "q-key");
   if ((save.counters.pots ?? 0) >= 150) completeQuest(save, "q-sneakers");
   if (save.challenges >= 3) completeQuest(save, "q-anvil");
-  if (save.quests.length >= 20) completeQuest(save, "q-shop-refresh");
-  if (save.quests.length >= 25) completeQuest(save, "q-shop-w1");
-  if (save.quests.length >= 30) completeQuest(save, "q-shop-skip");
-  if (save.quests.length >= 35) completeQuest(save, "q-shop-t1");
-  if (save.quests.length >= 40) completeQuest(save, "q-shop-banish");
-  if (save.quests.length >= 45) completeQuest(save, "q-shop-w2");
-  if (save.quests.length >= 55) completeQuest(save, "q-shop-t2");
   if (save.purchased >= 40) completeQuest(save, "q-shop-toggler");
-  if (save.quests.length >= 100) completeQuest(save, "q-gambler");
+  sweepQuestMilestones(save);
   addCharXp(save, g.charId, g.xpGained);
   for (const s of SKINS) {
     if (s.charId !== g.charId || s.unlock === "default") continue;

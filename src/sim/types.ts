@@ -39,8 +39,10 @@ export type Enemy = {
   miniboss: boolean;
   poison: number;
   poisonT: number;
+  poisonTicks: number;
   poisonAcc: number;
   burnT: number;
+  burnTicks: number;
   burnAcc: number;
   burnSrc: string;
   freezeT: number;
@@ -52,6 +54,7 @@ export type Enemy = {
   hitCd: number;
   zoneCd: Record<string, number>;
   zoneCrit: Record<string, number>;
+  zoneFork: Record<string, number>;
   attackCd: number;
   specGap: number;
   specCd: number;

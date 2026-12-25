@@ -26,8 +26,10 @@ function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): 
     miniboss: false,
     poison: 0,
     poisonT: 0,
+    poisonTicks: 0,
     poisonAcc: 0,
     burnT: 0,
+    burnTicks: 0,
     burnAcc: 0,
     burnSrc: "",
     freezeT: 0,
@@ -39,6 +41,7 @@ function dummy(g: GameState, x: number, z: number, extra: Partial<Enemy> = {}): 
     hitCd: extra.hitCd ?? 99,
     zoneCd: {},
     zoneCrit: {},
+    zoneFork: {},
     attackCd: extra.attackCd ?? 99,
     specGap: 99,
     specCd: 99,
@@ -391,6 +394,7 @@ test("each frog egg pays its own chest", () => {
       e.hp = 1;
       e.poison = 1;
       e.poisonT = 5;
+      e.poisonTicks = 10;
     }
     for (let i = 0; i < 20; i++) {
       if (g.overlay.kind !== "none") closeOverlay(g, save);
@@ -460,6 +464,7 @@ test("killing the yard Lang fight unlocks Lang", () => {
   foe!.hp = 1;
   foe!.poison = 1;
   foe!.poisonT = 5;
+  foe!.poisonTicks = 10;
   for (let i = 0; i < 16; i++) step(g, { mx: 0, mz: 0, jump: false, slam: false, flex: false }, 1 / 30, save);
   assert.ok(save.quests.includes("q-marksman"));
 });
@@ -1321,6 +1326,7 @@ test("poison deals at least 1 per stack on each half-second tick", () => {
   const foe = dummy(g, g.px + 4, g.pz, { hp: 500, speed: 0 });
   foe.poison = 10;
   foe.poisonT = 5;
+  foe.poisonTicks = 10;
   const hp = foe.hp;
   step(g, idle, 0.49, save);
   assert.equal(foe.hp, hp);
@@ -1334,6 +1340,7 @@ test("burn hits once a second for base damage times 0.85", () => {
   muteSpawn(g);
   const foe = dummy(g, g.px + 4, g.pz, { hp: 500, speed: 0 });
   foe.burnT = 3;
+  foe.burnTicks = 3;
   const hp = foe.hp;
   step(g, idle, 0.99, save);
   assert.equal(foe.hp, hp);
@@ -1420,6 +1427,7 @@ test("lifetime kills unlock the Revolver quest", () => {
   const foe = dummy(g, g.px + 2, g.pz, { hp: 1, speed: 0 });
   foe.poison = 1;
   foe.poisonT = 5;
+  foe.poisonTicks = 10;
   for (let i = 0; i < 16; i++) step(g, idle, 1 / 30, save);
   assert.ok(save.quests.includes("q-revolver"));
 });
@@ -2029,6 +2037,82 @@ test("egg frogs stay inside the map edge", () => {
   for (let i = 0; i < 60 * 12; i++) step(g, idle, 1 / 60, save);
   assert.ok(Math.abs(g.enemies[0].x) <= 90);
   assert.ok(Math.abs(g.enemies[0].z) <= 90);
+});
+
+test("a 3 second poison still ticks 6 times at 144 fps", () => {
+  const save = defaultSave();
+  const lost = (fps: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.regen.mul = 0;
+    const e = dummy(g, g.px + 4, g.pz, { hp: 100000, speed: 0 });
+    e.poison = 1;
+    e.poisonT = 3;
+    e.poisonTicks = 6;
+    const hp0 = e.hp;
+    for (let i = 0; i < Math.round(3 * fps); i++) step(g, idle, 1 / fps, save);
+    return hp0 - e.hp;
+  };
+  assert.equal(lost(30), 6);
+  assert.equal(lost(60), 6);
+  assert.equal(lost(144), 6);
+});
+
+test("a 3 second burn still hits 3 times at 144 fps", () => {
+  const save = defaultSave();
+  const lost = (fps: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.regen.mul = 0;
+    const e = dummy(g, g.px + 4, g.pz, { hp: 100000, speed: 0 });
+    e.burnT = 3;
+    e.burnTicks = 3;
+    const hp0 = e.hp;
+    for (let i = 0; i < Math.round(3 * fps); i++) step(g, idle, 1 / fps, save);
+    return hp0 - e.hp;
+  };
+  const hit = (8 + 1) * 0.85;
+  assert.ok(Math.abs(lost(30) - hit * 3) < 1e-6);
+  assert.ok(Math.abs(lost(60) - hit * 3) < 1e-6);
+  assert.ok(Math.abs(lost(144) - hit * 3) < 1e-6);
+});
+
+test("Big Bonk from Gravity Charge uses the weapon hit, not one frame", () => {
+  const save = defaultSave();
+  const splash = (fps: number) => {
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.items.bigbonk = 1;
+    g.weapons = [{ id: "hole", level: 1, dmg: 4.5, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 20, dur: 7, kb: 0, cd: 99, diceCrit: 0, bloodHp: 0 }];
+    g.zones.push({ x: g.px, z: g.pz, r: 4, life: 7, dmg: 4.5, kind: "hole", weapon: "hole", proc: 0.7 });
+    dummy(g, g.px, g.pz, { hp: 1e9, speed: 0 });
+    const near = dummy(g, g.px + 5, g.pz, { hp: 1e9, speed: 0 });
+    const rand = Math.random;
+    Math.random = () => 0.012;
+    const hp0 = near.hp;
+    try {
+      step(g, idle, 1 / fps, save);
+    } finally {
+      Math.random = rand;
+    }
+    return hp0 - near.hp;
+  };
+  const a = splash(30);
+  const b = splash(144);
+  assert.equal(a, 90);
+  assert.equal(b, 90);
+});
+
+test("the 55th quest unlocks the second tome slot immediately", () => {
+  const save = defaultSave();
+  for (const q of QUESTS) {
+    if (q.id === "q-shop-t2" || q.id === "q-shop-toggler") continue;
+    if (save.quests.length >= 54) break;
+    completeQuest(save, q.id);
+  }
+  completeQuest(save, "q-shop-toggler");
+  assert.ok(save.quests.includes("q-shop-t2"));
+  assert.ok(save.unlocks.includes("shop:tslots2"));
 });
 
 test("completing the 100th quest unlocks Pike immediately", () => {
