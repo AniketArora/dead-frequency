@@ -1,7 +1,7 @@
 import "./style.css";
 import { CHALLENGES } from "./data/challenges";
 import { CHARACTERS } from "./data/characters";
-import { ITEM_BY_ID } from "./data/items";
+import { ITEM_BY_ID, ITEMS } from "./data/items";
 import { MAPS, type MapId } from "./data/maps";
 import { QUESTS, SHOP } from "./data/quests";
 import { TOME_BY_ID } from "./data/tomes";
@@ -142,6 +142,23 @@ function armory(): void {
     root.append(b);
   }
   hud.querySelector("#back")!.addEventListener("click", menu);
+  if ((save.shop.toggler ?? 0) > 0) {
+    const filt = document.createElement("div");
+    filt.className = "row scroll";
+    for (const item of ITEMS) {
+      const b = document.createElement("button");
+      b.className = "card" + (save.disabledItems.includes(item.id) ? "" : " sel");
+      b.textContent = save.disabledItems.includes(item.id) ? `${item.name} off` : item.name;
+      b.onclick = () => {
+        if (save.disabledItems.includes(item.id)) save.disabledItems = save.disabledItems.filter((id) => id !== item.id);
+        else save.disabledItems.push(item.id);
+        writeSave(save);
+        armory();
+      };
+      filt.append(b);
+    }
+    hud.querySelector(".panel")!.insertBefore(filt, hud.querySelector("#back"));
+  }
 }
 
 function deploy(): void {
