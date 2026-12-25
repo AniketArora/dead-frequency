@@ -3,7 +3,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CHALLENGE_BY_ID } from "./data/challenges";
 import { MAP_BY_ID } from "./data/maps";
 import type { GameState } from "./sim/types";
-import { terrainY } from "./sim/game";
+import { lavaHot, terrainY } from "./sim/game";
 
 export class View {
   renderer: THREE.WebGLRenderer;
@@ -35,6 +35,7 @@ export class View {
   hatColor = 0;
   world = new THREE.Group();
   ground: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null = null;
+  lava: THREE.Mesh | null = null;
   vaultBuilt = false;
   loader = new GLTFLoader();
   models: Record<string, THREE.Object3D> = {};
@@ -217,6 +218,20 @@ export class View {
     );
     this.ground = ground;
     this.world.add(ground);
+    const lavaGeo = new THREE.PlaneGeometry(150, 150, 42, 42);
+    lavaGeo.rotateX(-Math.PI / 2);
+    const lavaPos = lavaGeo.attributes.position;
+    for (let i = 0; i < lavaPos.count; i++) {
+      lavaPos.setY(i, g.inVault ? 0.05 : terrainY(g, lavaPos.getX(i), lavaPos.getZ(i)) + 0.05);
+    }
+    lavaGeo.computeVertexNormals();
+    const lava = new THREE.Mesh(
+      lavaGeo,
+      new THREE.MeshBasicMaterial({ color: 0xc45a12, transparent: true, opacity: 0.72 }),
+    );
+    lava.visible = false;
+    this.lava = lava;
+    this.world.add(lava);
     const wallModel = this.models.wall;
     const ring = g.inVault ? 16 : 42;
     const walls = g.inVault ? 16 : 22;
@@ -253,12 +268,12 @@ export class View {
 
   sync(g: GameState): void {
     if (this.vaultBuilt !== g.inVault) this.buildMap(g);
-    const chal = g.challenge ? CHALLENGE_BY_ID[g.challenge] : null;
-    const lavaOn = !!chal?.lava && Math.floor(g.stageT) % 8 < 3;
+    const lavaOn = lavaHot(g);
     if (this.ground) {
       const map = MAP_BY_ID[g.map];
-      this.ground.material.color.setHex(lavaOn ? 0xc45a12 : g.inVault ? 0x1a1c22 : map.ground);
+      this.ground.material.color.setHex(g.inVault ? 0x1a1c22 : map.ground);
     }
+    if (this.lava) this.lava.visible = lavaOn;
     this.player.position.set(g.px, g.py, g.pz);
     this.player.rotation.y = g.yaw;
     this.lamp.position.set(g.px, g.py + 3.2, g.pz);

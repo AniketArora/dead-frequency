@@ -1079,6 +1079,7 @@ test("Burn Grid lava damage does not scale with frame rate", () => {
     g.shield = 0;
     g.px = 0;
     g.pz = 0;
+    g.stageT = 5.05;
     const hp0 = g.hp;
     const dt = 1 / fps;
     for (let t = 0; t < 1 - 1e-9; t += dt) step(g, idle, dt, save);
@@ -1086,8 +1087,8 @@ test("Burn Grid lava damage does not scale with frame rate", () => {
   };
   const a = lost(30);
   const b = lost(60);
-  assert.ok(Math.abs(a - 80) < 1);
-  assert.ok(Math.abs(b - 80) < 1);
+  assert.ok(Math.abs(a - 20) < 1);
+  assert.ok(Math.abs(b - 20) < 1);
 });
 
 test("Riot Plate shockwaves after a block and not on a timer", () => {
@@ -2386,12 +2387,113 @@ test("Burn Grid lava hurts the player away from the map center", () => {
   g.stats.regen.mul = 0;
   g.stats.maxHp.flat = 1e6;
   g.hp = 1e6;
-  g.stageT = 0.1;
+  g.stageT = 5.05;
   g.px = 40;
   g.pz = 40;
   const hp = g.hp;
   for (let i = 0; i < 60; i++) step(g, idle, 1 / 60, save);
-  assert.ok(hp - g.hp > 70);
+  assert.ok(hp - g.hp > 15);
+});
+
+test("Burn Grid does not kill Rook in the first three seconds", () => {
+  const save = defaultSave();
+  save.unlocks.push("map:dune");
+  const g = startRun({ map: "dune", tier: 1, charId: "scout", save, clock: 1, seed: 3, challenge: "dune-t1-burn" });
+  g.stats.enemyAmount.mul = 0;
+  g.weapons.forEach((w) => {
+    w.cd = 99;
+  });
+  for (let i = 0; i < 180; i++) step(g, idle, 1 / 60, save);
+  assert.equal(g.over, false);
+  assert.ok(g.hp > 0);
+});
+
+test("Dragon Breath radius is not capped at 99", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.size.mul = 200;
+  g.weapons = [{ id: "cone", level: 1, dmg: 16, size: 1, proj: 0, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1.5, kb: 0.5, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  step(g, idle, 1 / 60, save);
+  assert.ok((g.zones[0]?.r ?? 0) > 1000);
+});
+
+test("a trail contact backlog does not proc every frame on return", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.flat = 1;
+  g.stats.crit.mul = 1;
+  g.weapons = [{ id: "trail", level: 1, dmg: 5, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 8, kb: 0, cd: 99, diceCrit: 0, bloodHp: 0 }];
+  const e = dummy(g, g.px, g.pz, { hp: 1e9, speed: 0 });
+  g.zones.push({ x: g.px, z: g.pz, r: 3, life: 20, dmg: 5, kind: "fire", weapon: "trail", proc: 0.8 });
+  step(g, idle, 1 / 60, save);
+  e.x = g.px + 20;
+  for (let i = 0; i < 300; i++) step(g, idle, 1 / 60, save);
+  const before = save.counters.crits ?? 0;
+  e.x = g.px;
+  for (let i = 0; i < 12; i++) {
+    e.x = g.px;
+    step(g, idle, 1 / 60, save);
+  }
+  assert.ok((save.counters.crits ?? 0) - before <= 2);
+});
+
+test("a Size 2 Claymore Mine damages an enemy that sets it off", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.mul = 0;
+  g.px = 20;
+  g.pz = 20;
+  const e = dummy(g, 3.5, 0, { hp: 100, speed: 0 });
+  g.zones.push({ x: 0, z: 0, r: 3.2, life: 2, dmg: 10, kind: "mine", weapon: "mine", proc: 0.8 });
+  step(g, idle, 1 / 60, save);
+  assert.equal(e.hp, 90);
+});
+
+test("an allied ghost does not spend a Marksman Rifle pierce", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.stats.crit.mul = 0;
+  g.yaw = 0;
+  g.weapons = [{ id: "sniper", level: 1, dmg: 22, size: 1, proj: 1, bounce: 0, crit: 0, critDmg: 0, spd: 1, dur: 1, kb: 0, cd: 0, diceCrit: 0, bloodHp: 0 }];
+  const ally = dummy(g, g.px, g.pz + 2, { hp: 100, speed: 0 });
+  ally.ally = true;
+  ally.life = 30;
+  const foes = [];
+  for (let i = 0; i < 12; i++) foes.push(dummy(g, g.px, g.pz + 4 + i, { hp: 100, speed: 0 }));
+  step(g, idle, 1 / 60, save);
+  assert.equal(foes.filter((e) => e.hp < 100).length, 12);
+});
+
+test("allied ghost damage does not scale with frame rate", () => {
+  const lost = (fps: number) => {
+    const save = defaultSave();
+    const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    muteSpawn(g);
+    g.stats.crit.mul = 0;
+    g.weapons.forEach((w) => {
+      w.cd = 99;
+    });
+    const ally = dummy(g, g.px + 1, g.pz, { hp: 100, speed: 0 });
+    ally.ally = true;
+    ally.life = 30;
+    ally.dmg = 10;
+    ally.hitCd = 0;
+    const foe = dummy(g, g.px + 1, g.pz, { hp: 1e9, speed: 0 });
+    const hp = foe.hp;
+    for (let i = 0; i < fps; i++) {
+      ally.x = foe.x = g.px + 1;
+      step(g, idle, 1 / fps, save);
+    }
+    return hp - foe.hp;
+  };
+  const a = lost(30);
+  const b = lost(60);
+  assert.ok(a > 10);
+  assert.equal(a, b);
 });
 
 test("Fog portal keeps the final boss in front of the player", () => {

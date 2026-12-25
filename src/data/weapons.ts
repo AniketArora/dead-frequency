@@ -140,7 +140,7 @@ const W = (
   durCap: extra.durCap ?? extra.dur ?? 0.5,
   speed: extra.speed ?? 1,
   kb: extra.kb ?? 1,
-  sizeCap: extra.sizeCap ?? 99,
+  sizeCap: extra.sizeCap ?? 1e9,
   usesQty: extra.usesQty ?? true,
   usesDur: extra.usesDur ?? false,
   usesSpd: extra.usesSpd ?? false,

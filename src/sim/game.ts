@@ -401,8 +401,8 @@ function bossSpecial(g: GameState, e: Enemy, save: SaveData): void {
     return;
   }
   fireBossMove(g, e, move, save);
-  e.atkCd[move.id] = (e.atkCd[move.id] ?? 0) + move.cd;
-  e.specGap = e.specGap + (move.pattern === "laser" ? move.life + 5 : gap);
+  e.atkCd[move.id] = Math.max(e.atkCd[move.id] ?? 0, 0) + move.cd;
+  e.specGap = Math.max(e.specGap, 0) + (move.pattern === "laser" ? move.life + 5 : gap);
 }
 
 function nearest(g: GameState, x: number, z: number, max = 40): Enemy | null {
@@ -931,6 +931,7 @@ function hurtPlayer(g: GameState, raw: number, boss: boolean, save: SaveData, le
     let n = 0;
     for (const e of g.enemies) {
       if (n >= 6 + 4 * g.items.plug) break;
+      if (e.ally || e.hp <= 0) continue;
       if (dist2(g.px, g.pz, e.x, e.z) < Math.pow(12 + 4 * S(g, "size"), 2)) {
         deal(g, e, 0.8 * S(g, "damage") * (8 + g.level), save, "lightning", 1, false);
         n++;
@@ -1442,7 +1443,7 @@ function zoneDeal(g: GameState, e: Enemy, dmg: number, save: SaveData, z: Zone):
   let procHit = false;
   if (def && (e.zoneCd[key] ?? 0) <= 0) {
     procHit = true;
-    e.zoneCd[key] = contact ? (e.zoneCd[key] ?? 0) + 0.2 : Number.POSITIVE_INFINITY;
+    e.zoneCd[key] = contact ? Math.max(e.zoneCd[key] ?? 0, -0.2) + 0.2 : Number.POSITIVE_INFINITY;
     if (w) {
       const crits = rollCrits(S(g, "crit") + w.crit + w.diceCrit, Math.random);
       e.zoneCrit[key] = crits > 0 ? overcritMultiplier(crits) * (S(g, "critDamage") + w.critDmg) : 1;
@@ -1598,7 +1599,7 @@ function fireWeapon(g: GameState, w: WeaponInst, save: SaveData): void {
         const dx = e.x - g.px;
         const dz = e.z - g.pz;
         const d = Math.hypot(dx, dz);
-        if (d < 40 && (dx * dirx + dz * dirz) / (d || 1) > 0.92) {
+        if (!e.ally && d < 40 && (dx * dirx + dz * dirz) / (d || 1) > 0.92) {
           deal(g, e, dmgBase(), save, w.id, w.kb, true);
           if (CHAR_BY_ID[g.charId].verb === "mark") e.mark += 1;
           pierced++;
@@ -2826,8 +2827,8 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   if (g.items.mittTick) g.items.mittTick -= dt;
   if (g.items.mirrorCd) g.items.mirrorCd -= dt;
   if (g.items.beaconTick) g.items.beaconTick -= dt;
-  if (c?.lava && Math.floor(g.stageT) % 8 < 3 && Math.abs(g.px) < 75 && Math.abs(g.pz) < 75) {
-    hurtPlayer(g, 8 * dt * 10, false, save, true, true);
+  if (lavaHot(g) && Math.abs(g.px) < 75 && Math.abs(g.pz) < 75) {
+    hurtPlayer(g, 20 * dt, false, save, true, true);
   }
   if (g.items.bob) {
     g.items.bobTick = (g.items.bobTick ?? 0) + Math.hypot(g.vx, g.vz) * dt;
@@ -3098,12 +3099,12 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       continue;
     }
     for (const e of g.enemies) {
-      if (e.hp <= 0) continue;
+      if (e.hp <= 0 || e.ally) continue;
       if (dist2(z.x, z.z, e.x, e.z) < (z.r + e.r) * (z.r + e.r)) {
         if (z.kind === "mine") {
           if (z.life <= 0) break;
           for (const o of g.enemies) {
-            if (o.hp > 0 && !o.ally && dist2(z.x, z.z, o.x, o.z) < 9) deal(g, o, z.dmg, save, z.weapon, 4, true);
+            if (o.hp > 0 && !o.ally && dist2(z.x, z.z, o.x, o.z) < (z.r + o.r) * (z.r + o.r)) deal(g, o, z.dmg, save, z.weapon, 4, true);
           }
           z.life = 0;
           break;
@@ -3132,7 +3133,11 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         e.x += (dx / d) * e.speed * dt;
         e.z += (dz / d) * e.speed * dt;
         e.y = heightAt(g.seed, e.x, e.z) + 1.4;
-        if (d < 1.2) deal(g, prey, e.dmg * S(g, "damage"), save, "ghost", 0, false);
+        e.hitCd -= dt;
+        if (d < 1.2 && e.hitCd <= 0) {
+          deal(g, prey, e.dmg * S(g, "damage"), save, "ghost", 0, false);
+          e.hitCd = 0.5;
+        }
       }
       continue;
     }
@@ -3191,7 +3196,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         delete e.zoneCd[key];
         delete e.zoneCrit[key];
         delete e.zoneFork[key];
-      } else e.zoneCd[key] -= dt;
+      } else e.zoneCd[key] = Math.max(-0.2, e.zoneCd[key]! - dt);
     }
     if (e.kind === "spitter" && e.attackCd <= 0 && d < 22) {
       const inv = d || 1;
@@ -3219,9 +3224,9 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       }
     }
     if ((e.boss || e.miniboss) && e.hp > 0) {
-      e.specGap -= dt;
+      if (e.specCd <= 0) e.specGap = Math.max(-dt, e.specGap - dt);
       e.specCd -= dt;
-      for (const key of Object.keys(e.atkCd)) e.atkCd[key] -= dt;
+      for (const key of Object.keys(e.atkCd)) e.atkCd[key] = Math.max(-dt, (e.atkCd[key] ?? 0) - dt);
       if (e.specGap <= 0 && e.specCd <= 0) bossSpecial(g, e, save);
     }
   }
@@ -3432,6 +3437,10 @@ export function closeOverlay(g: GameState, save: SaveData): void {
 
 export function terrainY(g: GameState, x: number, z: number): number {
   return heightAt(g.seed, x, z);
+}
+
+export function lavaHot(g: GameState): boolean {
+  return !!chal(g)?.lava && Math.floor(g.stageT) % 8 >= 5;
 }
 
 export function endRun(g: GameState, save: SaveData): void {
