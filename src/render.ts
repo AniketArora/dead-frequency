@@ -377,13 +377,13 @@ export class View {
                                 : it.kind === "balance"
                                   ? 0xc8c070
                                   : it.kind === "vendor"
-                                    ? 0x4a8a4a
+                                    ? 0x2f6d9a
                                     : it.kind === "micro"
                                       ? 0xb0b8c0
                                       : it.kind === "goldkey"
-                                        ? 0xe0c040
+                                        ? 0xf2f0c8
                                         : it.kind === "present"
-                                          ? 0xd04060
+                                          ? 0xe8a0c8
                                           : it.kind === "boom"
                                             ? 0x4060c0
                                             : it.kind === "egg"
@@ -391,7 +391,7 @@ export class View {
                                               : it.kind === "tumble"
                                                 ? 0xa88850
                                                 : it.kind === "secret"
-                                                  ? 0x88d070
+                                                  ? 0xc070e0
                                                   : 0x886644;
       let mesh: THREE.Object3D;
       if (it.kind === "chest" && this.models.chest) {

@@ -2648,6 +2648,66 @@ test("a full Charge Shrine pays out while the player stands in the zone", () => 
   assert.equal(g.overlay.kind, "stats");
 });
 
+test("a Charge Shrine wait keeps a same-tick level-up offer", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.interact = [{ kind: "charge", x: g.px, z: g.pz, used: false, charge: 0.999 }];
+  g.xp = xpToNext(g.level) - 0.01;
+  g.pickups.push({ kind: "xp", x: g.px, z: g.pz, value: 1 });
+  step(g, idle, 1 / 60, save);
+  assert.equal(g.level, 2);
+  assert.equal(g.overlay.kind, "level");
+  assert.equal(g.interact[0]?.used, false);
+  pickOffer(g, 0, save);
+  step(g, idle, 1 / 60, save);
+  assert.equal(g.interact[0]?.used, true);
+  assert.equal(g.overlay.kind, "stats");
+});
+
+test("two Charge Shrines that fill together pay one panel at a time", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.interact = [
+    { kind: "charge", x: g.px, z: g.pz, used: false, charge: 0.999 },
+    { kind: "charge", x: g.px + 1, z: g.pz, used: false, charge: 0.999 },
+  ];
+  step(g, idle, 1 / 60, save);
+  assert.equal(g.interact.filter((it) => it.kind === "charge" && it.used).length, 1);
+  assert.equal(g.overlay.kind, "stats");
+  pickStat(g, 0);
+  step(g, idle, 1 / 60, save);
+  assert.equal(g.interact.filter((it) => it.kind === "charge" && it.used).length, 2);
+  assert.equal(g.overlay.kind, "stats");
+});
+
+test("Charge Beacon heals beside a charged shrine out to 8 plus 2n", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.items.beacon = 1;
+  g.hp = 40;
+  g.interact = [{ kind: "charge", x: g.px + 9.5, z: g.pz, used: true, charge: 1 }];
+  const hp0 = g.hp;
+  for (let i = 0; i < 60; i++) step(g, idle, 1 / 60, save);
+  assert.ok(g.hp - hp0 > 4);
+  g.hp = 40;
+  g.px = (g.interact[0]?.x ?? 0) + 11;
+  const hp1 = g.hp;
+  for (let i = 0; i < 60; i++) step(g, idle, 1 / 60, save);
+  assert.ok(g.hp - hp1 < 1);
+});
+
+test("Officer Saber upgrades projectile speed instead of knockback", () => {
+  assert.deepEqual(WEAPON_BY_ID.hero.lines, [
+    { stat: "dmg", add: 2 },
+    { stat: "size", pct: 0.15 },
+    { stat: "proj", add: 1 },
+    { stat: "spd", add: 4 },
+  ]);
+});
+
 test("Hemorrhage Bolt mid-run proc rate matches 5.88 shots a second", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });

@@ -3314,12 +3314,18 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
       if (near) {
         const rate = 0.18 * (1 + 0.04 * (g.items.wrench ?? 0));
         it.charge = Math.min(1, it.charge + dt * rate);
-        if (g.items.beacon && (g.items.beaconTick ?? 0) <= 0 && dist2(g.px, g.pz, it.x, it.z) < Math.pow(8 + 2 * g.items.beacon, 2)) {
-          g.items.beaconTick = 0.5;
-          heal(g, S(g, "maxHp") * 0.025 * g.items.beacon);
-        }
-        if (it.charge >= 1) useInteract(g, it, save);
       } else if (it.charge > 0 && it.charge < 1) g.chargeLeft = true;
+      if (it.charge >= 1 && g.overlay.kind === "none") useInteract(g, it, save);
+    }
+    if (
+      it.kind === "charge" &&
+      it.used &&
+      g.items.beacon &&
+      (g.items.beaconTick ?? 0) <= 0 &&
+      dist2(g.px, g.pz, it.x, it.z) < Math.pow(8 + 2 * g.items.beacon, 2)
+    ) {
+      g.items.beaconTick = 0.5;
+      heal(g, S(g, "maxHp") * 0.025 * g.items.beacon);
     }
     if (it.kind === "tumble") {
       it.x += it.vx * dt;

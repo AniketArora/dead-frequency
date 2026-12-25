@@ -232,7 +232,7 @@ export const WEAPONS: WeaponDef[] = [
   }),
   W("hero", "Officer Saber", "hero", 11, 1, 0.75, 0.8, {
     dur: 0.5, durCap: 5, speed: 30, kb: 2, usesDur: true, usesSpd: true,
-    lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.15 }, { stat: "proj", add: 1 }, { stat: "kb", pct: 0.2 }],
+    lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.15 }, { stat: "proj", add: 1 }, { stat: "spd", add: 4 }],
   }),
   W("katana", "Combat Katana", "katana", 11, 1, 0.4, 0.95, {
     dur: 0.5, durCap: 0.5, usesSpd: false,
