@@ -1,0 +1,9 @@
+ts	phase	decision	why	evidence	result
+2026-12-27T01:34:28Z	audit	Preserve the Three.js simulation and capture the starting state	The workspace already has a working automatic combat system	docs/playtest/before-early.png	Eight matched views including the gate
+2026-12-27T01:36:00Z	study	Select the low-poly study with stronger enemy contours	The road and the enemy edges stay distinct	docs/playtest/looks.json	Overlapping timing ranges
+2026-12-27T01:38:49Z	art	Mount equipment on animated bones	The player and boss needed distinct silhouettes	docs/playtest/after-boss.png	Visible radio, flare staff and respirator
+2026-12-27T01:41:08Z	comparison	Keep the extra scene detail and flag the higher slow frames	Dense median intervals overlap	docs/playtest/benchmark.json	Inconclusive speed difference
+2026-12-27T01:43:39Z	memory	Reuse relay rings by position and dispose at map change	Each repeated fixture added a geometry	docs/playtest/soak-initial.json	Geometry count rose from 41 to 74
+2026-12-27T01:45:31Z	controls	Separate the movement finger from held actions	Stick release interrupted floating	scripts/mobile-check.mjs	Production touch checks passed
+2026-12-27T01:46:03Z	repeat	Check geometry after the change	The first run showed resource growth	docs/playtest/soak.json	40 geometries in every window
+2026-12-27T01:47:57Z	live	Run a continuous horde in production	Repeated scenes exclude normal frame pacing and HUD updates	docs/playtest/live.json	51 kills by the last complete window

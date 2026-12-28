@@ -4,14 +4,14 @@ import { ITEMS } from "../src/data/items.ts";
 import { TOMES } from "../src/data/tomes.ts";
 import { WEAPONS } from "../src/data/weapons.ts";
 import { CHARACTERS } from "../src/data/characters.ts";
-import { armorBlock, chestPrice, evadeChance, xpToNext } from "../src/math.ts";
+import { armorBlock, chestPrice, evadeChance, OFFER_MULT, xpToNext } from "../src/math.ts";
 import { CHALLENGES } from "../src/data/challenges.ts";
 import { QUESTS } from "../src/data/quests.ts";
 import { HATS, SKIN_QUESTS } from "../src/data/cosmetics.ts";
 import { rankFromXp } from "../src/data/cosmetics.ts";
 
 test("catalog counts", () => {
-  assert.equal(WEAPONS.length, 30);
+  assert.equal(WEAPONS.length, 31);
   assert.equal(TOMES.length, 23);
   assert.equal(ITEMS.length, 85);
   assert.equal(CHARACTERS.length, 21);
@@ -41,4 +41,12 @@ test("chest prices", () => {
 test("armor and evasion curves", () => {
   assert.ok(Math.abs(armorBlock(0.75) - 0.4995) < 0.01);
   assert.ok(Math.abs(evadeChance(1) - 0.4995) < 0.01);
+});
+
+test("offer rarity multipliers match Megabonk 1.0.69", () => {
+  assert.equal(OFFER_MULT.common, 1);
+  assert.equal(OFFER_MULT.uncommon, 1.2);
+  assert.equal(OFFER_MULT.rare, 1.4);
+  assert.equal(OFFER_MULT.epic, 1.6);
+  assert.equal(OFFER_MULT.legendary, 2.0);
 });

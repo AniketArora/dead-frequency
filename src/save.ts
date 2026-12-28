@@ -3,7 +3,8 @@ import { BUY_CHARS, HATS, SKINS, SKIN_QUESTS, rankFromXp } from "./data/cosmetic
 import { ITEMS } from "./data/items";
 import { TOMES } from "./data/tomes";
 import { WEAPONS } from "./data/weapons";
-import { QUESTS } from "./data/quests";
+import { QUESTS, SHOP } from "./data/quests";
+import { readStored, writeStored } from "./storage";
 
 const KEY = "dead-frequency-save-v1";
 
@@ -12,6 +13,7 @@ export type SaveData = {
   runs: number;
   deaths: number;
   quests: string[];
+  trackedQuest?: string;
   unlocks: string[];
   shop: Record<string, number>;
   disabledItems: string[];
@@ -57,7 +59,7 @@ export function defaultSave(): SaveData {
 
 export function loadSave(): SaveData {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = readStored(KEY);
     if (!raw) return defaultSave();
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return defaultSave();
@@ -76,8 +78,9 @@ export function loadSave(): SaveData {
   }
 }
 
-export function writeSave(save: SaveData): void {
-  localStorage.setItem(KEY, JSON.stringify(save));
+/** False when the browser refused the write. The run and this save object carry on in memory either way. */
+export function writeSave(save: SaveData): boolean {
+  return writeStored(KEY, JSON.stringify(save));
 }
 
 export function hasUnlock(save: SaveData, id: string): boolean {
@@ -197,11 +200,11 @@ export function buyReadyChar(save: SaveData, id: string): boolean {
 }
 
 export function weaponSlots(save: SaveData): number {
-  return 2 + (save.shop.wslots ?? 0);
+  return 2 + Math.min(2, Math.max(0, Math.floor(save.shop.wslots ?? 0)));
 }
 
 export function tomeSlots(save: SaveData): number {
-  return 2 + (save.shop.tslots ?? 0);
+  return 2 + Math.min(2, Math.max(0, Math.floor(save.shop.tslots ?? 0)));
 }
 
 export function skinUnlocked(save: SaveData, skinId: string): boolean {
@@ -212,4 +215,27 @@ export function skinUnlocked(save: SaveData, skinId: string): boolean {
 
 export function grantSkin(save: SaveData, skinId: string): void {
   grant(save, `skin:${skinId}`);
+}
+
+export type SlotTrack = "wslots" | "tslots";
+
+export function slotUpgrade(save: SaveData, track: SlotTrack) {
+  const item = SHOP.find(row => row.id === track)!;
+  const owned = track === "wslots" ? weaponSlots(save) : tomeSlots(save);
+  const index = owned - 2;
+  const cost = item.prices[index];
+  const required = item.unlockQuests[index];
+  const unlocked = hasUnlock(save, "shop:" + track + (index === 0 ? "" : "2"));
+  const remaining = unlocked || !required ? 0 : Math.max(0, required - save.quests.length);
+  return { owned, cost, remaining, canBuy: owned < 4 && !remaining && save.silver >= cost };
+}
+
+export function purchaseSlot(save: SaveData, track: SlotTrack, slot: number) {
+  const { owned, cost, canBuy } = slotUpgrade(save, track);
+  if (!canBuy || slot !== owned + 1) return false;
+  save.silver -= cost;
+  save.shop[track] = slot - 2;
+  save.purchased++;
+  if (save.purchased >= 40) completeQuest(save, "q-shop-toggler");
+  return true;
 }

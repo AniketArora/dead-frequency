@@ -82,6 +82,7 @@ const BURST: Record<string, number> = {
   mine: 1,
   flask: 1,
   revolver: 1.1,
+  carbine: 1.0,
   scythe: 1.5,
   shotgun: 1,
   rocket: 1,
@@ -106,6 +107,7 @@ const MIN_GAP: Record<string, number> = {
   mine: 0.25,
   flask: 0.2,
   revolver: 0.02,
+  carbine: 0.02,
   scythe: 0.1,
   shotgun: 0.25,
   rocket: 0.1,
@@ -156,7 +158,7 @@ export const WEAPONS: WeaponDef[] = [
     bounce: 1, kb: 3, dur: 0, durCap: 0, usesDur: false, usesSpd: false,
     lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.15 }, { stat: "proj", add: 1 }, { stat: "kb", pct: 0.25 }],
   }),
-  W("aura", "Burn Ring", "aura", 6, 0, 0.3, 0.7, {
+  W("aura", "Thermite Field", "aura", 6, 0, 0.3, 0.7, {
     kb: 0.5, usesQty: false, usesDur: false, usesSpd: false,
     lines: [{ stat: "dmg", add: 1.4 }, { stat: "size", pct: 0.14 }],
   }),
@@ -168,7 +170,7 @@ export const WEAPONS: WeaponDef[] = [
     pierce: 99, dur: 3, durCap: 10, usesDur: true, usesSpd: true,
     lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.14 }, { stat: "proj", add: 1 }, { stat: "spd", pct: 0.1 }],
   }),
-  W("hole", "Gravity Charge", "hole", 4.5, 1, 1, 0.7, {
+  W("hole", "Gravity Mine", "hole", 4.5, 1, 1, 0.7, {
     dur: 2, durCap: 7, speed: 20, kb: 6, usesDur: true, usesSpd: true,
     lines: [{ stat: "dmg", add: 1.25 }, { stat: "size", pct: 0.13 }, { stat: "proj", add: 1 }, { stat: "dur", add: 0.12 }],
   }),
@@ -190,7 +192,7 @@ export const WEAPONS: WeaponDef[] = [
       { stat: "crit", add: 0.08 }, { stat: "critDmg", add: 0.18 }, { stat: "spd", pct: 0.2 },
     ],
   }),
-  W("orbit", "Orbit Stones", "orbit", 12, 3, 1.5, 0.8, {
+  W("orbit", "Guard Drones", "orbit", 12, 3, 1.5, 0.8, {
     defaultUnlock: true,
     dur: 3, durCap: 1e9, speed: 1.5, kb: 2.5, usesDur: true, usesSpd: true,
     lines: [
@@ -198,7 +200,7 @@ export const WEAPONS: WeaponDef[] = [
       { stat: "kb", pct: 0.25 }, { stat: "spd", add: 0.35 },
     ],
   }),
-  W("corrupt", "Cursed Blade", "corrupt", 12, 1, 0.8, 0.8, {
+  W("corrupt", "Berserker Blade", "corrupt", 12, 1, 0.8, 0.8, {
     dur: 0.5, durCap: 5, speed: 30, kb: 2, usesDur: true, usesSpd: true,
     lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.15 }, { stat: "proj", add: 1 }, { stat: "spd", add: 4 }],
   }),
@@ -213,11 +215,11 @@ export const WEAPONS: WeaponDef[] = [
       { stat: "crit", add: 0.1 }, { stat: "critDmg", add: 0.2 }, { stat: "spd", add: 0.2 },
     ],
   }),
-  W("cone", "Dragon Breath", "cone", 16, 0, 2, 0.7, {
+  W("cone", "Flamethrower", "cone", 16, 0, 2, 0.7, {
     dur: 1.5, durCap: 1e9, kb: 0.5, usesQty: false, usesDur: true, usesSpd: false,
     lines: [{ stat: "dmg", add: 4 }, { stat: "size", pct: 0.15 }, { stat: "dur", add: 0.2 }],
   }),
-  W("fireball", "Flare Staff", "fireball", 10, 1, 0.5, 1, {
+  W("fireball", "Flare Launcher", "fireball", 10, 1, 0.5, 1, {
     dur: 2, durCap: 5, speed: 0.5, usesDur: true, usesSpd: true, defaultUnlock: true,
     lines: [{ stat: "dmg", add: 2.5 }, { stat: "size", pct: 0.16 }, { stat: "proj", add: 1 }, { stat: "spd", pct: 0.2 }],
   }),
@@ -241,7 +243,7 @@ export const WEAPONS: WeaponDef[] = [
       { stat: "crit", add: 0.08 }, { stat: "critDmg", add: 0.2 },
     ],
   }),
-  W("lightning", "Arc Staff", "lightning", 7, 1, 1.1, 1, {
+  W("lightning", "Tesla Coil", "lightning", 7, 1, 1.1, 1, {
     defaultUnlock: true,
     bounce: 0, dur: 1, durCap: 1, usesSpd: false,
     lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.2 }, { stat: "proj", add: 1 }, { stat: "bounce", add: 1 }],
@@ -264,7 +266,14 @@ export const WEAPONS: WeaponDef[] = [
       { stat: "critDmg", add: 0.2 }, { stat: "bounce", add: 1 }, { stat: "spd", pct: 0.2 },
     ],
   }),
-  W("scythe", "War Scythe", "scythe", 11, 1, 0.85, 0.8, {
+  W("carbine", "Pulse Carbine", "revolver", 6, 3, 1.05, 0.9, {
+    crit: 0.05, bounce: 0, dur: 1.2, durCap: 5, speed: 2, kb: 0.6, sizeCap: 4, usesDur: true, usesSpd: true,
+    lines: [
+      { stat: "dmg", add: 2.5 }, { stat: "proj", add: 1 }, { stat: "crit", add: 0.1 },
+      { stat: "critDmg", add: 0.2 }, { stat: "bounce", add: 1 }, { stat: "spd", pct: 0.2 },
+    ],
+  }),
+  W("scythe", "Rotor Saw", "scythe", 11, 1, 0.85, 0.8, {
     dur: 0.5, durCap: 0.5, usesSpd: false,
     lines: [{ stat: "dmg", add: 1.5 }, { stat: "size", pct: 0.12 }, { stat: "proj", add: 1 }, { stat: "kb", pct: 0.15 }],
   }),
@@ -291,7 +300,7 @@ export const WEAPONS: WeaponDef[] = [
     dur: 0.5, durCap: 0.5, kb: 2, usesSpd: false, defaultUnlock: true,
     lines: [{ stat: "dmg", add: 2 }, { stat: "size", pct: 0.2 }, { stat: "proj", add: 1 }, { stat: "kb", pct: 0.25 }],
   }),
-  W("tornado", "Gale Charge", "tornado", 8, 1, 0.8, 1, {
+  W("tornado", "Vortex Grenade", "tornado", 8, 1, 0.8, 1, {
     pierce: 99, dur: 1.2, durCap: 5, speed: 20, kb: 3, usesDur: true, usesSpd: true,
     lines: [
       { stat: "dmg", add: 2 }, { stat: "size", pct: 0.14 }, { stat: "proj", add: 1 },

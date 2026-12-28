@@ -1,22 +1,121 @@
+import type { HatDef } from "./data/cosmetics";
+import { uniformMap } from "./uniform";
+import { lineHeight } from "./sim/expedition";
+import { createTown, markTown } from "./town";
+import { labMarkings, labWalls, cable, skybridge, underpass, carriage } from "./expedition-art";
+import { fitOperator, Operator } from "./operator";
+import { makeHat, outfit, updateGear } from "./equipment";
+import { containment } from "./containment";
+import { preferences } from "./preferences";
+import { Tracers } from "./tracers";
+import { supplyBatches, supplyCase } from "./supplies";
+import { BUILT, walker, wraith } from "./bodies";
+import { Armory } from "./armory";
+import { AnimatedCrowd, HUMANOID, swingPose, type Swing } from "./crowd";
+import { bodyOf, CORE, DISTANT_WALKER, GAITS, groundFile, isGhost, KIT, modelFile, VARIANTS, wraithLight } from "./assets";
+import { bossLook, BossRigs, expectedLooks } from "./bosses";
+import { Falls, remainsOf, risen, skinTint, stature } from "./enemies";
+import { outfitOf } from "./outfits";
+import { cloneRig, playAnim } from "./rig";
+import { Strikes } from "./strikes";
+import { gradeWith } from "./tone";
+import { Zones } from "./zones";
+import { arenaRadius, stations, blocks, blocksFor, trees, type Block } from "./sim/yard";
+import { Atmosphere, LOOKS } from "./atmosphere";
+import { ChaseCamera } from "./camera";
+import { floorRadius, floorState, groundMaterial, GroundMesh, Marks, marksSpan, trailMap } from "./ground";
+import { frogMesh, landmark, setUsed, Signals, stir } from "./landmarks";
+import { CONIFER_HEIGHT, conifer, GroundCover, lampPost, lamps, setPiece, vaultWalls, wires } from "./scenery";
+import { facility } from "./facility";
 import * as THREE from "three";
+import { WebGPURenderer, type MeshBasicNodeMaterial } from "three/webgpu";
+import { edgeLight, glow, halo, HitEffects, radioMast, showThrough } from "./effects";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CHALLENGE_BY_ID } from "./data/challenges";
-import { MAP_BY_ID } from "./data/maps";
-import type { GameState } from "./sim/types";
-import { lavaHot, terrainY } from "./sim/game";
+import type { MapId } from "./data/maps";
+import { finalStat } from "./math";
+import type { GameState, Interact } from "./sim/types";
+import { FINAL_RING, GIRTH, SPIT_WINDUP, STRIKE_WINDUP, lavaHot, terrainY, floorY } from "./sim/game";
+import { chart } from "./sim/navigation";
+import { rehearsal } from "./rehearsal";
+import { trails } from "./sim/trails";
+
+function hash2(x: number, y: number, seed: number): number {
+  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 0.013) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+function scaleToHeight(obj: THREE.Object3D, target: number): void {
+  obj.scale.setScalar(1);
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj);
+  const h = box.max.y - box.min.y;
+  if (h > 0.02) obj.scale.setScalar(target / h);
+}
+
+function plantOn(obj: THREE.Object3D, x: number, z: number, y: number): void {
+  obj.position.set(x, y, z);
+  obj.updateWorldMatrix(true, true);
+  const box = new THREE.Box3().setFromObject(obj);
+  if (Number.isFinite(box.min.y)) obj.position.y += y - box.min.y;
+}
+
+const graded = new WeakMap<THREE.Material, Map<number, THREE.Material>>();
+/** Darkens a prop for the night maps. Props that share a material keep sharing the darker one. */
+function nightGrade(obj: THREE.Object3D, amount = 0.42): void {
+  const dim = (raw: THREE.Material) => {
+    let made = graded.get(raw);
+    if (!made) graded.set(raw, made = new Map());
+    let mat = made.get(amount) as THREE.MeshStandardMaterial | undefined;
+    if (mat) return mat;
+    made.set(amount, mat = raw.clone() as THREE.MeshStandardMaterial);
+    if (!mat.color) return mat;
+    mat.color.multiplyScalar(1 - amount * 0.72);
+    mat.color.lerp(new THREE.Color(0x1c221c), amount * 0.42);
+    if ("roughness" in mat) mat.roughness = Math.min(1, (mat.roughness ?? 0.7) + 0.12);
+    if (mat.emissive) mat.emissive.multiplyScalar(1 - amount * 0.4);
+    return mat;
+  };
+  obj.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.material = Array.isArray(o.material) ? o.material.map(dim) : dim(o.material);
+  });
+}
+
+function scatter(seed: number, n: number): number {
+  return hash2(n, n * 0.37, seed);
+}
+
+/** Stands in for the operator if his model never arrives. */
+function standIn(): THREE.Object3D {
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(.35, .8, 4, 8), new THREE.MeshStandardMaterial({ color: 0x3f4a30 }));
+  body.position.y = .8;
+  return body;
+}
 
 export class View {
-  renderer: THREE.WebGLRenderer;
+  renderer: WebGPURenderer;
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(58, 1, 0.1, 240);
+  camera = new THREE.PerspectiveCamera(52, 1, 0.12, 260);
   player: THREE.Group;
-  enemyPool: THREE.Object3D[] = [];
-  bossPool: THREE.Object3D[] = [];
+  private crowds = new Map<string, AnimatedCrowd>();
+  /** A shorter triangle list for walkers in the distance. */
+  private walkerLod?: Uint16Array;
+  private fallbackEnemies: THREE.Mesh[] = [];
+  private bosses?: BossRigs;
+  private frogs = frogMesh();
+  private shadows = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(.7, 14),
+    new THREE.MeshBasicMaterial({ color: 0x050604, transparent: true, depthWrite: false, opacity: .29 }),
+    550,
+  );
+  private shadowTransform = new THREE.Object3D();
   shamblerMat = new THREE.MeshStandardMaterial({
     color: 0x8aa35c,
     roughness: 0.75,
-    emissive: 0x314018,
-    emissiveIntensity: 0.45,
+    emissive: 0x4a6230,
+    emissiveIntensity: 0.7,
   });
   eliteMat = new THREE.MeshStandardMaterial({
     color: 0xc44838,
@@ -24,428 +123,1053 @@ export class View {
     emissive: 0x5a1810,
     emissiveIntensity: 0.5,
   });
-  shotPool: THREE.Mesh[] = [];
-  pickupPool: THREE.Mesh[] = [];
-  props = new THREE.Group();
+  private armory = new Armory(this.scene);
+  private strikes = new Strikes(this.scene);
+  private zones = new Zones(this.scene, this.armory);
+  private tracers = new Tracers(this.scene, this.armory, this.strikes);
+  private pickups = supplyBatches();
+  private pickupMeshes = Object.values(this.pickups);
+  private pickupTransform = new THREE.Object3D();
+  loot = new THREE.Group();
+  interactMesh = new WeakMap<Interact, THREE.Object3D>();
+  private relayRings = new Map<string, THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>>();
   horde = new THREE.Group();
-  bolts = new THREE.Group();
-  orbs = new THREE.Group();
+
+
   lamp: THREE.PointLight;
-  hatMesh: THREE.Mesh | null = null;
+  fill: THREE.DirectionalLight;
+  playerShadow: THREE.Mesh;
+  /** The bright part of the ring at his feet: how much of a slide is left. */
+  private slideRing: THREE.Mesh;
   skinColor = 0x3f4a30;
-  hatColor = 0;
+  hat?: HatDef;
   world = new THREE.Group();
-  ground: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null = null;
-  lava: THREE.Mesh | null = null;
+  private floor?: GroundMesh;
+  private ground?: THREE.Mesh<THREE.BufferGeometry, MeshBasicNodeMaterial>;
+  /** Made for one stage and freed with it. */
+  private paint: (THREE.Texture | THREE.BufferGeometry)[] = [];
+  private atmosphere = new Atmosphere(this.scene, halo);
+  private signals = new Signals();
+  private cover = new GroundCover();
   vaultBuilt = false;
+  private builtStage = 0;
   loader = new GLTFLoader();
   models: Record<string, THREE.Object3D> = {};
-  ready = false;
+  groundMaps: Record<string, THREE.Texture> = {};
+  operatorId = "scout";
+  private rig?: Operator;
+  /** Rejects when the browser cannot draw 3D at all. */
+  readonly started: Promise<unknown>;
+  private files = new Map<string, Promise<void>>();
+  private arrived = new Set<string>();
+  private kits = new Map<MapId, Promise<void>>();
+  /** True while a run is on screen. Shaders are only built ahead of time when nobody is watching. */
+  live = false;
+  private rehearsed = new Set<MapId>();
+  private rehearsals: Promise<void> = Promise.resolve();
+  private rehearsing = 0;
+  private built = 0;
+  animClock = performance.now();
+  readonly chase = new ChaseCamera();
+  private ride = carriage();
+  private scenery: { object: THREE.Object3D; box: THREE.Box3 }[] = [];
+  private sight = new THREE.Ray();
+  private frustum = new THREE.Frustum();
+  private projection = new THREE.Matrix4();
+  private forward = new THREE.Vector3();
+  private enemyBounds = new THREE.Sphere();
+  private hitPoint = new THREE.Vector3();
+  private occlusionBox = new THREE.Box3();
+  private faded = new WeakMap<THREE.Material, THREE.Material>();
+  private slowFrames = 0;
+  private quickFrames = 0;
+  private resolution = 1;
+  private wiped = false;
   hemi: THREE.HemisphereLight;
   sun: THREE.DirectionalLight;
+  private lastHp = 0;
+  private lastXp = 0;
+  private lastSlam = 0;
+  private falls = new Falls();
+  /** Below 1 while a boss goes down. The game loop slows by the same amount. */
+  slowed = 1;
+  /** Seconds the picture has run on since the run ended, so the last blow plays out. */
+  private after = 0;
+  private gait = new WeakMap<GameState["enemies"][number], {x:number;z:number;distance:number;speed:number;swinging:boolean;swungAt:number}>();
+  private effects = new HitEffects(this.scene);
+  /** Each enemy's health last frame, and when it last lit up. */
+  private struck = new WeakMap<GameState["enemies"][number], { hp: number; at: number }>();
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
-    this.renderer.shadowMap.enabled = false;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.7;
+    this.renderer = new WebGPURenderer({ canvas, forceWebGL: new URLSearchParams(location.search).get("renderer") === "webgl", antialias: !preferences.economy && window.devicePixelRatio < 1.5, powerPreference: "high-performance" });
+    gradeWith(this.renderer, 1.44);
     this.player = new THREE.Group();
-    this.scene.add(this.player);
-    for (let i = 0; i < 120; i++) {
-      const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.78, 3, 6), this.shamblerMat);
-      mesh.visible = false;
-      this.enemyPool.push(mesh);
-      this.horde.add(mesh);
+    this.scene.add(this.player, this.ride.trolley);
+    this.playerShadow = new THREE.Mesh(
+      new THREE.CircleGeometry(0.72, 18),
+      new THREE.MeshBasicMaterial({ color: 0x031416, transparent: true, opacity: 0.52 }),
+    );
+    this.playerShadow.rotation.x = -Math.PI / 2;
+    const marker = (width: number, opacity: number) => new THREE.Mesh(new THREE.RingGeometry(.79 - width, .79 + width, 48, 1, Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x70ffe7, side: THREE.DoubleSide, toneMapped: false, transparent: true, opacity }));
+    this.playerShadow.add(marker(.018, .34), this.slideRing = marker(.026, 1));
+    this.scene.add(this.playerShadow);
+    for (const mesh of this.pickupMeshes) {
+      mesh.frustumCulled = false;
+      mesh.count = 0;
     }
-    for (let i = 0; i < 80; i++) {
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
-      mesh.visible = false;
-      this.shotPool.push(mesh);
-      this.bolts.add(mesh);
-    }
-    for (let i = 0; i < 160; i++) {
-      const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.18), new THREE.MeshBasicMaterial({ color: 0x8fd4ff }));
-      mesh.visible = false;
-      this.pickupPool.push(mesh);
-      this.orbs.add(mesh);
-    }
-    this.scene.add(this.horde, this.bolts, this.orbs, this.props, this.world);
-    this.hemi = new THREE.HemisphereLight(0xc5d2b0, 0x3a2c18, 1.05);
-    this.sun = new THREE.DirectionalLight(0xffe2b8, 1.15);
+    this.shadows.frustumCulled = false;
+    this.shadows.count = 0;
+    this.scene.add(this.shadows, this.horde, ...this.pickupMeshes, this.loot, this.world, this.signals.mesh, this.cover.group, this.frogs);
+    this.hemi = new THREE.HemisphereLight(0x9aa494, 0x2a241c, 0.88);
+    this.sun = new THREE.DirectionalLight(0xd0d4c8, 1.28);
     this.sun.position.set(18, 28, 8);
-    this.lamp = new THREE.PointLight(0xffb060, 2.2, 28);
-    this.scene.add(this.hemi, this.sun, this.lamp);
+    this.lamp = new THREE.PointLight(0xffc878, 6.2, 22);
+    this.fill = new THREE.DirectionalLight(0x91cfff, 1.12);
+    this.fill.target = this.sun.target;
+    this.fill.position.set(-10, 16, -14);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.lamp, this.fill);
     this.resize();
     window.addEventListener("resize", () => this.resize());
-    void this.loadModels();
+    this.started = this.renderer.init();
+    this.started.catch(() => { /* deploy() reports it */ });
   }
 
-  async loadModels(): Promise<void> {
-    const names = ["soldier", "zombie", "boss", "chest", "wall", "tower", "barrel", "crate", "grave", "pumpkin", "mask"];
-    for (const name of names) {
-      try {
-        const gltf = await this.loader.loadAsync(`/models/${name}.glb`);
-        this.models[name] = gltf.scene;
-      } catch {
-        /* procedural fallback stays in place */
-      }
-    }
-    if (this.models.soldier) {
-      while (this.player.children.length) this.player.remove(this.player.children[0]);
-      this.hatMesh = null;
-      const body = this.models.soldier.clone(true);
-      body.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false;
-      });
-      this.player.add(body);
-      this.dress(this.skinColor, this.hatColor);
-    }
-    if (this.player.children.length === 0) {
-      const body = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.35, 0.8, 4, 8),
-        new THREE.MeshStandardMaterial({ color: 0x3f4a30 }),
-      );
-      body.position.y = 0.8;
-      const helm = new THREE.Mesh(
-        new THREE.SphereGeometry(0.28, 8, 8),
-        new THREE.MeshStandardMaterial({ color: 0x23261e }),
-      );
-      helm.position.y = 1.45;
-      this.player.add(body, helm);
-    }
-    if (this.models.zombie) {
-      while (this.horde.children.length) this.horde.remove(this.horde.children[0]);
-      this.enemyPool = [];
-      this.bossPool = [];
-      for (let i = 0; i < 120; i++) {
-        const body = this.models.zombie.clone(true);
-        body.visible = false;
-        this.enemyPool.push(body);
-        this.horde.add(body);
-      }
-      if (this.models.boss) {
-        for (let i = 0; i < 8; i++) {
-          const body = this.models.boss.clone(true);
-          body.visible = false;
-          this.bossPool.push(body);
-          this.horde.add(body);
-        }
-      }
-    }
-    this.ready = true;
+  /** How hard it is raining, or how thick the sand is, from 0 to 1. */
+  get weather() { return this.atmosphere.weather; }
+
+  /** False while any map is still using the scene to build its shaders. */
+  isReady(map: MapId): boolean {
+    return this.rehearsed.has(map) && !this.rehearsing;
   }
 
-  dress(skin: number, hat: number): void {
+  /** How far along a map is, from 0 to 1: mostly its files, then its shaders. */
+  progress(map: MapId): number {
+    const wanted = this.wanted(map);
+    return wanted.filter(({ file }) => this.arrived.has(file)).length / wanted.length * .7 + this.built * .3;
+  }
+
+  private wanted(map: MapId): { file: string; get: () => Promise<void> }[] {
+    const { models, ground } = KIT[map];
+    return [
+      ...[...CORE, ...models].map((name) => ({ file: modelFile(name), get: () => this.fetchModel(name) })),
+      ...ground.map((name) => ({ file: groundFile(name), get: () => this.fetchGround(name) })),
+    ];
+  }
+
+  /**
+   * Fetches what a map still needs, so it can be called again at no cost. Rejects if a file is lost after a retry.
+   * `partial` goes ahead without whatever is missing.
+   */
+  async prepare(map: MapId, partial = false): Promise<void> {
+    let kit = this.kits.get(map);
+    if (!kit || partial) {
+      kit = this.gather(map, partial);
+      this.kits.set(map, kit);
+      kit.catch(() => this.kits.delete(map));
+    }
+    await kit;
+    await (this.rehearsals = this.rehearsals.then(() => this.rehearse(map)));
+  }
+
+  /** Draws one of everything behind the menu, so nothing stalls on the first shot or the first boss. */
+  private async rehearse(map: MapId): Promise<void> {
+    if (this.live || this.rehearsed.has(map)) return;
+    this.rehearsing++;
+    try {
+      for (const girth of Object.values(GIRTH)) {
+        chart(map, girth);
+        await pause(0);
+        if (map !== "fog") chart(map, girth, FINAL_RING);
+      }
+      const scenes = rehearsal(map, this.operatorId);
+      for (const [i, g] of scenes.entries()) {
+        this.buildMap(g);
+        this.pose(g);
+        const compiled = this.renderer.compileAsync(this.scene, this.camera, null, ({ loaded, total }) => {
+          this.built = (i + loaded / Math.max(1, total)) / scenes.length;
+        });
+        // A driver that never answers must not lock the player out.
+        await Promise.race([compiled, pause(9000)]);
+        this.renderer.render(this.scene, this.camera);
+        await pause(0);
+      }
+    } catch (error) {
+      console.warn("Shaders will be built during play instead.", error);
+    } finally {
+      this.built = 0;
+      this.rehearsing--;
+      this.rehearsed.add(map);
+    }
+  }
+
+  private async gather(map: MapId, partial: boolean): Promise<void> {
+    await this.started;
+    const results = await Promise.allSettled(this.wanted(map).map(({ file, get }) => {
+      let wait = this.files.get(file);
+      if (!wait) {
+        wait = get().catch(() => pause(700).then(get)).then(() => { this.arrived.add(file); });
+        this.files.set(file, wait);
+        wait.catch(() => this.files.delete(file));
+      }
+      return wait;
+    }));
+    const lost = results.filter((r) => r.status === "rejected").length;
+    if (lost && !partial) throw new Error(`${lost} file${lost > 1 ? "s" : ""} did not arrive.`);
+    this.mountOperator();
+    for (const name of [...CORE, ...KIT[map].models]) {
+      if (!GAITS[name] || this.crowds.has(name) || !this.models[name]) continue;
+      // Baking poses takes a while on a phone. A pause between bodies keeps the menu alive.
+      await pause(0);
+      await this.addCrowd(name);
+    }
+    await this.addVariants(map);
+    if (this.models.trooper) {
+      this.bosses ??= new BossRigs(this.horde, () => cloneRig(this.models.trooper));
+      this.bosses.warm(expectedLooks(map));
+    }
+    if (!this.crowds.has("zombie") && !this.fallbackEnemies.length) {
+      const capsule = new THREE.CapsuleGeometry(.34, .78, 3, 6);
+      for (let i = 0; i < 180; i++) {
+        const mesh = new THREE.Mesh(capsule, this.shamblerMat);
+        mesh.visible = false;
+        this.horde.add(mesh);
+        this.fallbackEnemies.push(mesh);
+      }
+    }
+  }
+
+  private async fetchModel(name: string): Promise<void> {
+    const { scene, animations } = await this.loader.loadAsync(modelFile(name));
+    const heights: Record<string, number> = { trooper: 1.82, zombie: 1.78, ghost: 1.72, mummy: 1.72, scorpion: .78, zribcage: .72 };
+    scene.userData.clips = animations;
+    // The source model is a round toy. Low and long, it reads as something that hunts.
+    if (name === "scorpion") scene.scale.set(1.2, .74, 1.38);
+    if (heights[name]) {
+      scene.updateMatrixWorld(true);
+      const { min, max } = new THREE.Box3().setFromObject(scene);
+      scene.userData.fit = max.y - min.y > .05 ? heights[name] / (max.y - min.y) : 1;
+    }
+    this.models[name] = scene;
+  }
+
+  private async fetchGround(name: string): Promise<void> {
+    const map = await new THREE.TextureLoader().loadAsync(groundFile(name));
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 2;
+    this.groundMaps[name] = map;
+  }
+
+  private async addCrowd(name: string): Promise<void> {
+    const body = this.models[name];
+    const clip = THREE.AnimationClip.findByName(body.userData.clips, GAITS[name]);
+    if (!clip) return;
+    if (name === "zombie") this.walkerLod = await fetch(DISTANT_WALKER).then(async (r) => r.ok ? new Uint16Array(await r.arrayBuffer()) : undefined).catch(() => undefined);
+    this.crowds.set(name, name === "ghost" ? wraith(this.horde, body, clip) : name === "zombie" ? walker(this.horde, body, clip, this.walkerLod)
+      : new AnimatedCrowd(this.horde, name, body, clip));
+  }
+
+  private async addVariants(map: MapId): Promise<void> {
+    const body = this.models.zombie;
+    const clip = body && THREE.AnimationClip.findByName(body.userData.clips, GAITS.zombie);
+    if (!clip) return;
+    for (const name of VARIANTS[map]) {
+      if (this.crowds.has(name)) continue;
+      await pause(0);
+      this.crowds.set(name, BUILT[name](this.horde, body, clip, this.walkerLod));
+    }
+  }
+
+  private dyedMap?: THREE.Texture;
+
+  setOperator(id: string, skin = 0x3f4a30, hat?: HatDef): void {
     this.skinColor = skin;
-    this.hatColor = hat;
-    if (this.player.children.length === 0) return;
-    if (skin !== 0x3f4a30) {
-      this.player.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh || mesh === this.hatMesh) return;
-        const src = mesh.material as THREE.MeshStandardMaterial;
-        if (!src || !("color" in src)) return;
-        const mat = src.clone();
-        mat.color = src.color.clone().lerp(new THREE.Color(skin), 0.45);
-        mesh.material = mat;
-      });
+    this.hat = hat;
+    this.operatorId = id;
+    this.mountOperator();
+  }
+
+  mountOperator(): void {
+    this.player.traverse((part) => {
+      if (part instanceof THREE.Mesh) (part.material as THREE.Material).dispose();
+      if (part instanceof THREE.SkinnedMesh) { part.skeleton.dispose(); part.geometry.dispose(); }
+    });
+    this.dyedMap?.dispose();
+    this.dyedMap = undefined;
+    this.player.clear();
+    this.rig = undefined;
+    if (!this.models.trooper) {
+      this.player.add(standIn());
+      return;
     }
-    if (this.hatMesh) {
-      this.player.remove(this.hatMesh);
-      this.hatMesh = null;
-    }
+    const body = cloneRig(this.models.trooper);
+    body.visible = true;
+    fitOperator(body,this.operatorId);
+    this.rig = new Operator(body);
+    outfit(body,false,this.operatorId,!!this.hat);
+    this.player.add(body);
+    this.dress(this.skinColor, this.hat);
+    showThrough(body);
+  }
+
+  private dress(skin: number, hat?: HatDef): void {
+    this.player.traverse(part => {
+      if (part instanceof THREE.SkinnedMesh && part.material.map) {
+        part.material.map = this.dyedMap ??= uniformMap(part.material.map, skin, this.operatorId);
+      }
+      if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial) part.material = edgeLight(part.material);
+    });
     if (!hat) return;
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.28, 0.22, 8),
-      new THREE.MeshStandardMaterial({ color: hat }),
-    );
-    mesh.position.y = 1.72;
-    this.player.add(mesh);
-    this.hatMesh = mesh;
+    const mesh = makeHat(hat);
+    mesh.renderOrder = 2;
+    (this.player.getObjectByName("Head") ?? this.player).add(mesh);
   }
 
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const density = Math.min(preferences.economy ? 1 : 1.5, window.devicePixelRatio, Math.sqrt((preferences.economy ? 620000 : 1550000) / (w*h)));
+    const floor = preferences.economy ? .72 : 1;
+    this.renderer.setPixelRatio(Math.min(density, Math.max(floor, density * this.resolution)));
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
+    this.wiped = true;
+    this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
   }
 
   buildMap(g: GameState): void {
-    const map = MAP_BY_ID[g.map];
-    const chal = g.challenge ? CHALLENGE_BY_ID[g.challenge] : null;
-    this.scene.background = new THREE.Color(map.sky);
-    this.scene.fog = new THREE.Fog(map.fog, chal?.blind ? 8 : g.inVault ? 16 : g.map === "fog" ? 12 : 22, chal?.blind ? 32 : g.inVault ? 56 : g.map === "fog" ? 54 : 88);
-    if (g.inVault) {
-      this.scene.background = new THREE.Color(0x10141c);
-      this.scene.fog = new THREE.Fog(0x1c2430, 16, 56);
-      this.hemi.color.setHex(0xb4c4d4);
-      this.hemi.groundColor.setHex(0x2c3038);
-      this.hemi.intensity = 1.7;
-      this.sun.color.setHex(0xd4e0ec);
-      this.sun.intensity = 1.35;
-      this.lamp.color.setHex(0xffe0a0);
-      this.lamp.intensity = 4.4;
-    } else if (g.map === "fog") {
-      this.hemi.color.setHex(0x9ab0c4);
-      this.hemi.groundColor.setHex(0x22241e);
-      this.sun.color.setHex(0xc8d4e4);
-      this.sun.intensity = 1.15;
-      this.lamp.color.setHex(0xd4e0f0);
-      this.lamp.intensity = 3.4;
-      this.hemi.intensity = 1.4;
-    } else if (g.map === "dune") {
-      this.hemi.color.setHex(0xa08058);
-      this.hemi.groundColor.setHex(0x322818);
-      this.sun.color.setHex(0xd4b080);
-      this.sun.intensity = 1.2;
-      this.lamp.color.setHex(0xffc878);
-      this.lamp.intensity = 3.4;
-      this.hemi.intensity = 1.4;
-    } else {
-      this.hemi.color.setHex(0x7a8868);
-      this.hemi.groundColor.setHex(0x242018);
-      this.sun.color.setHex(0xd4c0a0);
-      this.sun.intensity = 1.2;
-      this.lamp.color.setHex(0xffc070);
-      this.lamp.intensity = 3.6;
-      this.hemi.intensity = 1.45;
-    }
+    const height = (x: number, z: number) => g.inVault ? 0 : terrainY(g, x, z);
+    const floorY = height(g.px, g.pz);
+    const look = this.atmosphere.set(g.inVault ? "crypt" : g.map, height, !!(g.challenge && CHALLENGE_BY_ID[g.challenge]?.blind));
+    this.hemi.color.setHex(look.sky);
+    this.hemi.groundColor.setHex(look.earth);
+    this.hemi.intensity = look.ambient;
+    this.sun.color.setHex(look.sun);
+    this.sun.intensity = look.sunPower;
+    this.fill.color.setHex(look.fill);
+    this.fill.intensity = look.fillPower;
+    this.lamp.color.setHex(look.lamp);
+    this.lamp.intensity = look.lampPower;
+    this.lamp.distance = look.lampReach;
+    this.fill.position.set(g.px - 10, floorY + 16, g.pz - 14);
+    this.chase.snap();
+    this.scenery.length = 0;
+    this.falls.clear();
+    this.effects.clear();
+    this.lastHp = g.hp;
+    this.lastXp = g.xpGained;
+    this.lastSlam = g.impact?.at ?? 0;
+    this.ground?.geometry.dispose();
+    this.ground?.material.dispose();
+    for (const map of this.paint) map.dispose();
+    this.paint.length = 0;
     while (this.world.children.length) this.world.remove(this.world.children[0]);
+    while (this.loot.children.length) this.loot.remove(this.loot.children[0]);
+    for (const ring of this.relayRings.values()) for (const part of [ring, ...ring.children as typeof ring[]]) {
+      part.geometry.dispose();
+      part.material.dispose();
+    }
+    this.relayRings.clear();
+    this.interactMesh = new WeakMap();
     this.vaultBuilt = g.inVault;
-    const geo = new THREE.PlaneGeometry(200, 200, 56, 56);
-    geo.rotateX(-Math.PI / 2);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      pos.setY(i, g.inVault ? 0 : terrainY(g, pos.getX(i), pos.getZ(i)));
+    this.builtStage = g.stage;
+    const floor = this.floor = new GroundMesh(floorRadius(g.map, g.inVault, this.atmosphere.depth),
+      height, g.inVault ? 4 : g.map === "yard" ? 20.4 : g.map === "dune" ? 17 : 11);
+    const { position, normal } = floor.geometry.attributes;
+    // The sun, sky and fill directions stay fixed throughout a stage.
+    const colors = new Float32Array(position.count * 3);
+    const key = new THREE.Vector3(...look.sunFrom).normalize();
+    const fill = new THREE.Vector3(-10,16,-14).normalize();
+    const n = new THREE.Vector3(), light = new THREE.Color(), contribution = new THREE.Color();
+    for (let i = 0; i < position.count; i++) {
+      const t = Math.max(0, Math.min(1, (position.getY(i) + 5.4) / 10.8));
+      const shade = g.inVault ? 0.96 : 0.62 + t * 0.52;
+      n.fromBufferAttribute(normal,i);
+      light.copy(this.hemi.groundColor).lerp(this.hemi.color,.5+.5*n.y).multiplyScalar(this.hemi.intensity);
+      light.add(contribution.copy(this.sun.color).multiplyScalar(Math.max(0,n.dot(key))*this.sun.intensity));
+      light.add(contribution.copy(this.fill.color).multiplyScalar(Math.max(0,n.dot(fill))*this.fill.intensity));
+      light.multiplyScalar(shade/Math.PI).toArray(colors,i*3);
     }
-    geo.computeVertexNormals();
-    const ground = new THREE.Mesh(
-      geo,
-      new THREE.MeshStandardMaterial({ color: g.inVault ? 0x1a1c22 : map.ground, roughness: 0.96 }),
-    );
-    this.ground = ground;
-    this.world.add(ground);
-    const lavaGeo = new THREE.PlaneGeometry(150, 150, 42, 42);
-    lavaGeo.rotateX(-Math.PI / 2);
-    const lavaPos = lavaGeo.attributes.position;
-    for (let i = 0; i < lavaPos.count; i++) {
-      lavaPos.setY(i, g.inVault ? 0.05 : terrainY(g, lavaPos.getX(i), lavaPos.getZ(i)) + 0.05);
+    floor.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    if (g.inVault) this.world.add(...(g.map==="yard" ? labWalls() : vaultWalls()));
+    else this.raiseRim(g);
+    const marks = new Marks(g.inVault && g.map==="yard" ? 32 : marksSpan(g.map));
+    if(g.inVault && g.map==="yard") labMarkings(marks.c);
+    if (!g.inVault && g.map === "yard") this.buildYard(g, marks);
+    else if (!g.inVault) {
+      this.buildLayoutProps(g);
+      this.markOpenGround(g, marks);
     }
-    lavaGeo.computeVertexNormals();
-    const lava = new THREE.Mesh(
-      lavaGeo,
-      new THREE.MeshBasicMaterial({ color: 0xc45a12, transparent: true, opacity: 0.72 }),
-    );
-    lava.visible = false;
-    this.lava = lava;
-    this.world.add(lava);
-    const wallModel = this.models.wall;
-    const ring = g.inVault ? 16 : 42;
-    const walls = g.inVault ? 16 : 22;
-    for (let i = 0; i < walls; i++) {
-      const a = (i / walls) * Math.PI * 2;
-      const x = Math.cos(a) * ring;
-      const z = Math.sin(a) * ring;
-      if (wallModel) {
-        const wall = wallModel.clone(true);
-        wall.position.set(x, g.inVault ? 0 : terrainY(g, x, z), z);
-        wall.rotation.y = a;
-        this.world.add(wall);
-      } else {
-        const wall = new THREE.Mesh(
-          new THREE.BoxGeometry(6.2, 3.4, 1.1),
-          new THREE.MeshStandardMaterial({ color: 0x3a3428 }),
-        );
-        wall.position.set(x, (g.inVault ? 0 : terrainY(g, x, z)) + 1.7, z);
-        wall.rotation.y = a;
-        this.world.add(wall);
-      }
+    const stamp = marks.texture();
+    const posts = g.inVault ? [] : lamps(g.map).filter(({ x, z }) => g.interact.every((it) => Math.hypot(it.x - x, it.z - z) > 2.4));
+    for (const lamp of posts) {
+      this.world.add(lampPost(g.map, lamp, height(lamp.x, lamp.z) - .06));
+      if (!lamp.from || !posts.includes(lamp.from)) continue;
+      const line = wires(lamp.from, lamp, height);
+      this.paint.push(line.geometry);
+      this.world.add(line);
     }
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + 0.3;
-      const x = Math.cos(a) * (g.inVault ? 13 : 18);
-      const z = Math.sin(a) * (g.inVault ? 13 : 22);
-      const src = i % 3 === 0 ? this.models.barrel : i % 3 === 1 ? this.models.crate : this.models.tower;
-      if (!src) continue;
-      const p = src.clone(true);
-      p.position.set(x, g.inVault ? 0 : terrainY(g, x, z), z);
-      this.world.add(p);
+    const trails = !g.inVault ? trailMap(g.map, g.seed, posts) : undefined;
+    this.paint.push(stamp, ...trails ? [trails] : []);
+    const photo = this.groundMaps[g.map === "yard" ? "asphalt" : g.map] ?? null;
+    this.ground = new THREE.Mesh(floor.geometry, groundMaterial(g.map, g.inVault, photo,
+      { lamp: this.lamp, marks: stamp, trails, cover: this.groundMaps.yard, haze: new THREE.Color(look.haze) }));
+    this.ground.userData.camSkip = true;
+    this.ground.frustumCulled = false;
+    this.world.add(this.ground);
+    this.cover.build(g.inVault ? "crypt" : g.map, g.seed, height);
+    for (const object of this.world.children) {
+      if (object.userData.camSkip) continue;
+      object.updateMatrixWorld(true);
+      object.traverse(node => { node.matrixAutoUpdate = false; });
+      this.scenery.push({ object, box: new THREE.Box3().setFromObject(object) });
     }
   }
 
-  sync(g: GameState): void {
-    if (this.vaultBuilt !== g.inVault) this.buildMap(g);
-    const lavaOn = lavaHot(g);
-    if (this.ground) {
-      const map = MAP_BY_ID[g.map];
-      this.ground.material.color.setHex(g.inVault ? 0x1a1c22 : map.ground);
-    }
-    if (this.lava) this.lava.visible = lavaOn;
-    this.player.position.set(g.px, g.py, g.pz);
-    this.player.rotation.y = g.yaw;
-    this.lamp.position.set(g.px, g.py + 3.2, g.pz);
-    this.camera.position.set(g.px - Math.sin(g.yaw) * 8.2, g.py + 6.4, g.pz - Math.cos(g.yaw) * 8.2);
-    this.camera.lookAt(g.px, g.py + 1.15, g.pz);
+  private mast = radioMast();
 
-    const live = [...g.enemies.filter((e) => e.hp > 0)].sort((a, b) => {
+  /** The wall around an open map. Each segment is stretched to meet the next. */
+  private raiseRim(g: GameState): void {
+    const { map } = g;
+    const main = map === "dune" ? this.models.dune_sandbag : map === "fog" ? this.models.fog_fence : this.models.yard_barricade;
+    const ring = arenaRadius(map) + 2;
+    const count = Math.max(48, Math.ceil((Math.PI * 2 * ring) / 6.2));
+    const want = ((Math.PI * 2 * ring) / count) * 1.08;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2, x = Math.cos(a) * ring, z = Math.sin(a) * ring;
+      const source = map === "dune" && i % 3 === 2 ? this.models.dune_barrier ?? main : main;
+      if (!source) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(want, 3.4, 1.1), new THREE.MeshLambertMaterial({ color: 0x3a3428 }));
+        wall.position.set(x, terrainY(g, x, z) + 1.7, z);
+        wall.rotation.y = a + Math.PI / 2;
+        this.world.add(wall);
+        continue;
+      }
+      const wall = source.clone(true);
+      scaleToHeight(wall, map === "dune" ? 1.35 : map === "fog" ? 2.3 : 2.8);
+      wall.updateWorldMatrix(true, true);
+      const size = new THREE.Box3().setFromObject(wall).getSize(new THREE.Vector3());
+      const alongX = size.x >= size.z, span = Math.max(size.x, size.z);
+      if (span > .05) wall.scale[alongX ? "x" : "z"] *= want / span;
+      wall.rotation.y = alongX ? a + Math.PI / 2 : a;
+      plantOn(wall, x, z, terrainY(g, x, z));
+      nightGrade(wall, map === "fog" ? .62 : .48);
+      this.world.add(wall);
+    }
+  }
+
+  /** Sits a set piece on the slope: walls follow the ground, wrecks lean with it, and buildings stand plumb. */
+  private placePiece(g: GameState, b: Block): void {
+    const piece = setPiece(b, g.map);
+    if (!piece) return;
+    const ground = (x: number, z: number) => terrainY(g, x, z);
+    if (b.kind === "adobe" || b.kind === "nave") {
+      piece.geometry = piece.geometry.clone();
+      this.paint.push(piece.geometry);
+      const { position } = piece.geometry.attributes;
+      for (let i = 0; i < position.count; i++) position.setY(i, position.getY(i) + ground(b.x + position.getX(i), b.z + position.getZ(i)) - .05);
+      piece.geometry.computeBoundingBox();
+      piece.position.set(b.x, 0, b.z);
+    } else if (["hull", "wing", "truck", "slab", "tent", "crates"].includes(b.kind)) {
+      const w = b.width / 2, d = b.depth / 2;
+      const lean = new THREE.Vector3((ground(b.x - w, b.z) - ground(b.x + w, b.z)) / b.width, 1, (ground(b.x, b.z - d) - ground(b.x, b.z + d)) / b.depth);
+      piece.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), lean.normalize());
+      piece.position.set(b.x, (ground(b.x - w, b.z) + ground(b.x + w, b.z) + ground(b.x, b.z - d) + ground(b.x, b.z + d)) / 4 - .08, b.z);
+    } else {
+      let low = ground(b.x, b.z);
+      for (const i of [-.5, .5]) for (const j of [-.5, .5]) low = Math.min(low, ground(b.x + i * b.width, b.z + j * b.depth));
+      piece.position.set(b.x, low - .05, b.z);
+    }
+    this.world.add(piece);
+  }
+
+  private buildLayoutProps(g: GameState): void {
+    const night = g.map === "fog" ? 0.5 : 0.42;
+    const placeOne = (name: string, x: number, z: number, height: number, yaw = 0, grade = night) => {
+      const src = this.models[name];
+      if (!src) return;
+      const obj = src.clone(true);
+      scaleToHeight(obj, height);
+      obj.rotation.y = yaw;
+      plantOn(obj, x, z, terrainY(g, x, z) - 0.04);
+      nightGrade(obj, grade);
+      this.world.add(obj);
+    };
+    const tile = (name: string, b: Block, height: number) => {
+      const src = this.models[name];
+      if (!src) return;
+      const alongX = b.width >= b.depth;
+      const len = alongX ? b.width : b.depth;
+      const probe = src.clone(true);
+      scaleToHeight(probe, height);
+      probe.updateMatrixWorld(true);
+      const size = new THREE.Box3().setFromObject(probe).getSize(new THREE.Vector3());
+      const segLen = Math.max(0.5, size.x);
+      const n = Math.max(1, Math.round(len / segLen));
+      for (let i = 0; i < n; i++) {
+        const t = ((i + .5)/n - .5) * len;
+        const obj = src.clone(true);
+        scaleToHeight(obj, height);
+        obj.scale.x *= len / (n * segLen);
+        obj.rotation.y = alongX ? 0 : Math.PI / 2;
+        const x = alongX ? b.x + t : b.x;
+        const z = alongX ? b.z : b.z + t;
+        plantOn(obj, x, z, terrainY(g, x, z) - 0.04);
+        nightGrade(obj, night);
+        this.world.add(obj);
+      }
+    };
+    let i = 0;
+    for (const b of blocksFor(g.map)) {
+      i++;
+      switch (b.kind) {
+        case "sandbag": tile("dune_sandbag", b, 1.35); break;
+        case "fence": tile("fog_fence", b, 2.3); break;
+        case "grave": placeOne("fog_gravecluster", b.x, b.z, 1.25, i * 0.7); break;
+        case "cactus": placeOne("dune_cactus", b.x, b.z, 2.3, i * 1.3); break;
+        case "stone": placeOne("rubble", b.x, b.z, 0.95, i * 0.9); break;
+        case "pine": placeOne("fog_deadpine", b.x, b.z, 4.6, i * 1.1); break;
+        case "arch": case "prop": break; // these stand under the landmarks below
+        default: this.placePiece(g, b);
+      }
+    }
+    if (g.map === "dune") {
+      placeOne("dune_aqueduct", -24, 24, 4.7);
+      placeOne("watertower", 18, -22, 9.2);
+    }
+    if (g.map === "fog") placeOne("fog_cryptdoor", 11, -6, 4.0, -2.5, 0.45);
+  }
+
+  private markOpenGround(g: GameState, marks: Marks): void {
+    const { c } = marks;
+    const dust = g.map === "dune";
+    // Contact shade around every solid, and wheel ruts down the main tracks.
+    for (const b of blocksFor(g.map)) {
+      const reach = Math.max(b.width, b.depth) / 2 + 1.6;
+      if (b.kind === "sandbag" || b.kind === "fence") {
+        c.fillStyle = dust ? "#1d120866" : "#060c0d70";
+        c.fillRect(b.x - b.width / 2 - .4, b.z - b.depth / 2 - .5, b.width + .8, b.depth + 1);
+      } else marks.pool(b.x, b.z, reach, dust ? "#1d1208e0" : "#050a0bdc");
+    }
+    if (dust) for (const { half, points } of trails.dune) for (const side of [-.72, .72]) {
+      const rut = points.map(([x, z], i): [number, number] => {
+        const [ax, az] = points[Math.max(0, i - 1)], [bx, bz] = points[Math.min(points.length - 1, i + 1)];
+        const len = Math.hypot(bx - ax, bz - az) || 1;
+        return [x - (bz - az) / len * side * half * .55, z + (bx - ax) / len * side * half * .55];
+      });
+      marks.line(rut, .42, "#2a1a0c57");
+    }
+    for (let i = 0; i < 90; i++) {
+      const a = i * 2.39996, r = 8 + Math.sqrt(scatter(g.seed, i + 430)) * (arenaRadius(g.map) - 12);
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      marks.pool(x, z, .8 + scatter(g.seed, i + 71) * 1.6, dust ? "#3c0d07a8" : "#2d0709b8");
+      c.fillStyle = dust ? "#3a0b06a0" : "#2c0608b0";
+      for (let j = 0; j < 9; j++) {
+        const d = scatter(g.seed, i * 9 + j + 900), turn = j * 2.39;
+        c.beginPath();
+        c.arc(x + Math.cos(turn) * d * 2.1, z + Math.sin(turn) * d * 1.5, .05 + (1 - d) * .15, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    for (const it of g.interact) {
+      if (it.kind === "charge") marks.pool(it.x, it.z, 4, "#09988acc");
+      if (it.kind === "bossportal") marks.pool(it.x, it.z, 5.5, "#7a1408c4");
+    }
+  }
+
+  private buildYard(g: GameState, marks: Marks) {
+    const { c } = marks;
+    const pool = marks.pool.bind(marks);
+    const place = (name: string, x: number, z: number, height: number, yaw = 0) => {
+      const obj = this.models[name]?.clone(true);
+      if (!obj) return;
+      scaleToHeight(obj,height);
+      obj.rotation.y = yaw;
+      plantOn(obj,x,z,terrainY(g,x,z)-.06);
+      this.world.add(obj);
+      pool(x,z,Math.max(1.6,height*1.35),"#010512f5");
+      return obj;
+    };
+    const beacon = (x: number,z: number) => {
+      const light = glow(0xff5424, 1.5);
+      light.position.set(x,terrainY(g,x,z)+.48,z);
+      this.world.add(light);
+      pool(x,z,2.7,"#da45129c");
+    };
+    for(const {x,z,color} of stations) {
+      for(const s of [-1,1]) pool(x+s*9,z-3,6,color+"99");
+    }
+    this.world.add(...containment());
+    this.world.add(...createTown(g.seed).children, skybridge(), ...underpass(g.seed), cable(z=>terrainY(g,0,z)));
+    markTown(c);
+    c.fillStyle="#040e1ba8";
+    c.fillRect(48,-5.4,14,10.8);
+    for (const block of blocks) {
+      if (block.roof != null) continue;
+      const {x,z,width,depth,kind} = block;
+      if (kind === "wall" || (kind === "prop" && Math.abs(z) > 12)) {
+        this.world.add(...facility(block));
+        if (z === -34) pool(x,z-1,4,x < 0 ? "#a0131cbc" : "#119d99bc");
+        if (z === -27) pool(x,z-1,3,"#6dc8cf8f");
+      } else if (kind === "prop") {
+        if (z < 0) {
+          const side = Math.sign(x);
+          place("crate",x-.2*side,z,1.15,.12);
+          place("barrel",x-1.5*side,z,1.25);
+          place("crate",x+1.3*side,z,.9,-.08);
+        }
+      } else {
+        this.world.add(...facility(block));
+        pool(x,z,3.8,"#010810c9");
+      }
+      c.fillStyle = "#03091691";
+      c.fillRect(x-width/2-.45,z-depth/2-.8,width+.6,depth+1);
+    }
+    for (const side of [-1,1]) {
+      for (const z of [-40,-12,12,36]) beacon(side*4.4,z-.7);
+      for (const z of [14,19,24]) beacon(side*4.35,z);
+      for (const x of [-34,-12,12,34]) beacon(x,side*3.9);
+      const tower = this.mast.clone();
+      const x = side*9, z = 29;
+      tower.scale.set(.86,1,.86);
+      tower.position.set(x,terrainY(g,x,z)+.48,z);
+      this.world.add(tower);
+      pool(x,z,4,"#00030cef");
+    }
+    for (const [i, { x, z, height }] of trees.entries()) {
+      const tree = conifer(i);
+      tree.scale.setScalar(height / CONIFER_HEIGHT);
+      tree.rotation.y = x * 7 + z;
+      tree.position.set(x, terrainY(g, x, z) - .06, z);
+      this.world.add(tree);
+      pool(x, z, height * .62, "#010512f5");
+    }
+    c.save();
+    c.rotate(Math.PI);
+    c.textAlign = "center";
+    c.font = "900 1.7px sans-serif";
+    for (const [label, z] of [["RELAY", -25], ["SUMP", 28]] as const) {
+      c.fillStyle = "#172733";
+      c.fillRect(-3.65,z-1.6,7.3,2);
+      c.fillStyle = "#f4d396";
+      c.fillText(label,0,z,6);
+    }
+    c.restore();
+    for (const it of g.interact) {
+      if (it.kind === "charge") pool(it.x,it.z,4,"#09988acc");
+    }
+    for (let i=0;i<42;i++) {
+      const x = (scatter(g.seed,i+430)-.5)*75;
+      const z = (scatter(g.seed,i+620)-.5)*75;
+      if (Math.hypot(x,z)<4) continue;
+      pool(x,z,1.3,"#4f0608c9");
+      c.fillStyle = "#50060cc2";
+      for (let j=0;j<20;j++) {
+        const d = scatter(g.seed, i*20+j);
+        const a = j*2.39;
+        c.beginPath();
+        c.arc(x+Math.cos(a)*d*1.6,z+Math.sin(a)*d,.04+(.95-d)*.13,0,Math.PI*2);
+        c.fill();
+      }
+    }
+  }
+
+  private updateVisibility(object: THREE.Object3D, box: THREE.Box3, origin: THREE.Vector3) {
+    const wall = object.userData.wall as THREE.Plane | undefined;
+    if (wall) {
+      object.visible = wall.distanceToPoint(this.camera.position) > 0;
+      return;
+    }
+    object.visible = this.frustum.intersectsBox(box) && box.distanceToPoint(origin) <= this.atmosphere.depth;
+    if (!object.visible) return;
+    this.occlusionBox.copy(box).expandByScalar(.55);
+    this.occlusionBox.min.z = box.min.z;
+    const hit = this.sight.intersectBox(this.occlusionBox, this.hitPoint);
+    const obscures = !!hit && hit.distanceToSquared(this.camera.position) < this.camera.position.distanceToSquared(origin);
+    if (object.userData.overhead) {
+      object.visible = !obscures;
+      return;
+    }
+    if (obscures === !!object.userData.obscures) return;
+    object.userData.obscures = obscures;
+    const fade = (source: THREE.Material) => {
+      let mat = this.faded.get(source);
+      if (!mat) {
+        mat = source.clone();
+        mat.transparent = true;
+        mat.opacity = .11;
+        mat.depthWrite = false;
+        this.faded.set(source,mat);
+      }
+      return mat;
+    };
+    object.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      if (obscures) {
+        node.userData.solid = node.material;
+        node.material = Array.isArray(node.material) ? node.material.map(fade) : fade(node.material);
+      } else {
+        node.material = node.userData.solid;
+        delete node.userData.solid;
+      }
+    });
+  }
+
+  /** Tracks how far an enemy has really walked, which drives its stride. Returns its smoothed speed. */
+  private pace(e: GameState["enemies"][number], dt: number): number {
+    let gait = this.gait.get(e);
+    if (!gait) this.gait.set(e, gait = { x: e.x, z: e.z, distance: 0, speed: e.speed, swinging: false, swungAt: -9 });
+    const moved = Math.hypot(e.x - gait.x, e.z - gait.z);
+    gait.distance += moved;
+    gait.speed += (moved / dt - gait.speed) * Math.min(1, dt * 8);
+    gait.x = e.x;
+    gait.z = e.z;
+    return gait.speed;
+  }
+
+  /** Where this enemy is in a contact blow. A stun cuts the swing short, with nothing to recover from. */
+  private swing(e: GameState["enemies"][number], t: number): Swing {
+    const gait = this.gait.get(e)!;
+    const swinging = e.strikeT > 0;
+    if (gait.swinging && !swinging && e.stunT <= 0) gait.swungAt = t;
+    gait.swinging = swinging;
+    return swingPose(e.strikeT, STRIKE_WINDUP, t - gait.swungAt);
+  }
+
+  sync(g: GameState): void {
+    this.pose(g);
+    this.renderer.render(this.scene, this.camera);
+    this.wiped = false;
+  }
+
+  /** Resizing wipes the canvas. Behind a panel nothing else would draw it again. */
+  repaint(g: GameState): void {
+    if (this.wiped) this.sync(g);
+  }
+
+  /** Moves everything to where the simulation says it is. */
+  private pose(g: GameState): void {
+    if (this.vaultBuilt !== g.inVault || this.builtStage !== g.stage) this.buildMap(g);
+    const now = performance.now();
+    const frameMs = now - this.animClock;
+    this.slowFrames = frameMs > (preferences.economy ? 42 : 22) ? this.slowFrames + 1 : 0;
+    this.quickFrames = frameMs < (preferences.economy ? 35 : 18) ? this.quickFrames + 1 : 0;
+    if ((this.slowFrames >= 8 && this.resolution > 0.62) || (this.quickFrames >= 150 && this.resolution < 1)) {
+      this.resolution = THREE.MathUtils.clamp(this.resolution + (this.slowFrames ? -0.15 : 0.1), 0.62, 1);
+      this.slowFrames = this.quickFrames = 0;
+      this.resize();
+    }
+    const dt = Math.min(0.08, Math.max(0.001, frameMs / 1000)) * this.slowed;
+    this.animClock = now;
+    this.after = g.over ? this.after + dt : 0;
+    this.player.position.set(g.px, g.py, g.pz);
+    const {trolley,tether}=this.ride;
+    trolley.visible=!!g.riding;
+    if(g.riding) {
+      const rail=lineHeight(z=>terrainY(g,0,z),g.pz);
+      trolley.position.set(0,rail,g.pz);
+      tether.scale.y=rail-g.py-1.28;
+    }
+    this.player.rotation.y = g.yaw;
+    this.player.scale.setScalar(1);
+    const pace = Math.hypot(g.vx, g.vz);
+    const body = this.player.children[0];
+    this.rig?.restore();
+    const down = g.overlay.kind === "dead";
+    if (body) playAnim(body, down ? "idle" : !g.grounded ? "jump" : pace > 6.4 ? "run" : pace > 0.35 ? "walk" : "idle", dt);
+    if (down) this.rig?.collapse(dt);
+    const muzzle = this.rig && !down ? updateGear(this.rig, g, dt) : undefined;
+    const ground = terrainY(g, g.px, g.pz);
+    const surface = floorY(g,g.px,g.pz);
+    const air = Math.max(0, g.py - surface);
+    this.playerShadow.position.set(g.px, surface + 0.07, g.pz);
+    this.playerShadow.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), new THREE.Vector3(
+      terrainY(g, g.px-.5, g.pz) - terrainY(g, g.px+.5, g.pz), 1,
+      terrainY(g, g.px, g.pz-.5) - terrainY(g, g.px, g.pz+.5)).normalize());
+    if (surface > ground) this.playerShadow.rotation.set(-Math.PI/2,0,0);
+    this.playerShadow.scale.setScalar(Math.max(0.55, 1 - air * 0.18));
+    this.slideRing.geometry.setDrawRange(0, Math.round(g.slide * 48) * 6);
+    this.lamp.position.set(g.px, g.py + 4.4, g.pz);
+    const [sx, sy, sz] = LOOKS[g.inVault ? "crypt" : g.map].sunFrom;
+    this.sun.position.set(g.px + sx, ground + sy, g.pz + sz);
+    this.sun.target.position.set(g.px, ground, g.pz);
+    this.sun.target.updateMatrixWorld();
+    if (g.hp < this.lastHp) this.chase.knock(.42 + Math.min(.5, (this.lastHp - g.hp) / Math.max(1, finalStat("maxHp", g.stats.maxHp)) * 3));
+    this.lastHp = g.hp;
+    if (g.impact && g.impact.at !== this.lastSlam) {
+      this.lastSlam = g.impact.at;
+      this.chase.knock(.62);
+      this.chase.land(.75);
+    }
+    const boss = g.enemies.some(e => e.boss && e.hp > 0 && (e.x - g.px) ** 2 + (e.z - g.pz) ** 2 < 34 ** 2);
+    this.chase.update(this.camera, g, (x, z) => terrainY(g, x, z), dt, { shake: preferences.shake, sliding: g.sliding, boss, now, over: g.over });
+    const from = new THREE.Vector3(g.px, g.py + 1.35, g.pz);
+    this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse), this.camera.coordinateSystem);
+    if (g.map === "yard" && !g.inVault) this.atmosphere.yard(g, this, floorState.yardLight.value);
+    if (g.map === "dune") this.atmosphere.dune(g, this);
+    this.floor?.cull(this.frustum, this.camera.position, this.camera.getWorldDirection(this.forward), this.atmosphere.depth);
+    this.atmosphere.update(this.camera, g.px, ground, g.pz, g.phase === "bossmap" && !g.inVault, preferences.effects && !preferences.economy);
+    this.cover.update(g.px, ground, g.pz, preferences.effects && !g.inVault);
+    floorState.ring.value = g.phase === "bossmap" && !g.inVault ? 1 : 0;
+    // The Burn Grid floor glows for a second before it burns.
+    const beat = g.stageT % 8;
+    floorState.heat.value = lavaHot(g) ? 1 : g.challenge && CHALLENGE_BY_ID[g.challenge]?.lava && beat > 4 ? (beat - 4) * .55 : 0;
+    this.sight.origin.copy(this.camera.position);
+    this.sight.direction.subVectors(from, this.camera.position).normalize();
+    for (const {object, box} of this.scenery) this.updateVisibility(object, box, from);
+    this.fill.position.set(g.px - 10, ground + 16, g.pz - 14);
+
+    const live = g.enemies.filter(e => {
+      if (e.hp <= 0) return false;
+      const bounds = this.enemyBounds;
+      bounds.center.set(e.x, e.y + 1, e.z);
+      bounds.radius = e.boss ? 4 : 1.8;
+      return this.frustum.intersectsSphere(bounds);
+    });
+    if (live.length > 640) live.sort((a, b) => {
       const da = (a.x - g.px) ** 2 + (a.z - g.pz) ** 2;
       const db = (b.x - g.px) ** 2 + (b.z - g.pz) ** 2;
       return da - db;
     });
-    const bosses = this.bossPool.length ? live.filter((e) => e.boss) : [];
-    const rest = this.bossPool.length ? live.filter((e) => !e.boss) : live;
-    const place = (mesh: THREE.Object3D, e: (typeof live)[number] | undefined) => {
-      if (!e) {
-        mesh.visible = false;
-        return;
-      }
-      mesh.visible = true;
-      if ((mesh as THREE.Mesh).isMesh) {
-        (mesh as THREE.Mesh).material = e.elite || e.boss || e.miniboss ? this.eliteMat : this.shamblerMat;
-        mesh.position.set(e.x, e.y + 0.75, e.z);
-      } else {
-        mesh.position.set(e.x, e.y, e.z);
-        mesh.rotation.y = Math.atan2(g.px - e.x, g.pz - e.z);
-      }
-      const s = (e.boss ? 1.55 : e.miniboss ? 1.7 : e.elite ? 1.3 : 1) * (g.challenge ? (CHALLENGE_BY_ID[g.challenge]?.enemySize ?? 1) : 1);
-      mesh.scale.setScalar(s);
+    type LiveEnemy = (typeof live)[number];
+    /** How brightly a hit still shows, from 1 to 0. Steady damage makes a body flicker. It never leaves one white. */
+    const flashing = (e: LiveEnemy) => {
+      let hit = this.struck.get(e);
+      if (!hit) this.struck.set(e, hit = { hp: e.hp, at: -1e9 });
+      if (e.hp < hit.hp - .01 && now - hit.at > 280) hit.at = now;
+      hit.hp = e.hp;
+      return Math.max(0, 1 - (now - hit.at) / 130);
     };
-    this.enemyPool.forEach((mesh, i) => place(mesh, rest[i]));
-    this.bossPool.forEach((mesh, i) => place(mesh, bosses[i]));
-
-    this.shotPool.forEach((mesh, i) => {
-      const shot = g.shots[i];
-      const bolt = shot ? undefined : g.bolts[i - g.shots.length];
-      mesh.visible = Boolean(shot ?? bolt);
-      if (shot) mesh.position.set(shot.x, shot.y, shot.z);
-      else if (bolt) mesh.position.set(bolt.x, terrainY(g, bolt.x, bolt.z) + 1.1, bolt.z);
-    });
-
-    this.pickupPool.forEach((mesh, i) => {
-      const p = g.pickups[i];
-      mesh.visible = Boolean(p);
-      if (p) {
-        mesh.position.set(p.x, terrainY(g, p.x, p.z) + 0.45, p.z);
-        const mat = mesh.material as THREE.MeshBasicMaterial;
-        mat.color.setHex(p.kind === "gold" ? 0xe0c040 : p.kind === "power" ? 0xff6a3a : p.kind === "borgar" ? 0xc45a2a : 0x8fd4ff);
+    const cam = this.camera.position;
+    const ax = g.px - cam.x, az = g.pz - cam.z;
+    const span2 = ax*ax + az*az || 1;
+    const obscures = (e: LiveEnemy) => {
+      const along = ((e.x-cam.x)*ax + (e.z-cam.z)*az) / span2;
+      return !e.boss && along > .08 && along < .88 &&
+        (e.x-cam.x-ax*along)**2 + (e.z-cam.z-az*along)**2 < 1.44;
+    };
+    this.shadows.count = 0;
+    const shade = this.shadowTransform;
+    const up = new THREE.Vector3(0,0,1);
+    const normal = new THREE.Vector3();
+    const slope = (x: number, z: number) => normal.set(terrainY(g,x-.5,z)-terrainY(g,x+.5,z), 1,
+      terrainY(g,x,z-.5)-terrainY(g,x,z+.5)).normalize();
+    const shadow = (e: LiveEnemy, hover: number) => {
+      if (this.shadows.count >= this.shadows.instanceMatrix.count) return;
+      shade.position.set(e.x, terrainY(g, e.x, e.z) + 0.05, e.z);
+      shade.quaternion.setFromUnitVectors(up,slope(e.x,e.z));
+      shade.scale.setScalar(e.elite ? 1.12 : hover ? 0.72 : 0.92);
+      shade.updateMatrix();
+      this.shadows.setMatrixAt(this.shadows.count++, shade.matrix);
+    };
+    for (const crowd of this.crowds.values()) crowd.begin();
+    const light = new THREE.Color(), spark = new THREE.Color().setHex(0xffc991).multiplyScalar(2.4);
+    // A body about to land a blow warms to amber.
+    const tell = new THREE.Color().setHex(0xffa024).multiplyScalar(1.5), venom = new THREE.Color().setHex(0xb4ff2e).multiplyScalar(1.7);
+    let fallbackCount = 0;
+    this.bosses?.begin();
+    this.frogs.count = 0;
+    for (const e of live) {
+      const dist = (e.x-cam.x)**2 + (e.z-cam.z)**2;
+      if (dist <= 1.7**2 || dist >= 45**2) continue;
+      const floor = terrainY(g, e.x, e.z), rise = risen(g, e);
+      if (rise < 1 && (e.boss || g.realT - e.born < .1 && !this.gait.has(e))) this.effects.emerge(e.x, floor, e.z, e.boss ? 2 : e.miniboss ? 1.6 : 1, g.map);
+      const flash = flashing(e);
+      const elite = e.elite || e.miniboss;
+      const ghost = e.ally || isGhost(e.kind);
+      const yaw = Math.atan2(g.px-e.x,g.pz-e.z);
+      // The dead climb out of the ground. Anything that floats or hops grows into view instead.
+      const buried = ghost || e.kind === "frog" ? 0 : (1 - rise) * (e.boss ? 3.6 : e.miniboss ? 2.6 : 1.75);
+      const scale = stature(g, e) * (ghost || e.kind === "frog" ? .15 + .85 * rise : 1);
+      if (e.ally) light.setHex(0x3dffb4).multiplyScalar(.7);
+      else if (elite) light.setHex(0xff3208).multiplyScalar(.66);
+      else if (ghost) light.setHex(wraithLight(e.kind));
+      else light.setHex(skinTint(e.kind)).multiplyScalar(.6);
+      if (!e.ally) light.lerp(spark, flash);
+      if (e.kind === "frog") {
+        const hop = Math.abs(Math.sin(g.realT * 7 + e.id));
+        shade.position.set(e.x, e.y + hop * .7, e.z);
+        shade.rotation.set(-.3 * Math.cos(g.realT * 7 + e.id), yaw + Math.PI, 0, "YXZ");
+        shade.scale.setScalar(scale / .92);
+        shade.updateMatrix();
+        this.pace(e, dt);
+        if (this.frogs.count < this.frogs.instanceMatrix.count) this.frogs.setMatrixAt(this.frogs.count++, shade.matrix);
+        shadow(e, hop);
+        continue;
       }
-    });
-
-    this.props.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh || !mesh.userData.owned) return;
-      mesh.geometry.dispose();
-      const mat = mesh.material;
-      if (Array.isArray(mat)) mat.forEach((row) => row.dispose());
-      else mat.dispose();
-    });
-    this.props.clear();
-    for (const z of g.zones) {
-      if (z.kind !== "hazard" && z.kind !== "lift" && z.kind !== "tornado" && z.kind !== "lamp") continue;
-      const color = z.kind === "hazard" ? 0x8f1d1d : z.kind === "lamp" ? 0xe8d48a : 0xb8c4d0;
-      const mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(z.r * 0.35, z.r, z.kind === "hazard" ? 0.12 : 3.4, 10),
-        new THREE.MeshStandardMaterial({
-          color,
-          emissive: z.kind === "hazard" ? 0x4a1010 : z.kind === "lamp" ? 0x8a7020 : 0x3a4858,
-          transparent: true,
-          opacity: 0.55,
-        }),
-      );
-      mesh.position.set(z.x, terrainY(g, z.x, z.z) + (z.kind === "hazard" ? 0.08 : 1.7), z.z);
-      mesh.userData.owned = true;
-      this.props.add(mesh);
+      const costume = e.boss || e.miniboss ? bossLook(e, g.map) : null;
+      if (this.bosses && (e.boss || e.miniboss)) this.bosses.mark(e.x, floor + .09, e.z, slope(e.x, e.z), e.boss ? 2.1 : 1.45, g.realT);
+      if (this.bosses && costume) {
+        const boss = this.bosses.take(costume);
+        shadow(e,0);
+        const gait = this.pace(e, dt);
+        const swing = this.swing(e, g.realT);
+        boss.position.set(e.x + Math.sin(yaw) * swing.reach, e.y - buried, e.z + Math.cos(yaw) * swing.reach);
+        boss.rotation.set(swing.lean * .7, yaw, 0, "YXZ");
+        boss.scale.set(1.12,1,1.08).multiplyScalar(boss.userData.fit * scale * 1.4);
+        playAnim(boss, e.y - floor > .8 || gait < .3 ? "idle" : gait > 5.2 ? "run" : "walk", dt);
+        (boss.userData.flash as THREE.Color).copy(spark).multiplyScalar(.5 * flash).lerp(tell, .4 * swing.glow);
+        boss.updateMatrixWorld(true);
+        continue;
+      }
+      const model = bodyOf(e.ally ? "ghost" : e.kind, g.map);
+      const crowd = this.crowds.get(model) ?? this.crowds.get("zombie");
+      const hover = ghost ? .18 + .12*Math.sin(g.realT*7 + e.id) : 0;
+      if (crowd) {
+        const detailed = !preferences.economy && (elite || (g.px-e.x)**2 + (g.pz-e.z)**2 < 2.2**2);
+        const feet = model === "scorpion" || model === "zribcage" ? floor : e.y;
+        const build = e.kind === "bloater" || e.kind === "tank" ? 1.32 : e.kind === "runner" ? .86 : 1.08;
+        this.pace(e, dt);
+        const { distance } = this.gait.get(e)!;
+        const swing = this.swing(e, g.realT);
+        // A Cactus Spit swells and turns green before it fires.
+        const swell = e.spitT ? 1 - e.spitT / SPIT_WINDUP : 0;
+        const tilt = (preferences.effects ? -.26 * flash : 0) + swing.lean - .3 * swell;
+        light.lerp(tell, .34 * swing.glow).lerp(venom, .6 * swell);
+        const humanoid = HUMANOID.has(model);
+        const attacking = humanoid && swing.clip !== undefined;
+        const run = humanoid && (e.kind === "runner" || e.kind === "ghoul");
+        const cycle = distance / (scale * (model === "roller" ? Math.PI : run ? 3.4 : 2.45));
+        crowd.add(e.x + Math.sin(yaw) * swing.reach, feet+hover-buried, e.z + Math.cos(yaw) * swing.reach, yaw,scale,light,ghost ? g.realT : cycle*crowd.duration,
+          e.id,detailed,obscures(e),tilt,build * (1 + .24 * swell),attacking ? 2 : run ? 1 : 0, attacking ? swing.clip : undefined, outfitOf(e.kind, g.map, e.id));
+      } else if (fallbackCount < this.fallbackEnemies.length) {
+        const mesh = this.fallbackEnemies[fallbackCount++];
+        mesh.visible = true;
+        mesh.material = elite || e.boss ? this.eliteMat : this.shamblerMat;
+        mesh.position.set(e.x,e.y+.75,e.z);
+        mesh.scale.setScalar(scale);
+      }
+      shadow(e,hover);
     }
+    const floor = (x: number, z: number) => terrainY(g, x, z);
+    this.armory.begin();
+    this.strikes.begin(g, floor);
+    this.effects.lay(floor);
+    for (const f of this.falls.take(g)) this.effects.spill(f.x, f.y, f.z, stature(g, f), remainsOf(f, g));
+    this.falls.draw(dt, this.crowds, this.bosses, floor, (f) => {
+      if (f.again) for (const size of [2.6, 1.6]) this.effects.emerge(f.x, floor(f.x, f.z), f.z, size, g.map);
+      else this.effects.quake(f.x, floor(f.x, f.z), f.z, g.map);
+      this.chase.knock(.5);
+    });
+    for (const crowd of this.crowds.values()) crowd.end();
+    this.bosses?.end();
+    this.frogs.instanceMatrix.needsUpdate = this.frogs.count > 0;
+    this.frogs.visible = this.frogs.count > 0;
+    for (let i=fallbackCount; i<this.fallbackEnemies.length; i++) this.fallbackEnemies[i].visible = false;
+    this.shadows.instanceMatrix.clearUpdateRanges();
+    this.shadows.instanceMatrix.addUpdateRange(0,this.shadows.count*16);
+    this.shadows.instanceMatrix.needsUpdate = this.shadows.count > 0;
+
+    this.zones.update(g, floor, this.strikes, muzzle);
+    this.tracers.update(g, floor, muzzle);
+    this.strikes.update(g, g.realT + this.after);
+    this.strikes.end();
+    this.armory.end();
+
+    const transform = this.pickupTransform;
+    for (const mesh of this.pickupMeshes) mesh.count = 0;
+    for (const p of g.pickups) {
+      const drops = this.pickups[p.kind];
+      if (drops.count >= drops.instanceMatrix.count || (p.x-g.px) ** 2 + (p.z-g.pz) ** 2 > 32 ** 2) continue;
+      this.enemyBounds.center.set(p.x,terrainY(g,p.x,p.z)+.55,p.z);
+      this.enemyBounds.radius = .55;
+      if (!this.frustum.intersectsSphere(this.enemyBounds)) continue;
+      const phase = now / 400 + p.x + p.z;
+      transform.position.copy(this.enemyBounds.center);
+      transform.position.y += Math.sin(phase * 2) * 0.08;
+      transform.scale.setScalar(p.kind === "xp" || p.kind === "gold" ? .83 : 1);
+      transform.rotation.x = p.kind === "gold" ? .5 : 0;
+      transform.rotation.y = p.kind === "gold" || p.kind === "borgar" ? Math.sin(phase) * .68 : phase;
+      transform.updateMatrix();
+      drops.setMatrixAt(drops.count++, transform.matrix);
+    }
+    for (const mesh of this.pickupMeshes) {
+      if (!mesh.count) continue;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    const shown = new Set<THREE.Object3D>();
+    this.signals.begin();
     for (const it of g.interact) {
-      const color =
-        it.kind === "chest"
-          ? 0xc4a15a
-          : it.kind === "portal"
-            ? 0x66ccff
-            : it.kind === "pot"
-              ? it.pumpkin
-                ? 0xc46a22
-                : 0x8a5a32
-              : it.kind === "charge"
-                ? 0x6fbf7a
-                : it.kind === "crypt" || it.kind === "cryptkey" || it.kind === "cryptexit"
-                  ? 0x6a88aa
-                  : it.kind === "oldmask"
-                    ? 0xd8d0c0
-                    : it.kind === "grave" || it.kind === "coffin"
-                      ? 0x6a7068
-                      : it.kind === "greed"
-                        ? 0xd4b03a
-                        : it.kind === "moai"
-                          ? 0x7a6cff
-                          : it.kind === "curse"
-                            ? 0xa02828
-                            : it.kind === "magnet"
-                              ? 0x3aa0d4
-                              : it.kind === "challenge"
-                                ? 0xd46a2a
-                                : it.kind === "balance"
-                                  ? 0xc8c070
-                                  : it.kind === "vendor"
-                                    ? 0x2f6d9a
-                                    : it.kind === "micro"
-                                      ? 0xb0b8c0
-                                      : it.kind === "goldkey"
-                                        ? 0xf2f0c8
-                                        : it.kind === "present"
-                                          ? 0xe8a0c8
-                                          : it.kind === "boom"
-                                            ? 0x4060c0
-                                            : it.kind === "egg"
-                                              ? 0xe8e0c8
-                                              : it.kind === "tumble"
-                                                ? 0xa88850
-                                                : it.kind === "secret"
-                                                  ? 0xc070e0
-                                                  : 0x886644;
-      let mesh: THREE.Object3D;
-      if (it.kind === "chest" && this.models.chest) {
-        mesh = this.models.chest.clone(true);
-      } else if (it.kind === "cryptexit") {
-        mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(1.6, 2.4, 0.35),
-          new THREE.MeshStandardMaterial({ color: 0x8aa0b8, emissive: 0x223344 }),
-        );
-      } else if (it.kind === "portal") {
-        mesh = new THREE.Mesh(
-          new THREE.TorusGeometry(1.15, 0.12, 8, 18),
-          new THREE.MeshStandardMaterial({ color, emissive: 0x224466 }),
-        );
-      } else if (it.kind === "grave" && this.models.grave) {
-        mesh = this.models.grave.clone(true);
-      } else if (it.kind === "pot" && it.pumpkin && this.models.pumpkin) {
-        mesh = this.models.pumpkin.clone(true);
-      } else if (it.kind === "oldmask" && this.models.mask) {
-        mesh = this.models.mask.clone(true);
-      } else {
-        mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(0.75, 0.75, 0.75),
-          new THREE.MeshStandardMaterial({ color: "used" in it && it.used ? 0x3a3428 : color }),
-        );
-        mesh.userData.owned = true;
+      const away = Math.hypot(it.x - g.px, it.z - g.pz);
+      if (away > 42) continue;
+      let mesh = this.interactMesh.get(it);
+      if (!mesh) this.interactMesh.set(it, mesh = this.makeLoot(it, g.map==="yard"));
+      if (!mesh.parent) this.loot.add(mesh);
+      shown.add(mesh);
+      const { userData } = mesh;
+      if (userData.placedX !== it.x || userData.placedZ !== it.z) {
+        plantOn(mesh, it.x, it.z, terrainY(g, it.x, it.z) - .03);
+        userData.bounds = new THREE.Box3().setFromObject(mesh);
+        userData.floor = mesh.position.y;
+        userData.placedX = it.x;
+        userData.placedZ = it.z;
       }
-      if (it.kind === "cryptexit" || it.kind === "portal") mesh.userData.owned = true;
-      mesh.position.set(it.x, terrainY(g, it.x, it.z) + 0.45, it.z);
-      this.props.add(mesh);
-      if (it.kind === "charge" && !it.used) {
-        const zone = new THREE.Mesh(
-          new THREE.RingGeometry(3.6, 4, 24),
-          new THREE.MeshBasicMaterial({ color: 0x6fbf7a, side: THREE.DoubleSide, transparent: true, opacity: 0.45 }),
-        );
-        zone.rotation.x = -Math.PI / 2;
-        zone.position.set(it.x, terrainY(g, it.x, it.z) + 0.06, it.z);
-        zone.userData.owned = true;
-        this.props.add(zone);
+      this.updateVisibility(mesh, userData.bounds, from);
+      const used = "used" in it && it.used;
+      // A see-through prop holds a borrowed material, so its change waits until it is solid again.
+      if (!!userData.used !== used && !userData.obscures) {
+        userData.used = used;
+        setUsed(mesh, used, it.kind);
+      }
+      if (mesh.visible) stir(mesh, it, g.realT);
+      this.signals.add(it, it.x, terrainY(g, it.x, it.z) + .05, it.z, away);
+      if (it.kind === "charge") {
+        const lamp = mesh.getObjectByName("lamp");
+        if (lamp instanceof THREE.Sprite) lamp.material.color.setHex(it.used ? 0x2fe8c4 : 0xff4a17);
+        if (!it.used && away < 18) shown.add(this.relayRing(g, it));
       }
     }
-    this.renderer.render(this.scene, this.camera);
+    this.signals.end();
+    for (const child of [...this.loot.children]) {
+      if (!shown.has(child)) this.loot.remove(child);
+    }
+    this.effects.update(g, this.camera, dt, g.xpGained > this.lastXp);
+    this.lastXp = g.xpGained;
+  }
+
+  private makeLoot(it: Interact, yard: boolean): THREE.Object3D {
+    if (it.kind === "chest") return supplyCase();
+    const mark = landmark(it, yard);
+    if (mark) return mark;
+    // Only a relay gets this far. Its model is loaded with the map.
+    const relay = new THREE.Group();
+    const tower = this.models.relay?.clone(true) ?? this.mast.clone();
+    tower.scale.multiplyScalar(.77);
+    tower.rotation.y = Math.PI;
+    const lamp = glow(0xff4a17, .95);
+    lamp.name = "lamp";
+    lamp.position.set(0, 1.96, 0);
+    relay.add(tower, lamp);
+    return relay;
+  }
+
+  /** The circle to stand in, laid over the slope. The bright part grows with the charge. */
+  private relayRing(g: GameState, it: Extract<Interact, { kind: "charge" }>): THREE.Object3D {
+    const key = it.x + "," + it.z;
+    let ring = this.relayRings.get(key);
+    if (!ring) {
+      const drape = (inner: number, outer: number, lift: number, color: number, opacity: number) => {
+        const band = new THREE.RingGeometry(inner, outer, 64, 1, Math.PI / 2);
+        const { position } = band.attributes;
+        for (let i = 0; i < position.count; i++) {
+          const x = it.x + position.getX(i), z = it.z + position.getY(i);
+          position.setXYZ(i, x, terrainY(g, x, z) + lift, z);
+        }
+        band.computeBoundingSphere();
+        return new THREE.Mesh(band, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false }));
+      };
+      ring = drape(3.86, 4, .08, it.golden ? 0xffc83d : 0x57ffef, .5);
+      ring.add(drape(3.5, 4, .1, it.golden ? 0xffe08a : 0x9dfff2, .95));
+      this.relayRings.set(key, ring);
+    }
+    if (!ring.parent) this.loot.add(ring);
+    const filled = ring.children[0] as THREE.Mesh;
+    filled.visible = it.charge > 0;
+    filled.geometry.setDrawRange(0, Math.round(it.charge * 64) * 6);
+    return ring;
   }
 }

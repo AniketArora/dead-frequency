@@ -1,8 +1,15 @@
 # Dead Frequency
 
-Mobile browser bullet heaven. You move and jump. Weapons fire on their own. Kills drop XP. Level-ups offer weapons and tomes. Gold opens chests. Stages end in a boss or a timer, then a final swarm and a portal.
+A 3D bullet heaven for phone and desktop browsers. An emergency broadcast has failed, and the dead are walking towards the signal. You move, jump, slide and slam. Your weapons aim and fire on their own.
 
-The look is original military horror: fog, bunker walls, shamblers. No Call of Duty or Megabonk assets. A stage starts with one enemy type. Every 60 seconds one more type joins the spawn pool, drawn from the types whose earliest time has passed. On Fog Cemetery the last portal sits in the crypt. The crypt holds the extra chests and pots, then an exit back to the cemetery. Vault Break timers are 240, 180, 120, and 90 seconds because the source pages say escape in time without giving those clocks. The crypt loot room itself has no horde, because the source pages do not list crypt enemies. The final-boss map runs the same ghost swarm as a stage final swarm, because a recorded run on the source pages farms that map's swarm. Hits give 0.15 seconds of invulnerability. Close bursts, pillars, spikes, darkness, and chasing roots or stones hit once for their listed multiple. Lasers and disco lasers hit for their listed multiple each contact, gated by that invulnerability. Final-swarm refill uses the same Difficulty spawn multiplier as the spawn target, on top of a base 18 credits per second, because the source pages say refill rises with Difficulty without giving a credit rate. Poison ticks twice a second and burn hits once a second. Pickup range pulls XP and gold, and powerups stay until you walk onto them. Contact zones roll on-hit items at most once per enemy every 0.2 seconds, because the source pages say contact weapons roll whenever they touch an enemy and give no rehit delay. Other area zones roll on-hit items on that weapon's attack cycle. Toxin Flask drops a poison pool of radius 2.2 times Size when the flask lands or hits, because the source pages name lasting poison zones without a radius. A flask flies to its target, or 36 units when nothing is in range, at its projectile speed, because the source pages say flasks land sooner with Projectile Speed and give no travel range. Flask poison lasts 3 seconds times Duration, capped at 5 seconds, and a pool adds 3 stacks on each proc, because the source pages give the duration and cap without a stack count. Zone hits use that weapon's knockback. Incendiary Trail knockback stays 0. The Damage Tome multiplies the Damage multiplier instead of adding into it. Field Ration drops a pickup that heals 8 percent of Max HP plus 10. Incendiary Trail drops a patch every 0.15 seconds divided by Attack Speed, because the source pages say Cooldown fires its bursts faster and give no burst gap. A War Scythe elite kill makes the next sweep deal double damage in a 20 percent wider radius, because the source pages say elite kills charge a stronger attack and give no numbers. Bloaters explode for their hit damage in radius 4 on death, and Cactus Spit fires a bolt every 2 seconds, because the source pages name those specials without numbers. Shield pickups add 25 shield for 15 seconds, because the source pages give the 15 second length without the amount. Boss attack cooldowns that the source pages list as ranges use the low end, except Fog darkness, roots, and spikes, which use 40, 22, and 22 as midpoints. Boss hazard radii that the source pages omit are 1.2 to 8. Line spacing is 3.2. Wind-up lengths that the source pages omit are 0.3 to 0.8 seconds. The final swarm waits 1.5 seconds after the stage boss dies or the timer ends, because the source pages name a short grace period without a length. Shady Guy prices vary by 10 percent around the listed formula, because the source pages name a random spread without a size. Coffin ghosts use damage 20, 25, 30, and 35 and knockback resistance 1, 2, 3, and 4 in coffin order, because the source pages give those ranges without assigning each ghost. Burn Grid lava covers the inner 150 by 150 of the 180 map, stays off for the first 5 seconds of each 8 second cycle, and deals 20 HP per second, because the source pages say lava periodically covers most of the map without a shape, a start delay, or a damage number. Allied ghosts hit once every 0.5 seconds, because the source pages say they deal 1.5 times damage without a hit delay. Enemy contact hits once, then waits 0.7 seconds, because the source pages give no contact cadence. A Challenge Shrine pack is 12 enemies with base HP 20, damage 20, and speed 6, because the source pages give the ×7 HP rule and the free chest without those pack numbers. Challenge enemies use the same 0.6% elite roll as map spawns, and an elite challenge enemy has ×15 HP. Final-swarm ghosts, swarm-event enemies, and minibosses that the enemy table marks as able to be elite use that roll. Ghostham does not. Haste ×1.75, Rage ×1.5, and Stonks ×2 multiply by Powerup boost the same way Nuke radius and Shield amount do. Minibosses count as bosses for Sweep Lamp, executes, Hex Doll, Mercy Spike, and Boss Buster. An execute that does not kill deals 2% of max HP and ignores damage multipliers. Walking over two chests in one tick opens only the first. A Charge Shrine pays its three stat offers when the zone fills. If a level-up or another shrine panel is open, the filled shrine waits until that panel closes. Charge Beacon heals 2.5% of Max HP per copy every 0.5 seconds while you stand within 8 + 2n of a charged shrine, because the source pages give the heal and radius without a tick length. Officer Saber upgrades Damage +2, Size +15%, Projectiles +1, and Projectile Speed +4. The live bonk.wiki card says those lines are unlisted. megabonk.org, JustGameGuides, and the Steam upgrade guide list that pool. The crypt floor is flat. Ilya's Size passive stops at 4×, and Size from other sources still adds.
+The look is original military horror. The game ships no Call of Duty or Megabonk models, audio or names.
+
+- [Play](#play)
+- [Controls](#controls)
+- [A run](#a-run)
+- [Rules reference](#rules-reference)
+- [Development](#development)
+- [Assets and licences](#assets-and-licences)
 
 ## Play
 
@@ -11,20 +18,197 @@ npm install
 npm run dev
 ```
 
-Open the local URL. Add `?fast=1` to run stage clocks at 8x.
+Open the local URL and press Deploy to start a run. Tap the portrait or Operators to browse the roster. Each profile shows the operator’s playstyle, starting weapon, stats and unlock requirements. Select an operator to confirm, or use Back to keep your current pick. Run setup lets you change operators and choose the map, tier and challenge.
 
-Pick an operator, map, tier, and optional challenge, then Deploy. Locker equips hats and skins. Armory spends Silver, including Boombox music after every yard boombox is on. Tier 1 plays one stage, Tier 2 plays two, Tier 3 plays three. After the last stage you fight the final boss, then take the portal. Hats and skins are cosmetic. Rank uses 2000 XP per rank because the source pages do not give the rank formula. Character buy prices are the same kind of labeled default. Ghost Wrap's post-evade speed burst is +30% for its listed duration, because the source pages name the burst without a speed number. Panic Cloak's speed stacks last 2 seconds, because the source pages name the stacks without a duration.
+| Address option | What it does |
+| --- | --- |
+| `?renderer=webgl` | Forces the WebGL 2 fallback. The game prefers WebGPU. |
+| `?fast=1` | Runs the stage clocks at 8x. |
 
-Touch: left stick moves, Jump, Slam, Use, and Flex on Titan. Desktop: WASD, Space, Shift, E, F.
+Progress is saved in the browser. If the browser blocks storage, the game says so once and keeps going until you close the tab.
 
-## Checks
+## Controls
+
+| Action | Keyboard and mouse | Touch |
+| --- | --- | --- |
+| Move | WASD or arrows | Drag the left side |
+| Look | Mouse. Click the view to lock the pointer | Drag the right side |
+| Jump | Space | Jump |
+| Slide | Ctrl or C | Slide |
+| Slam | Shift | Slam |
+| Pulse | Q | Pulse |
+| Use | E | Use, shown beside shrines and vendors |
+| Brace, Titan only | F | Brace |
+| Pick a card | 1, 2 or 3 | Tap it |
+| Pause | Esc | Pause button |
+
+On a keyboard without Latin letters, the keys work by position.
+
+Movement follows the camera, so W always walks away from the view. A slide is half again as fast as a run, fades in 0.9 seconds on flat ground and lasts longer downhill. A slam stuns what it lands on. Jump as it lands for a higher leap. In Blackout Yard, slide in midair to dash once per jump.
+
+Pause shows your loadout and inventory. **Settings** sits below them, and behind the gear on the title screen:
+
+| Setting | What it does |
+| --- | --- |
+| Sound, Music | A volume slider and an on/off switch each |
+| Look speed | How far the camera turns for the same drag, from 40% to 200% |
+| Battery saver | Caps the game at 30 FPS and lowers the resolution |
+| Camera shake, Damage numbers, Haptics | Turn each off on its own |
+| Combat effects | Particles, falling bodies, hit flashes, weather and the slow moment as a boss goes down |
+
+Camera shake and Combat effects start off if your system asks for reduced motion.
+
+## A run
+
+1. Kills drop XP and gold. Each level offers three upgrades. Gold opens chests.
+2. Stand in a cyan relay ring until it fills. It pays a stat choice and refills Pulse.
+3. Bring on the boss.
+   - **Blackout Yard and Dust Relay:** find the boss arch and use it when you are ready.
+   - **Fog Cemetery:** find the crypt key, then the crypt.
+4. When the stage boss dies, or the clock runs out, the final swarm starts and a portal opens. On Fog Cemetery that portal is inside the crypt.
+5. The last portal leads to the final boss, which has several phases. Beat it and take the way out.
+
+| Map | Stages | Stage length | What sets it apart |
+| --- | --- | --- | --- |
+| Blackout Yard | 1 per tier | 10, 9 and 8 minutes | Roads, stations, launch pads, a cable ride and a lab under the southern trench |
+| Dust Relay | 1 per tier | 10, 9 and 8 minutes | Open desert, moving lifts, and Cactus Spits that shoot |
+| Fog Cemetery | 1 | 16 minutes | Low visibility, a locked crypt and a horde of wraiths |
+
+Hats and skins are cosmetic. The Armory spends silver on weapon slots, tome slots and permanent upgrades. You start with two slots of each and can own four.
+
+## Rules reference
+
+Numbers marked **Default** are this project's own. The public guides either name the rule without a number or do not mention it. Everything else follows the public guides for Megabonk 1.0.69, mainly [bonk.wiki](https://bonk.wiki/economy.html). A test checks the values in this section against the code, so change both together.
+
+### Damage and shields
+
+| Rule | Value | Default |
+| --- | --- | --- |
+| Safe time after a hit | 0.15 s, or 0.95 s after a boss hit | Boss hits |
+| Shield return | Starts after 5 s without damage | |
+| Shield refill rate | 50% of the full shield per second | Yes |
+| Hit larger than the shield | Breaks the shield and stops there. Nothing reaches HP | |
+| Shield pickup | 25 shield for 15 s. It does not refill | Amount |
+| Contact blow | Lands 0.35 s after an enemy reaches you. Step clear or jump to avoid it | Yes |
+| Next blow from the same enemy | 0.7 s later, or 1.7 s for a boss | Yes |
+| Pulse burst | Radius 9 m. Damages and stuns the crowd, hits bosses and clears shots | Yes |
+| Pulse charge | 5% per kill, 25% per elite | Yes |
+
+### Enemies
+
+| Rule | Value | Default |
+| --- | --- | --- |
+| Crowd target | (5 + 200 × stage progress) × (1 + 0.7 × Difficulty + 0.4 × stage index) × Enemy amount, at most 550 | |
+| Refill | (12 + 18 × stage progress) spawn credits per second, times the same multiplier. 8 in the final arena | Yes |
+| First stage opening | Refill climbs to its full rate over the first 45 s | Yes |
+| New enemy types | One more joins every 60 s | |
+| Spawn distance | 11 to 16 m, always inside the arena | Yes |
+| Personal space | Enemies stop 1.18 m past their own radius | Yes |
+| Elites | 0.6% of eligible spawns, with 10 times the HP | |
+| Bloater | Bursts 0.6 s after death over 4 m, for its hit damage | Yes |
+| Cactus Spit | Stands and swells for 0.6 s, then fires. One shot every 2 s. A stun breaks it | Yes |
+| Allied ghosts | Hit every 0.5 s | Yes |
+
+### Bosses
+
+| Rule | Value | Default |
+| --- | --- | --- |
+| Stage boss HP | Base × tier × time and Difficulty scaling × stage × boss curses | |
+| Warning before an attack lands | At least 0.95 s on Tier 1 and 0.7 s above it | Yes |
+| Attack intervals | The low end of the listed range. Fog darkness, roots and spikes use 40, 22 and 22 s, the midpoints | Choice |
+| Attack radius where none is listed | 1.2 to 8 m, with lines 3.2 m apart | Yes |
+| Between final boss phases | Heals 25% of Max HP and refills Pulse | Yes |
+| Final arena | 28 m from centre to edge, or the crypt on Fog Cemetery. The boss starts in view and out of reach | Yes |
+| Before the final swarm | 1.5 s of grace | Length |
+| Coffin ghosts | Damage 20, 25, 30, 35 and knockback resistance 1, 2, 3, 4, in coffin order | Order |
+
+Secrets that wake a boss need a press of Use, and the button reads WAKE. Other secrets open on touch. **Default.**
+
+### Weapons and status effects
+
+| Rule | Value | Default |
+| --- | --- | --- |
+| Common upgrade | Warhead Primer +0.08 damage, Cyclic Rate +0.075 attack speed, Blast Radius +0.10 size | |
+| Offer rarity | Common × 1.0, Uncommon × 1.2, Rare × 1.4, Epic × 1.6, Legendary × 2.0 | |
+| [Overdrive](docs/field/preflight/REPORT.md) | Damage × 1.5, 2, 3 and 4 when a weapon and a tome both reach level 3, 6, 9 and 12 | Yes |
+| Poison and burn | Poison ticks twice a second, burn once | |
+| Contact weapons | Roll on-hit items at most once per enemy every 0.2 s | Yes |
+| Toxin Flask | Pool radius 2.2 × Size and 3 stacks per hit. Lasts 3 s × Duration, at most 5 s | Radius, stacks |
+| Incendiary Trail | A patch every 0.15 s ÷ Attack Speed, with no knockback | Interval |
+| Rotor Saw | An elite kill doubles the next sweep and widens it by 20% | Yes |
+| Officer Saber | Upgrades damage, size, projectiles and projectile speed. bonk.wiki leaves these unlisted. Other guides agree on them | |
+| Execute | A target it cannot kill loses 2% of its Max HP | |
+
+### Chests, shrines and items
+
+| Rule | Value | Default |
+| --- | --- | --- |
+| Chests | Luck rolls a rarity, then a random item of that rarity. Skipping only ends the spin | |
+| Skeleton Key | Rolls once per chest. Another key rolls only the chance it adds | |
+| Balance Shrine | Doubles one stat and halves another. It never picks a stat that is still at zero | Yes |
+| Black market | Three items, fixed when the stage is built. Prices vary by 10%. It packs up after one sale | Spread |
+| Moai | Offers 2 or 3 items. A gold Moai offers legendaries | |
+| Challenge Shrine | 12 enemies with base HP 20, damage 20 and speed 6. Pays only if you beat them there | Pack |
+| Ghost Wrap | +30% speed after a dodge | Speed |
+| Panic Cloak | Each stack lasts 2 s | Yes |
+| Field Ration | The drop heals 8% of Max HP plus 10 | |
+| Charge Beacon | Heals 2.5% of Max HP every 0.5 s within 8 + 2n m of a charged relay | Interval |
+
+### Challenges and progress
+
+| Rule | Value | Default |
+| --- | --- | --- |
+| Vault Break clocks | 240, 180, 120 and 90 s | Yes |
+| Burn Grid | The whole field burns for the last 3 s of every 8, at 20 HP per second | Yes |
+| Crypt | No horde until the final boss | Yes |
+| Rank | 2,000 XP each | Yes |
+| Sandstorm | Crosses Dust Relay for the first 18 s of every 90. It cuts the view and hurts nobody. One quest needs it | Yes |
+
+A slow frame still moves the fight on by the time it missed, up to 0.35 seconds, so a struggling phone never plays in slow motion.
+
+## Development
 
 ```bash
+npx tsc --noEmit
 npm test
 npm run audit
 npm run build
-npm run assets
-npm run playtest
 ```
 
-`npm run assets` needs Blender. Models land in `public/models`.
+Combat uses chance, so each test starts from a fixed seed. `SEED=7 npm test` tries a different set of rolls.
+
+| Where | What |
+| --- | --- |
+| `src/sim/` | The whole game without a screen. Tests drive this. |
+| `src/render.ts` and its helpers | Everything drawn in 3D |
+| `src/main.ts` | Menus, HUD, input and the frame loop |
+| `src/data/` | Operators, weapons, tomes, items, maps, quests and challenges |
+| `src/assets.ts` | The files each map downloads. A build copies only these |
+
+| Command | What it does |
+| --- | --- |
+| `PORT=5173 npm run playtest` | Plays a short scripted run in a browser |
+| `node scripts/profile-combat.mjs` | Frame times, draw calls and triangles under load |
+| `node scripts/mobile-check.mjs` | Touch controls, after a build |
+| `node scripts/live-horde.mjs` | A long stress run, after a build |
+| `npm run assets` | Downloads the CC0 source models and ground photos again |
+| `npm run optimize` | Rebuilds the smaller runtime meshes after a source model changes |
+| `blender --background --python scripts/make_relay.py` | Rebuilds the relay |
+
+The browser scripts read `PORT` and `CHROME_PATH`. Compare timings only on the same machine and graphics backend.
+
+Further reading: the [design brief](DESIGN.md), the [rendering brief](docs/rendering.md), the [Blackout Yard revision](docs/field/PERIMETER.md), the [mobile combat pass](docs/tuning/REPORT.md) and the [visual comparison](docs/playtest/comparison.html) with its [measurements](docs/playtest/REPORT.md).
+
+## Assets and licences
+
+| Asset | Origin |
+| --- | --- |
+| Relay, Yard, Dust and Fog kits, boss costumes, bone soldiers, riot armour, operator gear | Made for this project by the scripts and code in this repository |
+| Menu portraits | Pictures of the game's own models, taken by `scripts/portraits.mjs` |
+| Soundtrack and title picture | Generated for this project from original prompts |
+| Soldier, walker, wraith, mummy, scorpion, crawler, crate, barrel, rubble, water tower | CC0 models |
+| Ground photos | CC0, from Poly Haven |
+| Anton and Barlow Condensed | SIL Open Font License |
+| Lucide icons | ISC |
+
+[Art direction](docs/field/DIRECTION.md#provenance) lists where each CC0 file came from. The [asset manifest](docs/field/assets.json) holds file hashes.

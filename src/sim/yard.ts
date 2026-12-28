@@ -1,0 +1,444 @@
+import { townBlocks } from "./town";
+export type Block = {
+  roof?: number;
+  x: number; z: number; width: number; depth: number;
+  kind: "radar" | "silo" | "turbine" | "wall" | "cargo" | "freight" | "sandbag" | "fence" | "grave" | "arch" | "cactus" | "stone" | "pine" | "prop"
+    | "hull" | "wing" | "tank" | "adobe" | "truck" | "dish" | "derrick" | "tent" | "crates" | "tomb" | "nave" | "angel" | "oak" | "slab" | "well";
+};
+
+export const blocks: Block[] = [];
+function wall(x: number, z: number, width: number, depth: number) {
+  blocks.push({ x, z, width, depth, kind: "wall" });
+}
+
+for (const side of [-1, 1]) {
+  // The helipad has four road gates and a gap in each corner for circling back.
+  wall(side * 10, 12, 11, 1);
+  wall(side * 9, -12, 9, 1);
+  for (const z of [-10.65,10.65]) {
+    blocks.push({ x: side * 7.8, z, width: 3.9, depth: 1.32, kind: "prop" });
+  }
+  wall(side * 12, 6.5, 1, 5);
+  wall(side * 12, -6.5, 1, 5);
+  blocks.push(
+    { x: side * 9, z: 29, width: 2.8, depth: 2.8, kind: "prop" },
+    { x: side * 10, z: -34, width: 4.8, depth: 3.2, kind: "prop" },
+    { x: side * 10, z: -27, width: 5, depth: 3.2, kind: "prop" },
+  );
+  wall(side * 5, 19, 1, 10);
+  wall(side * 11, 36, 13, 1);
+  wall(side * 5, -23, 1, 12);
+  wall(side * 15, -40, 20, 1);
+  wall(side * 34, 11, 1, 13);
+  wall(side * 34, -11, 1, 13);
+  wall(side * 46, 28, 16, 1);
+  wall(side * 46, -28, 16, 1);
+  wall(side * 15, 58, 22, 1);
+  wall(side * 15, -58, 22, 1);
+  // Container rows flank the east-west supply road.
+  for (const z of [-18, -8, 8, 18]) {
+    blocks.push({ x: side * 26, z, width: 7, depth: 2.8, kind: z * side > 0 ? "cargo" : "freight" });
+  }
+  for (const x of [44, 58]) {
+    blocks.push({ x: side * x, z: 10, width: 3, depth: 10, kind: "freight" });
+    blocks.push({ x: side * x, z: -13, width: 3, depth: 8, kind: "cargo" });
+  }
+}
+
+export const arenaRadius = (map: string) => map === "yard" ? 176 : map === "dune" || map === "fog" ? 140 : 84;
+
+// Clockwise service road. Bend around the foundations as the lane enters each station.
+export const stations = [
+  {x:0,z:124,name:"UPLINK",plant:"radar",color:"#ffb347"},
+  {x:88,z:88,name:"RESERVE",plant:"silo",color:"#79c6db"},
+  {x:124,z:0,name:"DYNAMO",plant:"turbine",color:"#ec7038"},
+  {x:88,z:-88,name:"COOLANT",plant:"silo",color:"#59e8c5"},
+  {x:0,z:-124,name:"LISTENING",plant:"radar",color:"#b0dfec"},
+  {x:-88,z:-88,name:"EXHAUST",plant:"turbine",color:"#efb53d"},
+  {x:-124,z:0,name:"REFINERY",plant:"silo",color:"#ff784a"},
+  {x:-88,z:88,name:"SCRAMBLER",plant:"radar",color:"#8cdae3"},
+] as const;
+export const serviceRoad = stations.flatMap(({x,z},i)=>{
+  const end = stations[(i+1)%stations.length];
+  if (Math.abs(end.z-z)>Math.abs(end.x-x)) return [{x,z}];
+  const dx = Math.sign(end.x-x)*6, dz = Math.sign(end.z-z)*6;
+  return [{x,z},{x:x+dx,z:z+dz},{x:end.x-dx,z:end.z-dz}];
+});
+for (const {x,z,plant} of stations) {
+  for (const sign of [-1,1]) {
+    const side = x+sign*11;
+    blocks.push({x:side,z,width:6,depth:6,kind:plant});
+    if (plant==="radar") wall(side,z+13,12,1);
+    if (plant==="silo") blocks.push({x:side,z:z-13,width:8,depth:3,kind:"freight"});
+    if (plant==="turbine") wall(x+sign*20,z,1,16);
+  }
+}
+for (const sx of [-1,1]) for (const sz of [-1,1]) {
+  wall(sx*63,sz*56,1,20);
+  blocks.push({x:sx*48,z:sz*64,width:10,depth:3,kind:"cargo"});
+  wall(sx*14,sz*86,18,1);
+  blocks.push({x:sx*86,z:sz*12,width:3,depth:12,kind:"freight"});
+  // Stagger the outer checkpoint pairs on the shoulders of the loop.
+  wall(sx*56,sz*121,16,1);
+  wall(sx*121,sz*56,1,16);
+  blocks.push({x:sx*35,z:sz*149,width:8,depth:3,kind:"cargo"},
+    {x:sx*149,z:sz*35,width:3,depth:8,kind:"freight"});
+}
+
+blocks.push(...townBlocks);
+for(const z of [-5.1,5.1]) blocks.push({kind:"prop",x:55,z,width:14,depth:1.1,roof:4.4});
+
+/** Pines around the Yard. Trunks stop bodies, but shots pass them and routes ignore them. */
+export const trees: { x: number; z: number; height: number }[] = [];
+const TRUNK = .34;
+
+// Dust Relay authored layout: sandbag lane walls with 5-7m gaps, aqueduct
+// piers, watchtower base, cactus clusters and rubble. Centre spawn stays open.
+export const duneBlocks: Block[] = [];
+const dune = (x: number, z: number, width: number, depth: number, kind: Block["kind"]) =>
+  duneBlocks.push({ x, z, width, depth, kind });
+for (const [x, z, w] of [[-24, -14, 11], [-7, -14, 10], [8, -14, 10], [25, -14, 11]] as const) dune(x, z, w, 1.2, "sandbag");
+for (const [x, z, w] of [[-16, 16, 12], [1, 16, 10], [18, 16, 12]] as const) dune(x, z, w, 1.2, "sandbag");
+for (const [x, z, d] of [[-16, -19, 11], [-16, -2, 9], [-16, 13, 11]] as const) dune(x, z, 1.2, d, "sandbag");
+for (const [x, z, d] of [[16, -20, 12], [16, -3, 10], [16, 14, 12]] as const) dune(x, z, 1.2, d, "sandbag");
+dune(-27.5, 24, 1.7, 2.0, "arch");
+dune(-20.5, 24, 1.7, 2.0, "arch");
+dune(18, -22, 3.4, 3.4, "prop"); // watchtower footprint (existing watertower model)
+for (const [x, z] of [[-32, 6], [30, 26], [-6, 32], [34, -6], [-20, -32]] as const) dune(x, z, 1.4, 1.4, "cactus");
+for (const [x, z] of [[12, -30], [-34, -20], [6, 22]] as const) dune(x, z, 2.6, 2.6, "stone");
+// Outer Dust Relay cover so the enlarged 140 m disk is not empty.
+for (const [x, z, w] of [[-62, -52, 14], [-40, -52, 12], [-18, -52, 10], [6, -52, 10], [28, -52, 12], [52, -52, 14]] as const) dune(x, z, w, 1.2, "sandbag");
+for (const [x, z, w] of [[-54, 54, 13], [-30, 54, 12], [-6, 54, 11], [18, 54, 12], [42, 54, 13], [64, 54, 11]] as const) dune(x, z, w, 1.2, "sandbag");
+for (const [x, z, d] of [[-54, -70, 12], [-54, -46, 11], [-54, 46, 11], [-54, 70, 12]] as const) dune(x, z, 1.2, d, "sandbag");
+for (const [x, z, d] of [[54, -68, 12], [54, -44, 10], [54, 44, 10], [54, 68, 12]] as const) dune(x, z, 1.2, d, "sandbag");
+for (const [x, z, w] of [[-70, -96, 16], [-44, -96, 14], [-16, -96, 12], [14, -96, 12], [42, -96, 14], [70, -96, 16]] as const) dune(x, z, w, 1.2, "sandbag");
+for (const [x, z, w] of [[-68, 98, 15], [-40, 98, 13], [-10, 98, 12], [18, 98, 13], [48, 98, 14], [74, 98, 12]] as const) dune(x, z, w, 1.2, "sandbag");
+for (const [x, z] of [[-78, 8], [80, -8], [-8, 78], [10, -80], [-72, 72], [74, 70], [-70, -74], [68, -76], [-100, 36], [102, -32], [-36, 104], [38, -108], [92, 92], [-94, 90], [96, -88], [-90, -94]] as const) dune(x, z, 1.4, 1.4, "cactus");
+for (const [x, z] of [[-66, 20], [64, -22], [22, 72], [-18, -74], [88, 18], [-86, -16], [16, 108], [-14, -110], [110, -50], [-108, 48]] as const) dune(x, z, 2.6, 2.6, "stone");
+// Places to steer by, one or two in every direction from the pad.
+// North-east: a transport that came down short of the strip.
+dune(104, 58, 18, 4.4, "hull"); dune(100, 68, 6, 13, "wing"); dune(108, 46, 5, 11, "wing");
+// West: a convoy that burned on the supply track, and the fuel it was bringing.
+dune(-104, 9, 6.4, 2.7, "truck"); dune(-116, -9, 6.4, 2.7, "truck"); dune(-88, 10, 6.4, 2.7, "truck");
+for (const [x, z] of [[-108, -44], [-108, -54], [-98, -49]] as const) dune(x, z, 6.4, 6.4, "tank");
+dune(-90, -36, 2.7, 6.4, "truck"); dune(-99, -40, 3, 2.4, "crates");
+// North: the relay dishes. South: the drill tower and its camp.
+dune(28, 122, 6.4, 6.4, "dish"); dune(-28, 122, 6.4, 6.4, "dish"); dune(-20, 117, 3, 2.4, "crates");
+dune(-34, -118, 5, 5, "derrick"); dune(26, -122, 7, 4.4, "tent"); dune(17, -120, 3, 2.4, "crates"); dune(35, -118, 4.4, 7, "tent");
+// South-east: a mud-brick hamlet around its well.
+dune(103, -58, 14, 1.2, "adobe"); dune(96, -65.5, 1.2, 13, "adobe"); dune(110.5, -65, 1.2, 9, "adobe"); dune(103, -75, 9, 1.2, "adobe");
+dune(103, -66.5, 2.4, 2.4, "well");
+// Between the lanes and the outer rows.
+dune(46, 22, 4.4, 7, "tent"); dune(39, 27, 3, 2.4, "crates"); dune(-46, 28, 2.7, 6.4, "truck");
+dune(-42, -34, 7, 4.4, "tent"); dune(-44, -22, 3, 2.4, "crates"); dune(43, -30, 6.4, 2.7, "truck");
+
+// Fog Cemetery authored layout: iron fence square at +-36 with an 8m gate
+// centred on each side, grave-row clusters, crypt-door facade block east of
+// spawn, dead-pine corners. Centre and lantern path stay open.
+export const fogBlocks: Block[] = [];
+const fog = (x: number, z: number, width: number, depth: number, kind: Block["kind"]) =>
+  fogBlocks.push({ x, z, width, depth, kind });
+fog(-20, -36, 32, 0.8, "fence"); fog(20, -36, 32, 0.8, "fence");
+fog(-20, 36, 32, 0.8, "fence"); fog(20, 36, 32, 0.8, "fence");
+fog(-36, -20, 0.8, 32, "fence"); fog(-36, 20, 0.8, 32, "fence");
+fog(36, -20, 0.8, 32, "fence"); fog(36, 20, 0.8, 32, "fence");
+for (const [x, z] of [[-30, -26], [-22, -18], [-14, -10], [-16, 26], [-6, 26], [6, 26]] as const) fog(x, z, 3.4, 2.8, "grave");
+fog(11, -6, 1.4, 5.2, "prop"); // crypt facade behind the crypt interact at (8,-6)
+for (const [x, z] of [[-32, -32], [32, -30], [-32, 30], [30, 32], [-28, 8]] as const) fog(x, z, 1.1, 1.1, "pine");
+// Outer Fog Cemetery plots so the enlarged 140 m disk is not empty.
+fog(-42, -68, 44, 0.8, "fence"); fog(42, -68, 44, 0.8, "fence");
+fog(-42, 68, 44, 0.8, "fence"); fog(42, 68, 44, 0.8, "fence");
+fog(-68, -42, 0.8, 44, "fence"); fog(-68, 42, 0.8, 44, "fence");
+fog(68, -42, 0.8, 44, "fence"); fog(68, 42, 0.8, 44, "fence");
+fog(-58, -104, 52, 0.8, "fence"); fog(58, -104, 52, 0.8, "fence");
+fog(-58, 104, 52, 0.8, "fence"); fog(58, 104, 52, 0.8, "fence");
+fog(-104, -58, 0.8, 52, "fence"); fog(-104, 58, 0.8, 52, "fence");
+fog(104, -58, 0.8, 52, "fence"); fog(104, 58, 0.8, 52, "fence");
+for (const [x, z] of [[-56, -50], [-46, -42], [-50, 48], [-38, 56], [48, -52], [56, -42], [46, 50], [54, 58], [-78, -18], [-86, 16], [80, 18], [86, -16], [-20, -86], [18, -90], [-16, 88], [22, 84], [-92, -78], [90, -80], [-88, 82], [94, 78]] as const) fog(x, z, 3.4, 2.8, "grave");
+for (const [x, z] of [[-64, -64], [64, -62], [-62, 64], [64, 64], [-96, 12], [98, -10], [-12, 98], [14, -98], [-108, -108], [110, -106], [-106, 108], [108, 110], [-48, 8], [50, -10]] as const) fog(x, z, 1.1, 1.1, "pine");
+// Stone mourners line each avenue outside the inner gates.
+for (const s of [-1, 1]) for (const t of [-1, 1]) { fog(s * 9, t * 42, 1.5, 1.5, "angel"); fog(t * 42, s * 9, 1.5, 1.5, "angel"); }
+// Family vaults: two by the crypt, a ring outside the first fence, then one by each corner gate.
+fog(22, -23, 4.6, 5.4, "tomb"); fog(24, 20, 4.6, 5.4, "tomb");
+fog(24, 58, 4.6, 5.4, "tomb"); fog(-25, 59, 4.6, 5.4, "tomb"); fog(26, -59, 4.6, 5.4, "tomb"); fog(-24, -58, 4.6, 5.4, "tomb");
+fog(59, 26, 5.4, 4.6, "tomb"); fog(60, -30, 5.4, 4.6, "tomb"); fog(-59, 28, 5.4, 4.6, "tomb"); fog(-60, -28, 5.4, 4.6, "tomb");
+fog(92, 40, 5.4, 4.6, "tomb"); fog(-94, -40, 5.4, 4.6, "tomb"); fog(42, 92, 4.6, 5.4, "tomb"); fog(-44, -92, 4.6, 5.4, "tomb");
+// North: the roofless chapel. South: an ossuary court around a well.
+fog(-31, 121, 1, 15, "nave"); fog(-21, 121, 1, 15, "nave"); fog(-26, 129, 11, 1, "nave"); fog(-26, 124, 1.7, 2.9, "slab");
+fog(19, -121, 4.6, 5.4, "tomb"); fog(35, -120, 4.6, 5.4, "tomb"); fog(27, -114, 2.4, 2.4, "well");
+// East and west: open burial rows under the old trees.
+for (const s of [-1, 1]) for (const x of [113, 119]) for (const z of [13, 20, 27]) fog(s * x, -s * z, 1.7, 2.9, "slab");
+fog(124, -36, 1.6, 1.6, "oak"); fog(-124, 36, 1.6, 1.6, "oak"); fog(25, 97, 1.6, 1.6, "oak"); fog(-25, -98, 1.6, 1.6, "oak");
+fog(29, 6, 1.6, 1.6, "oak"); fog(-92, 32, 2.4, 2.4, "well");
+
+export const MAP_BLOCKS: Record<string, Block[]> = { yard: blocks, dune: duneBlocks, fog: fogBlocks };
+
+export function blocksFor(map: string): Block[] {
+  return MAP_BLOCKS[map] ?? [];
+}
+
+function ramp(n: number, start: number, end: number) {
+  return Math.min(1, Math.max(0, (n - start) / (end - start)));
+}
+
+function foundationHeight(x: number, z: number) {
+  const north = 5 * (ramp(z, 14, 24) - ramp(z, 42, 58));
+  const trench = 3.6 * (ramp(-z, 16, 26) - ramp(-z, 42, 54));
+  const loading = 3 * (ramp(x, 14, 22) - ramp(x, 36, 46));
+  const ridge = 6 * (ramp(z, 92, 110) - ramp(z, 138, 158));
+  const basin = 4 * (ramp(-z, 92, 110) - ramp(-z, 138, 158));
+  const shelf = 4 * (ramp(x, 96, 110) - ramp(x, 146, 162));
+  const town = ramp(-x, 58, 64) * (1 - ramp(Math.abs(z), 68, 78));
+  return ridge - basin + shelf + (north - trench + loading) * (1-ramp(Math.max(Math.abs(x),Math.abs(z)),60,76)) * (1-town);
+}
+
+// Keep the same triangle diagonal and spacing in the renderer and the simulation.
+export const GROUND_CELL = 2;
+const reach = 100;
+const stride = reach * 2 + 1;
+const weightAt = (i: number, j: number) => (i + reach) * stride + j + reach;
+
+function foundationMask() {
+  const mask = new Float32Array(stride * stride);
+  for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) {
+    const x = i * GROUND_CELL, z = j * GROUND_CELL, r = Math.hypot(x, z);
+    const town = Math.max(Math.abs(x + 81) - 17, Math.abs(z) - 68);
+    let distance = Math.min(r - 26, Math.abs(x) - 5, Math.abs(z) - 5, town);
+    if (r > 93 && r < 151) distance = Math.min(distance, roadDistance(x, z) - 5);
+    for (const station of stations) {
+      distance = Math.min(distance, Math.max(Math.abs(x - station.x) - 9, Math.abs(z - station.z) - 8));
+    }
+    mask[weightAt(i, j)] = ramp(distance, 0, 15);
+  }
+  for (const b of blocks) {
+    const w = b.width / 2, d = b.depth / 2;
+    for (let i = Math.floor((b.x - w - 18) / GROUND_CELL); i <= (b.x + w + 18) / GROUND_CELL; i++) {
+      for (let j = Math.floor((b.z - d - 18) / GROUND_CELL); j <= (b.z + d + 18) / GROUND_CELL; j++) {
+        const dx = Math.max(0, Math.abs(i * GROUND_CELL - b.x) - w);
+        const dz = Math.max(0, Math.abs(j * GROUND_CELL - b.z) - d);
+        const k = weightAt(i, j);
+        mask[k] = Math.min(mask[k], ramp(Math.hypot(dx, dz), 3, 18));
+      }
+    }
+  }
+  return mask;
+}
+
+function vertexHeight(i: number, j: number, seed: number) {
+  const x = i * GROUND_CELL, z = j * GROUND_CELL;
+  const r = Math.hypot(x, z);
+  const mountain = ramp(r, 172, 201);
+  const weight = Math.abs(i) > reach || Math.abs(j) > reach ? 1 : wildness[weightAt(i, j)];
+  const h = foundationHeight(x, z);
+  if (!weight && !mountain) return h;
+  const phase = seed * 2.399963;
+  const u = x * .052 + z * .025 + phase + .64 * Math.sin(z * .072 - phase);
+  const v = z * .062 - x * .021 + seed * 1.73 + .46 * Math.sin(x * .085 + phase);
+  const rock = Math.sin(u * 2.41 + v) * Math.sin(v * 1.82 - u * .36);
+  const ridge = 1 - Math.abs(Math.sin(u + .58 * Math.sin(v) + rock * .08));
+  const fold = ridge * (.72 + .28 * Math.cos(v)) + .29 * Math.sin(v) + rock * .055;
+  return h + weight * (fold * 11 - 3.1) + mountain * mountain * (18 + 32 * fold);
+}
+
+export function yardHeight(x: number, z: number, seed = 0) {
+  if (x * x + z * z < 23 ** 2) return foundationHeight(x, z);
+  const u = x / GROUND_CELL, v = z / GROUND_CELL;
+  const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  if (!a && !b) return vertexHeight(i, j, seed);
+  const diagonal = a + b;
+  return diagonal <= 1
+    ? vertexHeight(i,j,seed) * (1-diagonal) + vertexHeight(i+1,j,seed) * a + vertexHeight(i,j+1,seed) * b
+    : vertexHeight(i+1,j+1,seed) * (diagonal-1) + vertexHeight(i+1,j,seed) * (1-b) + vertexHeight(i,j+1,seed) * (1-a);
+}
+
+// Each 8 m cell lists the blocks whose footprint, grown by `maxRadius`, touches it.
+// Most bodies then check one or two nearby faces, even in a full horde.
+const maxRadius = 4.4;
+const CELL = 8, SIDE = 64;
+const cellOf = (n: number) => Math.floor(n / CELL) + SIDE / 2;
+type Cells = (Block[] | undefined)[];
+function buildCells(list: Block[]): Cells {
+  const cells: Cells = new Array(SIDE * SIDE).fill(undefined);
+  for (const b of list) {
+    const dx = b.width / 2 + maxRadius, dz = b.depth / 2 + maxRadius;
+    for (let i = cellOf(b.x - dx); i <= cellOf(b.x + dx); i++) {
+      for (let j = cellOf(b.z - dz); j <= cellOf(b.z + dz); j++) (cells[i * SIDE + j] ??= []).push(b);
+    }
+  }
+  return cells;
+}
+const TREE_CELL = 8;
+const treeCells = new Map<number, typeof trees>();
+const treeCell = (i: number, j: number) => (i + SIDE / 2) * SIDE + j + SIDE / 2;
+
+const cellsByMap: Record<string, Cells> = {
+  yard: buildCells(blocks), dune: buildCells(duneBlocks), fog: buildCells(fogBlocks),
+};
+
+function roadDistance(x: number, z: number) {
+  let best = Infinity;
+  for (const [i, a] of serviceRoad.entries()) {
+    const b = serviceRoad[(i + 1) % serviceRoad.length], dx = b.x - a.x, dz = b.z - a.z;
+    const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+    best = Math.min(best, Math.hypot(x - a.x - dx * t, z - a.z - dz * t));
+  }
+  return best;
+}
+// Sunflower spacing with a little jitter. Trees keep off the roads, the buildings and one another.
+for (let i = 0; i < 420; i++) {
+  const n = Math.sin(i * 91.7) * 4375.85, jitter = n - Math.floor(n);
+  const a = i * 2.39996 + jitter * .5, r = 39 + Math.sqrt((i + jitter) / 420) * 133;
+  const x = Math.sin(a) * r, z = Math.cos(a) * r;
+  if (Math.abs(x + 78) < 5 && Math.abs(z) < 68) continue;
+  if (r > 172 || Math.min(Math.abs(x), Math.abs(z)) < 6.5 || roadDistance(x, z) < 6 || obstructed(x, z, 2.1)) continue;
+  if (stations.some(s => Math.hypot(s.x - x, s.z - z) < 7) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 4.6)) continue;
+  const tree = { x, z, height: 4 + jitter * 4 };
+  trees.push(tree);
+  const key = treeCell(Math.floor(x / TREE_CELL), Math.floor(z / TREE_CELL));
+  treeCells.set(key, [...treeCells.get(key) ?? [], tree]);
+}
+
+/** The trunk that overlaps a circle, if any. Only the Yard has loose trees. */
+export function trunkAt(x: number, z: number, radius: number, map = "yard") {
+  if (map !== "yard") return undefined;
+  const reach = radius + TRUNK, u = Math.floor(x / TREE_CELL), v = Math.floor(z / TREE_CELL);
+  for (let i = Math.floor((x - reach) / TREE_CELL); i <= Math.floor((x + reach) / TREE_CELL); i++) {
+    for (let j = Math.floor((z - reach) / TREE_CELL); j <= Math.floor((z + reach) / TREE_CELL); j++) {
+      if (Math.abs(i - u) > 1 || Math.abs(j - v) > 1) continue;
+      const near = treeCells.get(treeCell(i, j));
+      if (near) for (const t of near) if ((x - t.x) ** 2 + (z - t.z) ** 2 < reach * reach) return t;
+    }
+  }
+  return undefined;
+}
+
+/** Slides a body around a trunk. Anything big enough to be a boss walks straight over it. */
+function resolveTrunks(p: { x: number; z: number }, radius: number, map: string) {
+  if (radius > 1) return;
+  const tree = trunkAt(p.x, p.z, radius, map);
+  if (!tree) return;
+  const dx = p.x - tree.x, dz = p.z - tree.z, d = Math.hypot(dx, dz) || 1e-6, reach = radius + TRUNK;
+  // Dead centre would never slide, so the push leans a little to one side.
+  const x = tree.x + (dx / d) * reach - (dz / d) * .02, z = tree.z + (dz / d) * reach + (dx / d) * .02;
+  if (obstructed(x, z, radius - 1e-6, map)) return;
+  p.x = x;
+  p.z = z;
+}
+
+/** Every block within `maxRadius` of the point, plus a few that are slightly farther. */
+function blocksNear(x: number, z: number, map: string): Block[] | undefined {
+  const i = cellOf(x), j = cellOf(z);
+  return i >= 0 && j >= 0 && i < SIDE && j < SIDE ? cellsByMap[map]?.[i * SIDE + j] : undefined;
+}
+
+export function obstructed(x: number, z: number, margin: number, map = "yard") {
+  const near = blocksNear(x, z, map);
+  if (near) for (const b of near) {
+    if (Math.abs(x-b.x) < b.width/2 + margin && Math.abs(z-b.z) < b.depth/2 + margin) return true;
+  }
+  return false;
+}
+
+export function resolveBlocks(p: {x: number; z: number}, radius: number, map = "yard", feetAboveTerrain?: number) {
+  resolveTrunks(p, radius, map);
+  const nearby = blocksNear(p.x, p.z, map);
+  if (!nearby) return;
+  const { x, z } = p;
+  for (const b of nearby) {
+    if (feetAboveTerrain != null && feetAboveTerrain >= (b.roof ?? blockTop(b.kind)) - 0.45 &&
+        Math.abs(p.x - b.x) < b.width / 2 + radius && Math.abs(p.z - b.z) < b.depth / 2 + radius) continue;
+    const dx = p.x - b.x, dz = p.z - b.z;
+    const rx = b.width/2 + radius, rz = b.depth/2 + radius;
+    const overlapX = rx - Math.abs(dx), overlapZ = rz - Math.abs(dz);
+    if (overlapX <= 0 || overlapZ <= 0) continue;
+    if (overlapX < overlapZ) {
+      p.x = b.x + (dx < 0 ? -rx : rx);
+    } else {
+      p.z = b.z + (dz < 0 ? -rz : rz);
+    }
+  }
+  if ((x === p.x && z === p.z) || !obstructed(p.x, p.z, radius - 1e-6, map)) return;
+
+  // Overlapping expanded footprints can push a large body back inside the
+  // previous wall. Find the nearest exposed face or intersection of faces.
+  const xs = [x], zs = [z];
+  for (const b of nearby) {
+    const rx = b.width / 2 + radius, rz = b.depth / 2 + radius;
+    xs.push(b.x - rx, b.x + rx);
+    zs.push(b.z - rz, b.z + rz);
+  }
+  let best = Infinity;
+  for (const u of xs) for (const v of zs) {
+    const d = (u - x) ** 2 + (v - z) ** 2;
+    if (d >= best || obstructed(u, v, radius - 1e-6, map)) continue;
+    best = d;
+    p.x = u;
+    p.z = v;
+  }
+}
+
+/**
+ * Whether cover crosses the segment, grown by `clearance` (up to `maxRadius`).
+ * Walks the cells under the segment, so a short sight line costs the same on any map.
+ */
+export function blockedShot(x: number, z: number, tx: number, tz: number, map = "yard", clearance = 0, altitude = -Infinity) {
+  const cells = cellsByMap[map];
+  if (!cells) return false;
+  const dx = tx-x, dz = tz-z, ax = Math.abs(dx), az = Math.abs(dz);
+  let i = cellOf(x), j = cellOf(z);
+  const si = dx < 0 ? -1 : 1, sj = dz < 0 ? -1 : 1;
+  // Fractions of the segment at which it enters the next column and the next row.
+  let ti = ax ? ((i - SIDE/2 + (si > 0 ? 1 : 0)) * CELL - x) / dx : Infinity;
+  let tj = az ? ((j - SIDE/2 + (sj > 0 ? 1 : 0)) * CELL - z) / dz : Infinity;
+  const di = ax ? CELL / ax : Infinity, dj = az ? CELL / az : Infinity;
+  for (;;) {
+    const near = i >= 0 && j >= 0 && i < SIDE && j < SIDE ? cells[i * SIDE + j] : undefined;
+    if (near) for (const b of near) {
+      if (b.roof != null && altitude >= b.roof) continue;
+      const bx = b.x-x, bz = b.z-z;
+      const width = b.width + 2*clearance, depth = b.depth + 2*clearance;
+      if (Math.abs(bx*2-dx) > width+ax || Math.abs(bz*2-dz) > depth+az) continue;
+      if (2*Math.abs(bx*dz-bz*dx) <= width*az+depth*ax) return true;
+    }
+    if (ti > 1 && tj > 1) return false;
+    if (ti < tj) { i += si; ti += di; } else { j += sj; tj += dj; }
+  }
+}
+
+const BLOCK_TOP: Record<Block["kind"], number> = {
+  cargo: 2.6, freight: 2.8, wall: 2.4, sandbag: 1.1, fence: 1.6, grave: 1.2,
+  arch: 3.2, cactus: 2.2, stone: 1.4, pine: 3.5, prop: 2.0, radar: 4.5, silo: 5.5, turbine: 3.0,
+  hull: 3.4, wing: 0.9, tank: 4.4, adobe: 2.2, truck: 2.4, dish: 4.5, derrick: 9, tent: 2.3, crates: 1.4,
+  tomb: 3.6, nave: 4, angel: 3.2, oak: 5, slab: 0.9, well: 2.8,
+};
+
+export function blockTop(kind: Block["kind"]): number {
+  return BLOCK_TOP[kind];
+}
+
+// Extra height above local terrain for a standable block top, or null.
+// Standing needs the point inside the block AABB shrunk by 0.15 and feetY
+// at least blockTop - 0.45. Callers add the returned height to terrain.
+export function standHeight(x: number, z: number, map: string, feetY: number): number | null {
+  let top = -Infinity;
+  for (const b of blocksNear(x, z, map) ?? []) {
+    const height = b.roof ?? blockTop(b.kind);
+    const inset = b.roof == null ? .15 : 0;
+    if (Math.abs(x - b.x) > b.width / 2 - inset || Math.abs(z - b.z) > b.depth / 2 - inset) continue;
+    if (feetY < height - 0.45) continue;
+    if (height > top) top = height;
+  }
+  return top === -Infinity ? null : top;
+}
+
+/** Whether a block face is within `dist`, which must not exceed `maxRadius`. */
+export function nearBlock(x: number, z: number, map: string, dist: number): boolean {
+  for (const b of blocksNear(x, z, map) ?? []) {
+    const dx = Math.max(Math.abs(x - b.x) - b.width / 2, 0);
+    const dz = Math.max(Math.abs(z - b.z) - b.depth / 2, 0);
+    if (dx * dx + dz * dz <= dist * dist) return true;
+  }
+  return false;
+}
+
+const wildness = foundationMask();

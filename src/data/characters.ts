@@ -14,6 +14,7 @@ export type CharVerb =
   | "goldScale"
   | "speedScale"
   | "frozenScale"
+  | "bulwark"
   | "lowHp";
 
 export type CharacterDef = {
@@ -38,11 +39,11 @@ export const CHARACTERS: CharacterDef[] = [
   },
   {
     id: "warden",
-    name: "Holt",
-    startWeapon: "sword",
+    name: "Colt",
+    startWeapon: "carbine",
     deltas: { maxHp: { flat: 50 }, armor: { flat: 0.15 }, moveSpeed: { flat: -0.02 } },
     passive: { stat: "armor", flat: 0.01 },
-    verb: "none",
+    verb: "bulwark",
     unlock: "default",
   },
   {

@@ -20,7 +20,7 @@ export const TOMES: TomeDef[] = [
   { id: "damage", name: "Warhead Primer", stat: "damage", perLevel: 0.08, bracket: "mul", defaultUnlock: true },
   { id: "cooldown", name: "Cyclic Rate", stat: "attackSpeed", perLevel: 0.075, bracket: "pct", defaultUnlock: true },
   { id: "quantity", name: "Belt Feed", stat: "quantity", perLevel: 1, bracket: "flat", defaultUnlock: false },
-  { id: "size", name: "Blast Radius", stat: "size", perLevel: 0.1, bracket: "pct", defaultUnlock: true },
+  { id: "size", name: "Blast Radius", stat: "size", perLevel: 0.10, bracket: "pct", defaultUnlock: true },
   { id: "duration", name: "Burn Time", stat: "duration", perLevel: 0.15, bracket: "pct", defaultUnlock: false },
   { id: "speed", name: "Muzzle Velocity", stat: "projSpeed", perLevel: 0.15, bracket: "pct", defaultUnlock: true },
   { id: "knockback", name: "Stopping Power", stat: "knockback", perLevel: 0.2, bracket: "pct", defaultUnlock: true },

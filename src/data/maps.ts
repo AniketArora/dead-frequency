@@ -32,6 +32,7 @@ export type MapDef = {
   enemies: EnemyDef[];
   miniboss: string[];
   boss: { name: string; hp: number[]; dmg: number };
+  stageBoss: { name: string; hp: number[]; dmg: number[]; speed: number[] };
   unlock: string;
 };
 
@@ -71,11 +72,12 @@ export const MAPS: MapDef[] = [
     pots: 55,
     silverPots: 7,
     pumpkins: false,
-    fog: 0x1c2418,
-    ground: 0x3a4630,
-    sky: 0x0c100c,
+    fog: 0x101612,
+    ground: 0x3a3a30,
+    sky: 0x06080a,
     miniboss: ["golem", "brute"],
-    boss: { name: "Root Warden", hp: [9000, 8000, 10000], dmg: 40 },
+    boss: { name: "Containment Chief", hp: [9000, 8000, 10000], dmg: 40 },
+    stageBoss: { name: "Yard Warden", hp: [9000, 8000, 10000], dmg: [40, 40, 22], speed: [7, 7, 3] },
     unlock: "default",
     enemies: [
       E("shambler", "Shambler", 7, 15, 5, 1, 0),
@@ -102,11 +104,12 @@ export const MAPS: MapDef[] = [
     pots: 55,
     silverPots: 7,
     pumpkins: false,
-    fog: 0x3a3224,
-    ground: 0x6a5838,
-    sky: 0x1c160e,
+    fog: 0x241c12,
+    ground: 0x6a5430,
+    sky: 0x0c0906,
     miniboss: ["sandgolem", "scorp"],
     boss: { name: "Sand Pharaoh", hp: [8000, 8000, 8000], dmg: 40 },
+    stageBoss: { name: "Dune Marshal", hp: [8000, 8000, 8000], dmg: [40, 40, 40], speed: [7, 7, 3] },
     unlock: "dune",
     enemies: [
       E("mummy", "Wrapped Dead", 8, 13, 5.5, 1, 0),
@@ -133,11 +136,12 @@ export const MAPS: MapDef[] = [
     pots: 105,
     silverPots: 14,
     pumpkins: true,
-    fog: 0x4a5868,
-    ground: 0x3c4450,
-    sky: 0x101820,
+    fog: 0x141c22,
+    ground: 0x343e44,
+    sky: 0x070b0e,
     miniboss: ["ghostham", "calcium"],
-    boss: { name: "The Broadcast", hp: [500000], dmg: 40 },
+    boss: { name: "The Broadcast", hp: [11000, 10000, 12000], dmg: 40 },
+    stageBoss: { name: "Fog Warden", hp: [9000], dmg: [40], speed: [7] },
     unlock: "fog",
     enemies: [
       E("ghost", "Pale Ghost", 10, 10, 6, 1, 0, { flying: true }),
@@ -154,6 +158,15 @@ export const MAPS: MapDef[] = [
 ];
 
 export const MAP_BY_ID = Object.fromEntries(MAPS.map((m) => [m.id, m])) as Record<MapId, MapDef>;
+
+/** Stages in a run: one per tier, except the cemetery's single long night. */
+export const stagesIn = (map: MapId, tier: number) => Math.min(tier, MAP_BY_ID[map].stages);
+
+export function stageBossOf(map: MapId, stage: number): { name: string; hp: number; dmg: number; speed: number } {
+  const def = MAP_BY_ID[map].stageBoss;
+  const i = Math.max(0, Math.min(def.hp.length - 1, stage - 1));
+  return { name: def.name, hp: def.hp[i], dmg: def.dmg[i], speed: def.speed[i] };
+}
 
 export const SWARM_GHOSTS = [
   { id: "ghost", hp: 10, dmg: 10, speed: 6, executable: true, kb: 0, from: 0, elite: true },
@@ -222,10 +235,10 @@ export const STAGE_EVENTS: Record<MapId, StageEvent[][]> = {
 };
 
 export const MINIBOSS: Record<string, { name: string; hp: number; dmg: number; speed: number; kb: number; flying?: boolean; elite: boolean }> = {
-  golem: { name: "Yard Golem", hp: 250, dmg: 40, speed: 6, kb: 4, elite: true },
+  golem: { name: "Siege Trooper", hp: 250, dmg: 40, speed: 6, kb: 4, elite: true },
   brute: { name: "Yard Brute", hp: 250, dmg: 40, speed: 6, kb: 3, elite: true },
-  sandgolem: { name: "Dust Golem", hp: 250, dmg: 40, speed: 6, kb: 4, elite: true },
+  sandgolem: { name: "Breach Trooper", hp: 250, dmg: 40, speed: 6, kb: 4, elite: true },
   scorp: { name: "Ridge Queen", hp: 250, dmg: 35, speed: 7, kb: 3.5, elite: true },
-  ghostham: { name: "Ghostham", hp: 320, dmg: 45, speed: 6.5, kb: 3, flying: true, elite: false },
+  ghostham: { name: "Shroud Mother", hp: 320, dmg: 45, speed: 6.5, kb: 3, flying: true, elite: false },
   calcium: { name: "Ash Father", hp: 320, dmg: 40, speed: 8, kb: 4, elite: true },
 };

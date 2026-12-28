@@ -182,7 +182,7 @@ export const OFFER_MULT: Record<OfferRarity, number> = {
   uncommon: 1.2,
   rare: 1.4,
   epic: 1.6,
-  legendary: 2,
+  legendary: 2.0,
 };
 
 export function rollOfferRarity(luck: number, rng: () => number): OfferRarity {

@@ -1,11 +1,11 @@
 import puppeteer from "puppeteer-core";
 import fs from "node:fs";
 
-const out = "/root/deadfreq-play";
+const out = process.env.PLAYTEST_OUT ?? "/root/deadfreq-play";
 fs.mkdirSync(out, { recursive: true });
 
 const browser = await puppeteer.launch({
-  executablePath: "/usr/bin/chromium-browser",
+  executablePath: process.env.CHROME_PATH ?? "/usr/bin/chromium-browser",
   headless: true,
   args: [
     "--no-sandbox",
@@ -18,7 +18,7 @@ const browser = await puppeteer.launch({
 });
 
 const page = await browser.newPage();
-await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+await page.setViewport({ width: 390, height: 844, deviceScaleFactor: Number(process.env.PLAYTEST_DPR ?? 2), isMobile: true, hasTouch: true });
 const errors = [];
 page.on("pageerror", (err) => errors.push(String(err)));
 page.on("console", (msg) => {
@@ -31,9 +31,21 @@ await page.screenshot({ path: `${out}/01-menu.png` });
 
 const clickText = async (text) => {
   await page.evaluate((label) => {
-    const btn = [...document.querySelectorAll("button")].find((b) => b.textContent === label);
-    btn?.click();
+    const btn = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label || b.ariaLabel === label);
+    if (!btn) throw new Error(`No ${label} button on this screen`);
+    btn.click();
   }, text);
+};
+
+// This run checks menus, secrets and the crypt, so the player is kept alive for all of it.
+const deploy = async () => {
+  await clickText("Deploy");
+  await page.waitForFunction(() => window.__df()?.game, { timeout: 60000 });
+  await page.evaluate(() => {
+    const g = window.__df().game;
+    g.stats.maxHp.flat += 100000;
+    g.hp = 100000;
+  });
 };
 
 const dismiss = async () => {
@@ -41,7 +53,7 @@ const dismiss = async () => {
     const busy = await page.evaluate(() => {
       const cards = [...document.querySelectorAll("#offers .card, .panel .card")];
       const take = cards.find((c) => /Take|Accept|Leave|Compound|newWeapon|newTome|weapon|tome/.test(c.textContent ?? ""));
-      const first = [...document.querySelectorAll("#offers .card")].find((c) => c.textContent && !c.textContent.includes("Banish"));
+      const first = [...document.querySelectorAll("#offers .card, #st .card")].find((c) => c.textContent && !c.textContent.includes("Banish"));
       (first ?? take)?.click();
       return Boolean(document.querySelector("#hud.busy") || document.querySelector("#over .panel"));
     });
@@ -59,7 +71,7 @@ await page.screenshot({ path: `${out}/01c-armory.png` });
 await clickText("Back");
 
 await page.waitForFunction(() => window.__df?.()?.ready, { timeout: 20000 });
-await clickText("Deploy");
+await deploy();
 await new Promise((r) => setTimeout(r, 800));
 await dismiss();
 
@@ -187,18 +199,19 @@ await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle0", timeou
 await page.waitForFunction(() => window.__df?.()?.ready, { timeout: 20000 });
 await clickText("Armory");
 await page.evaluate(() => {
-  const btn = [...document.querySelectorAll("button")].find((b) => (b.textContent ?? "").startsWith("Boombox "));
+  const btn = [...document.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim().startsWith("Boombox "));
   btn?.click();
 });
 await page.screenshot({ path: `${out}/05c-boombox.png` });
 const boomBought = await page.evaluate(() => {
   const save = JSON.parse(localStorage.getItem("dead-frequency-save-v1") ?? "{}");
-  const tracks = [...document.querySelectorAll("button")].some((b) => (b.textContent ?? "") === "Static Yard");
+  const tracks = [...document.querySelectorAll("button")].some((b) => (b.textContent ?? "").trim() === "Static Yard");
   return Boolean((save.shop?.boombox ?? 0) > 0 || window.__df?.()?.save?.shop?.boombox) && tracks;
 });
 await clickText("Back");
+await clickText("Run setup");
 await clickText("Fog Cemetery");
-await clickText("Deploy");
+await deploy();
 await new Promise((r) => setTimeout(r, 800));
 await dismiss();
 await kite(2400);

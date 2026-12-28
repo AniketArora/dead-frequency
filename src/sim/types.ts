@@ -1,4 +1,5 @@
 import type { OfferRarity, StatId, Bracket } from "../math";
+import type { UpgradeLine } from "../data/weapons";
 import type { MapId } from "../data/maps";
 
 export type WeaponInst = {
@@ -16,6 +17,8 @@ export type WeaponInst = {
   cd: number;
   diceCrit: number;
   bloodHp: number;
+  /** When it last went off, on the `realT` clock. */
+  firedAt?: number;
 };
 
 export type TomeInst = { id: string; level: number };
@@ -50,6 +53,12 @@ export type Enemy = {
   cursed: number;
   airborne: number;
   hitCd: number;
+  /** Seconds until a contact blow lands. Zero when the enemy is not swinging. */
+  strikeT: number;
+  /** Seconds until a Cactus Spit fires. Set only while it swells. */
+  spitT?: number;
+  /** A boss with no way round the cover, on its way over the top. */
+  climbing?: boolean;
   zoneCd: Record<string, number>;
   zoneCrit: Record<string, number>;
   zoneFork: Record<string, number>;
@@ -62,9 +71,12 @@ export type Enemy = {
   life: number;
   dead: boolean;
   locks: number;
+  /** `realT` when it entered the field. The view raises it out of the ground from here. */
+  born: number;
 };
 
 export type Shot = {
+  firedAt?: number;
   x: number;
   y: number;
   z: number;
@@ -86,22 +98,27 @@ export type Shot = {
 };
 
 export type Zone = {
+  link?: number;
+  linkY?: number;
   id?: number;
   x: number;
   z: number;
   r: number;
   life: number;
   dmg: number;
-  kind: "fire" | "poison" | "mine" | "hole" | "orbit" | "hazard" | "tornado" | "lift" | "lamp" | "cone" | "beam";
+  kind: "fire" | "poison" | "mine" | "hole" | "orbit" | "hazard" | "tornado" | "lift" | "lamp" | "cone" | "beam" | "blast";
   weapon: string;
   proc: number;
   ang?: number;
   spd?: number;
   arm?: number;
+  warning?: number;
   chase?: number;
   once?: boolean;
   pulse?: boolean;
   struck?: boolean;
+  /** The enemy behind a hazard. */
+  from?: string;
 };
 
 export type Pickup = {
@@ -119,14 +136,41 @@ export type Bolt = {
   vz: number;
   dmg: number;
   life: number;
+  /** The kind of enemy that threw it. */
+  from?: string;
 };
 
+/** A blow that lands the moment a weapon fires. No rule reads these: they are here so the view has something to draw. */
+export type Strike = {
+  shape: "swing" | "spin" | "blast" | "trace" | "arc" | "wave";
+  weapon: string;
+  /** `realT` when it landed. */
+  at: number;
+  /** Its place in a burst, so a volley plays out one after another. */
+  turn: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  reach: number;
+  /** Where an arc or a trace ends. */
+  to?: { x: number; y: number; z: number };
+};
+
+/** Somebody who just died, for the view to lay down. */
+/** `again` marks a final boss with phases left: he goes to ground and comes up somewhere else. */
+export type Fallen = Pick<Enemy, "id" | "kind" | "x" | "y" | "z" | "elite" | "boss" | "miniboss"> & { by: string; again?: boolean };
+
 export type Interact =
-  | { kind: "chest"; x: number; z: number; free: boolean; vault?: boolean }
+  | import("./expedition").Device
+  /** `keyRoll` is the Skeleton Key count this chest already refused, so standing on it cannot reroll. */
+  | { kind: "chest"; x: number; z: number; free: boolean; vault?: boolean; keyRoll?: number }
   | { kind: "pot"; x: number; z: number; big: boolean; silver: boolean; pumpkin: boolean; vault: boolean }
-  | { kind: "charge"; x: number; z: number; charge: number; used: boolean }
+  | { kind: "charge"; x: number; z: number; charge: number; used: boolean; golden?: boolean }
   | { kind: "greed"; x: number; z: number; used: boolean }
-  | { kind: "moai"; x: number; z: number; used: boolean }
+  | { kind: "moai"; x: number; z: number; used: boolean; mode: 0 | 1 | 2 | 3 }
+  | { kind: "bossportal"; x: number; z: number; used: boolean; discovered: boolean }
+  | { kind: "dgrave"; x: number; z: number; used: boolean }
   | { kind: "curse"; x: number; z: number; used: boolean }
   | { kind: "magnet"; x: number; z: number; used: boolean }
   | { kind: "challenge"; x: number; z: number; used: boolean }
@@ -134,10 +178,11 @@ export type Interact =
   | { kind: "grave"; x: number; z: number; used: boolean }
   | { kind: "coffin"; x: number; z: number; used: boolean; idx: number }
   | { kind: "micro"; x: number; z: number; rarity: "common" | "rare" | "epic" | "legendary"; uses: number }
-  | { kind: "vendor"; x: number; z: number; rarity: "common" | "rare" | "epic" | "legendary"; stock: string[] }
+  /** Stock is rolled once when the stage is built. `spread` keeps each item's haggle fixed between visits. */
+  | { kind: "vendor"; x: number; z: number; used: boolean; rarity: "common" | "rare" | "epic" | "legendary"; stock: { id: string; spread: number }[] }
   | { kind: "portal"; x: number; z: number }
   | { kind: "secret"; x: number; z: number; id: string; used: boolean }
-  | { kind: "crypt"; x: number; z: number; used: boolean }
+  | { kind: "crypt"; x: number; z: number }
   | { kind: "cryptexit"; x: number; z: number }
   | { kind: "cryptkey"; x: number; z: number }
   | { kind: "egg"; x: number; z: number; used: boolean }
@@ -154,17 +199,19 @@ export type OverlayBalance = {
 
 export type Offer =
   | { kind: "newWeapon"; id: string; rarity: OfferRarity }
-  | { kind: "weapon"; id: string; rarity: OfferRarity }
+  | { kind: "weapon"; id: string; rarity: OfferRarity; lines?: UpgradeLine[] }
   | { kind: "newTome"; id: string; rarity: OfferRarity }
   | { kind: "tome"; id: string; rarity: OfferRarity };
 
 export type Overlay =
   | { kind: "none" }
   | { kind: "level"; offers: Offer[] }
-  | { kind: "chest"; item: string; rarity: string }
-  | { kind: "stats"; offers: { stat: StatId; amount: number; rarity: OfferRarity; bracket: "flat" | "pct" }[] }
+  | { kind: "chest"; item: string; rarity: string; pool?: string[] }
+  | { kind: "stats"; offers: { stat: StatId; amount: number; rarity: OfferRarity; bracket: "flat" | "pct" }[]; golden?: boolean }
   | { kind: "item"; item: string }
-  | { kind: "vendor"; stock: { id: string; price: number }[] }
+  | { kind: "moai"; items: { id: string; rarity: string }[]; golden: boolean }
+  /** `from` is the vendor's place in `interact`. A run is stored as plain data, so nothing in it may point at anything else in it. */
+  | { kind: "vendor"; stock: { id: string; price: number }[]; from?: number }
   | { kind: "balance"; trade: OverlayBalance }
   | { kind: "pause" }
   | { kind: "dead" }
@@ -186,6 +233,13 @@ export type GameState = {
   gold: number;
   silverRun: number;
   kills: number;
+  signal: number;
+  impacts: { id: number; weapon: string; x: number; y: number; z: number; damage: number; crit: boolean; lethal: boolean }[];
+  /** Emptied by the view as it draws them, and capped for a run nobody is watching. */
+  fallen: Fallen[];
+  /** Oldest first. `step` drops them once they are over. */
+  strikes: Strike[];
+  pulse: { x: number; z: number; at: number } | null;
   weapons: WeaponInst[];
   tomes: TomeInst[];
   items: Record<string, number>;
@@ -197,7 +251,20 @@ export type GameState = {
   vy: number;
   vz: number;
   yaw: number;
+  camYaw: number;
+  lookPitch: number;
+  sliding: boolean;
+  /** What is left of the slide's burst, from 0 to 1, and the wait before it starts to come back. */
+  slide: number;
+  slideRest: number;
+  airDash?: boolean;
+  launched?: boolean;
+  riding?: {from:number; to:number; elapsed:number};
   grounded: boolean;
+  slamDive: boolean;
+  diving: boolean;
+  jumpBuffer: number;
+  impact?: { x: number; z: number; at: number; radius: number; rebounded: boolean };
   jumpsLeft: number;
   enemies: Enemy[];
   shots: Shot[];
@@ -221,6 +288,8 @@ export type GameState = {
   banishUsed: number;
   nextEnemy: number;
   spawnBudget: number;
+  /** Seconds until another Cactus Spit may start to swell. */
+  spitTurn: number;
   spawnPool: string[];
   scriptFired: string[];
   minibossDeck: string[];
@@ -251,7 +320,10 @@ export type GameState = {
   swarmEventEnemy: string;
   miniEventUntil: number;
   challengeFight: boolean;
+  /** Enemy ids per activated Challenge Shrine. Each pack pays once, when its last member is killed. */
+  challengePacks: number[][];
   projectilesFired: number;
+  primaryFire?: { at: number; yaw: number };
   lifestealHealed: number;
   bloodHits: number;
   chargesDone: number;
@@ -281,6 +353,7 @@ export type GameState = {
   inVault: boolean;
   stashInteract: Interact[];
   stashEnemies: Enemy[];
+  stashPickups: Pickup[];
   stashPx: number;
   stashPz: number;
   vaultLoot: Interact[];
@@ -300,6 +373,11 @@ export type GameState = {
   frostPassive: number;
   powerShield: number;
   hurtUntil: number;
+  /** What last got through: an enemy kind, "fall", "burn" or "clock". */
+  hurtBy: string;
+  /** Where that blow came from. Null for a fall or a fire underfoot. */
+  hurtFrom: { x: number; z: number } | null;
   damageTome: number;
   nextZone: number;
+  pendingLevels: number;
 };
