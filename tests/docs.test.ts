@@ -48,7 +48,7 @@ test("the README states the timings the game uses", () => {
   const [room] = inside(sim, /const minP = e\.r \+ ([\d.]+)/);
   assert.match(row("Personal space"), new RegExp(`${room} m`));
 
-  const [caught] = inside(main, /Math\.min\(([\d.]+), \(now - last\)/);
+  const [caught] = inside(main, /Math\.min\(([\d.]+), frameMs \/ 1000/);
   assert.ok(readme.includes(`up to ${caught} seconds`), `a slow frame catches up ${caught} s`);
 });
 

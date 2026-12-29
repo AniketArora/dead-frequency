@@ -4,6 +4,26 @@ import { luminance, mrt, output, pass, renderOutput, select, texture, vec2, velo
 import { smaa } from "three/addons/tsl/display/SMAANode.js";
 import { taau } from "three/addons/tsl/display/TAAUNode.js";
 
+// Keep MSAA on an explicit pass so switching modes can release its multisampled buffers.
+export class NativeAA {
+  private scenePass;
+  private pipeline: RenderPipeline;
+
+  constructor(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    this.scenePass = pass(scene, camera, { samples: 4 });
+    this.pipeline = new RenderPipeline(renderer, this.scenePass);
+  }
+
+  render() {
+    this.pipeline.render();
+  }
+
+  dispose() {
+    this.pipeline.dispose();
+    this.scenePass.dispose();
+  }
+}
+
 export class Smaa {
   private size = new THREE.Vector2();
   private sceneTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType });

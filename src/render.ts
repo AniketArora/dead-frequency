@@ -23,8 +23,9 @@ import { outfitOf } from "./outfits";
 import { cloneRig, playAnim } from "./rig";
 import { Strikes } from "./strikes";
 import { gradeWith } from "./tone";
-import { Smaa, TemporalUpscale } from "./antialiasing";
+import { NativeAA, Smaa, TemporalUpscale } from "./antialiasing";
 import { localReflection, probeStrength } from "./local-light";
+import { AdaptiveResolution, pixelRatio } from "./resolution";
 import { graphics } from "./graphics";
 import { checkpointPuddle } from "./puddle";
 import { steamPlume } from "./steam";
@@ -133,6 +134,7 @@ export class View {
   private actorShade = uniform(0);
   private checkpointReflection = uniform(0);
   private labReflection = uniform(0);
+  private multisample?: NativeAA;
   private smaa?: Smaa;
   private temporal?: TemporalUpscale;
   private puddle = checkpointPuddle(floorState.rain, floorState.wetness);
@@ -209,9 +211,7 @@ export class View {
   private hitPoint = new THREE.Vector3();
   private occlusionBox = new THREE.Box3();
   private faded = new WeakMap<THREE.Material, THREE.Material>();
-  private slowFrames = 0;
-  private quickFrames = 0;
-  private resolution = 1;
+  private adaptive = new AdaptiveResolution();
   private wiped = false;
   hemi: THREE.HemisphereLight;
   sun: THREE.DirectionalLight;
@@ -231,7 +231,7 @@ export class View {
   constructor(canvas: HTMLCanvasElement) {
     const params = new URLSearchParams(location.search);
     this.aa = params.get("aa");
-    this.renderer = new WebGPURenderer({ canvas, forceWebGL: params.get("renderer") === "webgl", antialias: !preferences.economy && window.devicePixelRatio < 1.5, powerPreference: "high-performance" });
+    this.renderer = new WebGPURenderer({ canvas, forceWebGL: params.get("renderer") === "webgl", powerPreference: "high-performance" });
     gradeWith(this.renderer, 1.44);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -512,14 +512,9 @@ export class View {
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const full = !preferences.economy && graphics.resolution === "full";
-    const density = full ? window.devicePixelRatio : Math.min(preferences.economy ? 1 : 1.5, window.devicePixelRatio,
-      Math.sqrt((preferences.economy ? 620000 : 1550000) / (w*h)));
-    const floor = preferences.economy ? .72 : 1;
-    const scale = this.renderScale();
-    const temporal = !preferences.economy && this.antialiasMode() === "temporal";
-    this.renderer.setPixelRatio(temporal ? density : Math.min(density, Math.max(graphics.resolution === "reduced" ? .62 : floor, density * scale)));
-    this.renderer.setSize(w, h, false);
+    const ratio = pixelRatio(w, h, window.devicePixelRatio, graphics.resolution, this.adaptive.scale,
+      preferences.economy, this.antialiasMode() === "temporal");
+    this.renderer.setDrawingBufferSize(w, h, ratio);
     const anisotropy = this.groundAnisotropy();
     for (const map of Object.values(this.groundMaps)) {
       if (map.anisotropy === anisotropy) continue;
@@ -534,7 +529,7 @@ export class View {
   private antialiasMode() { return this.aa === "temporal" || this.aa === "smaa" || this.aa === "native" ? this.aa : graphics.aa; }
 
   private renderScale() {
-    if (preferences.economy || graphics.resolution === "adaptive") return this.resolution;
+    if (preferences.economy || graphics.resolution === "adaptive") return this.adaptive.scale;
     return graphics.resolution === "reduced" ? .75 : 1;
   }
 
@@ -1001,9 +996,16 @@ export class View {
     return swingPose(e.strikeT, STRIKE_WINDUP, t - gait.swungAt, style);
   }
 
-  sync(g: GameState): void {
+  sync(g: GameState, frameMs?: number): void {
+    if (frameMs !== undefined && (preferences.economy || graphics.resolution === "adaptive") &&
+        this.adaptive.sample(frameMs, preferences.economy)) this.resize();
     this.pose(g);
     const mode = this.antialiasMode();
+    const multisample = !preferences.economy && mode === "native" && window.devicePixelRatio < 1.5;
+    if (this.multisample && !multisample) {
+      this.multisample.dispose();
+      this.multisample = undefined;
+    }
     if (!preferences.economy && mode === "temporal") {
       this.temporal ??= new TemporalUpscale(this.renderer, this.scene, this.camera);
       this.temporal.render(Math.min(.78, this.renderScale() * .87));
@@ -1017,6 +1019,9 @@ export class View {
     if (!preferences.economy && (mode === "smaa" || mode === "adaptive" && this.renderScale() > .86)) {
       this.smaa ??= new Smaa(this.renderer);
       this.smaa.render(this.scene, this.camera);
+    } else if (multisample) {
+      this.multisample ??= new NativeAA(this.renderer, this.scene, this.camera);
+      this.multisample.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -1033,13 +1038,6 @@ export class View {
     if (this.vaultBuilt !== g.inVault || this.builtStage !== g.stage) this.buildMap(g);
     const now = performance.now();
     const frameMs = now - this.animClock;
-    this.slowFrames = frameMs > (preferences.economy ? 42 : 22) ? this.slowFrames + 1 : 0;
-    this.quickFrames = frameMs < (preferences.economy ? 35 : 18) ? this.quickFrames + 1 : 0;
-    if ((this.slowFrames >= 8 && this.resolution > 0.62) || (this.quickFrames >= 150 && this.resolution < 1)) {
-      this.resolution = THREE.MathUtils.clamp(this.resolution + (this.slowFrames ? -0.15 : 0.1), 0.62, 1);
-      this.slowFrames = this.quickFrames = 0;
-      if (preferences.economy || graphics.resolution === "adaptive") this.resize();
-    }
     const dt = Math.min(0.08, Math.max(0.001, frameMs / 1000)) * this.slowed;
     this.animClock = now;
     this.after = g.over ? this.after + dt : 0;

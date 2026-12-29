@@ -41,7 +41,7 @@ The checkpoint and research lab use small world-space lightmaps for fixture spil
 
 A 512² shadow map follows the operator and renders up to twelve nearby animated enemies. Distant enemies use the existing ground shadows. Fog beneath the checkpoint, beside the lab vats, and in the crypt scatters along the visible portion of the camera ray, so each surface stops it at its own depth. Battery saver uses the simpler shadows and skips the local fog and SMAA.
 
-Compare `?aa=native` and `?aa=smaa` from the same camera at the same internal resolution. Watch the dish, cables, and rails during a pan. Use the same exposure and weather, then repeat under a dense wave. The default renderer returns to native antialiasing when the adaptive render scale drops enough to indicate sustained load.
+Compare `?aa=native` and `?aa=smaa` from the same camera at the same internal resolution. Watch the dish, cables, and rails during a pan. Use the same exposure and weather, then repeat under a dense wave. Adaptive antialiasing skips both SMAA and multisampling when resolution drops under sustained load. Native enables 4× multisampling on lower-density displays.
 
 ## Surface, combat, and graphics options
 

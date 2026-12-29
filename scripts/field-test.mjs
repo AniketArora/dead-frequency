@@ -66,7 +66,7 @@ async function deploy(page) {
       v.camReady=false;
       window.refreshHud();
     };
-    window.draw=()=>{v.quickFrames=v.slowFrames=0;v.animClock=performance.now()-16.67;v.sync(g)};
+    window.draw=()=>{v.animClock=performance.now()-16.67;v.sync(g)};
     window.stageScene("early");window.draw();
     window.idle=idle;
   });

@@ -67,7 +67,7 @@ await p.evaluate(async()=>{
   const {game:g,save}=__df(), v=__view;
   Object.assign(window,{g,v,step,save,terrainY});
   v.renderer.info.autoReset=false;
-  window.draw=()=>{v.renderer.info.reset();v.resolution=1; v.slowFrames=0; v.animClock=performance.now()-1000/30; v.sync(g);window.stats={...v.renderer.info.render}};
+  window.draw=()=>{v.renderer.info.reset();v.animClock=performance.now()-1000/30; v.sync(g);window.stats={...v.renderer.info.render}};
   window.locate=(x,z)=>{g.px=x;g.pz=z;g.py=terrainY(g,x,z);v.chase.snap();draw()};
   locate(0,0);
 });

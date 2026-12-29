@@ -1579,7 +1579,8 @@ function loop(now: number): void {
   frame = requestAnimationFrame(loop);
   if (!game || !view || preferences.economy && now - last < 1000/30 - 1) return;
   const slowed = now < slowUntil ? SLOW : 1;
-  const elapsed = Math.max(0, Math.min(0.35, (now - last) / 1000)) * slowed;
+  const frameMs = now - last;
+  const elapsed = Math.max(0, Math.min(0.35, frameMs / 1000)) * slowed;
   view.slowed = slowed;
   last = now;
   if (game && !game.over && game.overlay.kind !== "pause" && document.hasFocus()) breathe(game.inVault ? "inside" : game.map, view.weather);
@@ -1626,7 +1627,7 @@ function loop(now: number): void {
     // Time drags while a boss goes down, and for a beat between his phases.
     const fell = preferences.effects && game.fallen.find((f) => f.boss);
     if (fell) slowUntil = now + (fell.again ? 420 : 900);
-    view.sync(game);
+    view.sync(game, frameMs);
     hudTick += elapsed / slowed;
     if (landed || hudTick > 0.09 || (game.overlay !== painted && game.overlay.kind !== "none")) {
       hudTick = 0;
