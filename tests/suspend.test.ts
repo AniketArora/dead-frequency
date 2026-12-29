@@ -163,3 +163,20 @@ for (const [from, to] of [[34, 114], [114, 34]]) {
     assert.equal(g.pz, to);
   });
 }
+
+test("legacy Dead Air health, contact damage and pending slam are repaired together", () => {
+  const g = startRun({map:"yard", tier:3, charId:"scout", save:defaultSave(), clock:1, seed:3});
+  g.stage = 3;
+  g.runT = 1200;
+  const old = 2_147_483_647;
+  spawnEnemy(g, "steve", old, old, 6.5, {boss:true});
+  g.enemies.at(-1)!.hp *= .25;
+  g.zones.push({ kind:"hazard", from:"steve", x:0, z:0, r:2.6, life:1, dmg:old * .8, weapon:"hazard", proc:0 });
+  putAway(g, {earned:0, quests:0});
+  const resumed = takeOut()!.run;
+  const boss = resumed.enemies.find(e => e.kind === "steve")!;
+  assert.ok(boss.maxHp > 0 && boss.maxHp <= 16000);
+  assert.equal(boss.hp, boss.maxHp / 4);
+  assert.ok(boss.dmg > 0 && boss.dmg <= 80);
+  assert.equal(resumed.zones.find(z => z.from === "steve")!.dmg, boss.dmg * .8);
+});

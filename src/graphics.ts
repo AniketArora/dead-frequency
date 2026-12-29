@@ -11,7 +11,7 @@ export type GraphicsControl = keyof typeof graphicsControls;
 type Graphics = { [K in GraphicsControl]: keyof typeof graphicsControls[K]["values"] };
 export const graphicsKeys = Object.keys(graphicsControls) as GraphicsControl[];
 export const presets = {
-  performance: { resolution: "reduced", aa: "native", shadows: "contact", fog: "off", reflections: "off" },
+  performance: { resolution: "reduced", aa: "adaptive", shadows: "contact", fog: "off", reflections: "off" },
   balanced: { resolution: "adaptive", aa: "adaptive", shadows: "directional", fog: "on", reflections: "probe" },
   high: { resolution: "full", aa: "smaa", shadows: "directional", fog: "on", reflections: "planar" },
 } satisfies Record<string, Graphics>;

@@ -58,7 +58,7 @@ export function describeUse(g: GameState, it: Interact): string {
     case "grave": return "Grave · +10% XP gain, +5% difficulty";
     case "coffin": return "Sealed coffin · Wakes a boss";
     case "dgrave": return "Sand grave · Wakes a boss";
-    case "secret": return it.id === "steve" ? "Dead signal · What answers cannot be killed"
+    case "secret": return it.id === "steve" ? "Dead signal · Wakes Dead Air"
       : `Odd signal · Wakes ${it.id === "dgrave" ? "a " : ""}${bossName(it.id === "statue" ? "undead" : it.id, g.map, g.stage)}`;
     case "micro": return it.uses > 0 ? `Microwave · Swap a ${it.rarity} item for ${Math.round(nextChestPrice(g))} gold` : "Burnt-out microwave · Clear it";
     case "crypt": return "Enter the crypt";

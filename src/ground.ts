@@ -349,7 +349,10 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook) => {
   const runoffMask = smoothstep(.22,.6,runoff).mul(flat.oneMinus()).mul(wetness).mul(road);
   const pooling = concrete.g.add(grit.mul(.61)).add(wetness.mul(.195));
   const puddle = smoothstep(.35,.52,pooling).mul(road).mul(flat).mul(wetness.mul(.6).add(.4));
-  const ripples = rippleSlope(xy, floorState.rain).mul(puddle);
+  const ripples = vec2(0).toVar();
+  If(floorState.rain.greaterThan(0), () => {
+    ripples.assign(rippleSlope(xy, floorState.rain).mul(puddle));
+  });
   const waterNormal = vec3(ripples.x, 1, ripples.y).normalize();
   const glint = halfVector.dot(waterNormal).max(0).pow(96).mul(wet).add(halfVector.dot(normalLocal).max(0).pow(62).mul(runoffMask).mul(.46));
   const grazing = view.y.clamp(0,1).oneMinus().pow(3);

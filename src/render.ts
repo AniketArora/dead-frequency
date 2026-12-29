@@ -421,6 +421,7 @@ export class View {
   }
 
   private groundAnisotropy() {
+    if (graphics.resolution === "adaptive" && this.adaptive.scale <= .62) return 1;
     if (preferences.economy || graphics.resolution === "reduced") return 2;
     return graphics.resolution === "full" ? 8 : 4;
   }
@@ -637,6 +638,8 @@ export class View {
       { lamp: this.lamp, marks: stamp, trails, cover: this.groundMaps.yard, haze: new THREE.Color(look.haze), actorShadow }));
     this.ground.material.addEventListener("dispose", () => shadowMap.dispose());
     this.ground.userData.camSkip = true;
+    // Let opaque scenery occlude the expensive terrain shader before drawing the sky.
+    this.ground.renderOrder = .5;
     this.ground.frustumCulled = false;
     this.world.add(this.ground);
     this.cover.build(g.inVault ? "crypt" : g.map, g.seed, height);

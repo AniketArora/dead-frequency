@@ -36,8 +36,8 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
   const scale = RIM / (g.inVault ? VAULT_RANGE : RADAR_RANGE);
   const s = Math.sin(g.camYaw) * scale, c = Math.cos(g.camYaw) * scale;
   const place = (x: number, z: number) => {
-    const [right, down] = onRadar(x - g.px, z - g.pz, g.camYaw);
-    return [MID + right * scale, MID + down * scale] as const;
+    const dx = x - g.px, dz = z - g.pz;
+    return [MID + dz * s - dx * c, MID - dx * s - dz * c] as const;
   };
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -84,7 +84,10 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
   } else {
     if (g.map === "yard") line(serviceRoad.map(({ x, z }) => [x, z] as const), 4, "#f6c8822b", true);
     for (const { half, points } of trails[g.map] ?? []) line(points, half * 2, "#f6c8822b");
+    // Include the canvas corners at every rotation, even for long walls crossing the edge.
+    const reach = MID * Math.SQRT2 / scale;
     for (const b of blocksFor(g.map)) {
+      if (Math.abs(b.x - g.px) > reach + b.width / 2 || Math.abs(b.z - g.pz) > reach + b.depth / 2) continue;
       ctx.fillStyle = b.kind === "wall" || b.kind === "fence" || b.kind === "sandbag" ? "#b0ced5a0" : "#df925896";
       ctx.fillRect(b.x - b.width / 2, b.z - b.depth / 2, b.width, b.depth);
     }
@@ -127,8 +130,9 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
       continue;
     }
     if (leads(it, away)) { waysOn.push(it); continue; }
+    if (away * scale > RIM || secrets.has(it.kind)) continue;
     const color = signalColor(it);
-    if (color === null || secrets.has(it.kind) || away * scale > RIM) continue;
+    if (color === null) continue;
     const [x, y] = place(it.x, it.z);
     ctx.fillStyle = ctx.strokeStyle = css(color);
     if (it.kind === "chest") ctx.fillRect(x - 6, y - 6, 12, 12);

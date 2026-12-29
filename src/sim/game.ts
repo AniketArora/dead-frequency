@@ -2694,13 +2694,19 @@ function stageFinalBoss(g: GameState, boss: Enemy): void {
   g.camYaw = g.yaw;
 }
 
-const sideHealth: Record<string,number> = { lang: 1800, bandit: 2100, undead: 4000, dgrave: 1800 };
+const sideHealth: Record<string,number> = { lang: 1800, bandit: 2100, undead: 4000, dgrave: 1800, steve: 4000 };
 const coffinHealth = [1100, 2250, 5500, 9000];
+
+const deadAirDamage = (g: GameState) => Math.min(80, bossDamage(g, 40));
 
 export function capSavedBossHealth(g: GameState) {
   if (g.air) return;
+  for (const zone of g.zones) {
+    if (zone.from === "steve") zone.dmg = Math.min(zone.dmg, deadAirDamage(g) * .8);
+  }
   for (const pack of [g.enemies, g.stashEnemies]) for (const e of pack) {
     if (!bossLike(e)) continue;
+    if (e.kind === "steve") e.dmg = Math.min(e.dmg, deadAirDamage(g));
     const base = e.kind === "stageboss" ? stageBossOf(g.map, g.stage).hp
       : e.kind === "final" ? MAP_BY_ID[g.map].boss.hp[g.bossPhase]
       : e.kind === "coffin" ? coffinHealth[e.kb - 1] ?? 9000
@@ -3129,7 +3135,7 @@ function applyInteract(g: GameState, it: Interact, save: SaveData): boolean {
     if (it.id === "bandit") spawnEnemy(g, "bandit", scaleHp(g, sideHealth.bandit, false, true, false), bossDamage(g, 50), 10, { miniboss: true, kb: 4 });
     if (it.id === "statue") spawnEnemy(g, "undead", scaleHp(g, sideHealth.undead, false, true, false), bossDamage(g, 40), 6, { boss: true });
     if (it.id === "dgrave") spawnEnemy(g, "dgrave", scaleHp(g, sideHealth.dgrave, false, true, false), bossDamage(g, 30), 6, { boss: true });
-    if (it.id === "steve") spawnEnemy(g, "steve", 2147483647, 2147483647, 6.5, { boss: true, executable: false, kb: 1e10 });
+    if (it.id === "steve") spawnEnemy(g, "steve", scaleHp(g, sideHealth.steve, false, true, false), deadAirDamage(g), 6.5, { boss: true, executable: false, kb: 1e10 });
     return true;
   }
   return false;

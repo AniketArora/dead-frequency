@@ -23,7 +23,7 @@ export const QUESTS: QuestDef[] = [
   { id: "q-void", name: "Finish 6 challenges", reward: 2, unlock: "char:void" },
   { id: "q-arc", name: "Finish 2 challenges", reward: 2, unlock: "char:arc" },
   { id: "q-frost", name: "Microwave Frost Crystal 3 times in a row", reward: 2, unlock: "char:frost" },
-  { id: "q-reaper", name: "Put down the unkillable ghost", reward: 8, unlock: "char:reaper" },
+  { id: "q-reaper", name: "Defeat Dead Air at a dead signal", reward: 8, unlock: "char:reaper" },
   { id: "q-gambler", name: "Finish 100 quests", reward: 4, unlock: "char:gambler" },
   { id: "q-dune", name: "Reach stage 2 of Yard Tier 2 as Voss", reward: 2, unlock: "map:dune" },
   { id: "q-fog", name: "As Ash on Dust Relay Tier 2, wake The Monument at a violet signal and win", reward: 4, unlock: "map:fog" },

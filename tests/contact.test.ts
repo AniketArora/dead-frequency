@@ -257,7 +257,7 @@ test("a secret that wakes a boss waits for a press", () => {
     for (let i = 0; i < 30; i++) step(g, still, 1 / 60, save);
     assert.ok(!g.enemies.some((e) => e.kind === kind), `${id} woke when the player walked over it`);
     assert.equal(useTarget(g), mark);
-    assert.match(describeUse(g, mark), /Wakes|cannot be killed/);
+    assert.match(describeUse(g, mark), /Wakes/);
     tryUseManual(g, save);
     assert.ok(g.enemies.some((e) => e.kind === kind), `${id} ignored the press`);
     assert.equal(useTarget(g), null);
@@ -275,4 +275,26 @@ test("a harmless secret still opens on touch", () => {
   assert.equal(useTarget(g), null);
   step(g, still, 1 / 60, save);
   assert.ok(save.unlocks.includes("wep:rang"));
+});
+
+test("Dead Air scales as a secret boss and can be defeated for the Reaper quest", () => {
+  const save = defaultSave();
+  save.unlocks.push("wep:scythe");
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  const mark = g.interact.find(it => it.kind === "secret" && it.id === "steve")!;
+  g.px = mark.x;
+  g.pz = mark.z;
+  assert.match(describeUse(g, mark), /Wakes Dead Air/);
+  tryUseManual(g, save);
+  const boss = g.enemies.find(e => e.kind === "steve")!;
+  assert.ok(boss.hp > 0 && boss.hp <= 4000);
+  assert.ok(boss.dmg > 0 && boss.dmg <= 80);
+  boss.x = g.px + 1;
+  boss.z = g.pz;
+  for (let i = 0; i < 250 && boss.hp > 0; i++) {
+    g.signal = 100;
+    broadcast(g, save);
+  }
+  assert.ok(save.quests.includes("q-reaper"));
+  assert.ok(save.unlocks.includes("ready:reaper"));
 });
