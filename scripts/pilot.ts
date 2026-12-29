@@ -21,7 +21,7 @@ const LONGEST = 2600;
 const away = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export type Habits = {
-  /** The level it wants before it wakes the boss of each stage. Below that it waits for the clock to open the portal. */
+  /** The level it wants before it wakes the boss of each stage. Once the swarm starts it seeks the arch at any level. */
   bossLevels: number[];
   /** Seconds into the first stage after which it wakes the boss anyway. */
   bossAt: number;
@@ -94,7 +94,7 @@ export class Pilot {
     if (secret) return go(secret, "errand");
     const ready = g.level >= (this.habits.bossLevels[g.stage - 1] ?? Infinity) || (g.stage === 1 && g.stageT > this.habits.bossAt);
     const arch = g.interact.find((it) => it.kind === "bossportal" && !it.used);
-    if (g.phase === "stage" && ready && !boss && arch) return go(arch, "arch");
+    if (arch && (ready || g.phase === "swarm")) return go(arch, "arch");
 
     const price = nextChestPrice(g);
     const useful = (it: Interact) => {

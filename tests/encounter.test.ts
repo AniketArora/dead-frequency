@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultSave } from "../src/save.ts";
-import { ENTRANCE, spawnEnemy, startRun, step, terrainY, tryUse } from "../src/sim/game.ts";
+import { ENTRANCE, spawnEnemy, startRun, step, terrainY, tryUse, tryUseManual } from "../src/sim/game.ts";
 import type { GameState } from "../src/sim/types.ts";
 import { arenaRadius, blockedShot, obstructed, resolveBlocks } from "../src/sim/yard.ts";
 import "./seed.ts";
@@ -274,7 +274,7 @@ test("the way on opens in the open: in sight, in reach, and not underfoot", () =
       const { g, save } = quiet(map, 5);
       Object.assign(g, { px: x, pz: z, phase, bossPhase: 2, camYaw: x + z });
       g.interact = [];
-      if (phase === "stage") g.stageT = 1e4;
+      if (phase === "stage") g.stageBossUp = true;
       for (let i = 0; i < 40 && !g.interact.length; i++) step(g, idle, 1 / 20, save);
       const portal = g.interact.find((it) => it.kind === "portal");
       assert.ok(portal, `${map} ${phase}: no portal`);
@@ -308,3 +308,54 @@ test("starter shots reach each portal boss through competing targets and bounded
     assert.ok(boss.maxHp - boss.hp >= 20, "boss should lose HP to repeated flares");
   }
 });
+
+for (const map of ["yard", "dune"] as const) {
+  for (const late of [false, true]) {
+    test(`${map}: using the arch ${late ? "after" : "before"} timeout requires every stage boss to fall`, () => {
+      const save = defaultSave();
+      const g = startRun({ map, tier: 1, charId: "scout", save, clock: 1, seed: 42 });
+      const arch = g.interact.find(it => it.kind === "bossportal");
+      assert.ok(arch && !arch.discovered);
+      g.interact = [arch];
+      g.weapons = [];
+      g.stats.enemyAmount.mul = 0;
+      g.bossCurses = 2;
+      const portals = () => g.interact.filter(it => it.kind === "portal");
+      const activate = () => {
+        g.px = arch.x;
+        g.pz = arch.z;
+        g.py = terrainY(g, arch.x, arch.z) + .05;
+        step(g, idle, .05, save);
+        assert.ok(arch.discovered && !arch.used);
+        tryUseManual(g, save);
+        assert.ok(arch.used);
+      };
+      if (!late) activate();
+      g.stageT = g.runT = 600;
+      for (let i = 0; i < 40; i++) step(g, idle, .05, save);
+      assert.equal(g.phase, "swarm");
+      assert.equal(portals().length, 0);
+      if (late) {
+        assert.ok(!arch.discovered && !arch.used);
+        activate();
+      }
+      const bosses = g.enemies.filter(e => e.kind === "stageboss");
+      assert.equal(bosses.length, 3);
+      bosses[0].hp = bosses[1].hp = 0;
+      step(g, idle, .05, save);
+      assert.equal(portals().length, 0);
+      const elapsed = g.swarmT;
+      bosses[2].hp = 0;
+      for (let i = 0; i < 4; i++) step(g, idle, .05, save);
+      assert.ok(g.swarmT > elapsed);
+      assert.ok(save.quests.includes("q-speedboi"));
+      assert.equal(portals().length, 1);
+      const exit = portals()[0];
+      g.px = exit.x;
+      g.pz = exit.z;
+      g.py = terrainY(g, exit.x, exit.z) + .05;
+      step(g, idle, .05, save);
+      assert.equal(g.phase, "bossmap");
+    });
+  }
+}

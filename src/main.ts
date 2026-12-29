@@ -1076,8 +1076,11 @@ function respond(g: GameState, was: Heard): void {
 function herald(g: GameState, heard: Cue[]): void {
   const boss = bossBanner(g, heard);
   if (boss) announce(boss[0], boss[1], `${boss[2]} boss`);
-  else if (heard.includes("swarm")) announce("Time is up", "The swarm is here", "threat");
-  else if (heard.includes("breach")) announce("Station 07", "Service hatch breached", "threat");
+  else if (heard.includes("swarm")) {
+    const goal = g.interact.some(it => it.kind === "portal") ? "Portal open"
+      : g.map === "fog" ? "Reach the crypt" : g.stageBossUp ? "Defeat the stage boss" : "Find the boss arch";
+    if (!g.over) announce("The swarm is here", goal, "threat");
+  } else if (heard.includes("breach")) announce("Station 07", "Service hatch breached", "threat");
   else if (heard.includes("travel")) announce(g.inVault ? MAP_BY_ID[g.map].name : stageLine(g), g.inVault ? g.map === "yard" ? "Research lab" : "The crypt" : MAP_BY_ID[g.map].name);
 }
 

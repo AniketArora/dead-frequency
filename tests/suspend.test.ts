@@ -180,3 +180,23 @@ test("legacy Dead Air health, contact damage and pending slam are repaired toget
   assert.ok(boss.dmg > 0 && boss.dmg <= 80);
   assert.equal(resumed.zones.find(z => z.from === "steve")!.dmg, boss.dmg * .8);
 });
+
+test("resuming a timed-out stage keeps only an earned exit", () => {
+  const run = startRun({ map: "yard", tier: 1, charId: "scout", save: defaultSave(), clock: 1, seed: 3 });
+  const arch = run.interact.find(it => it.kind === "bossportal");
+  assert.ok(arch);
+  run.phase = "swarm";
+  run.interact.push({ kind: "portal", x: 7, z: 0 });
+  const resume = () => {
+    putAway(run, { earned: 0, quests: 0 });
+    return takeOut()!.run;
+  };
+  const waiting = resume();
+  assert.ok(waiting.interact.some(it => it.kind === "bossportal" && !it.used));
+  assert.ok(!waiting.interact.some(it => it.kind === "portal"));
+  arch.used = run.stageBossUp = true;
+  spawnEnemy(run, "stageboss", 100, 10, 5, { boss: true });
+  assert.ok(!resume().interact.some(it => it.kind === "portal"));
+  run.enemies = [];
+  assert.ok(resume().interact.some(it => it.kind === "portal"));
+});

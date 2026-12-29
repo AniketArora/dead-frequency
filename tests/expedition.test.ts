@@ -48,7 +48,7 @@ test("both breakers power the lab, stash the guard and preserve loot on return",
   assert.equal(g.interact.filter(i=>i.kind==="chest").length,3);
   assert.ok(!g.interact.some(i=>i.kind==="device"));
   g.swarmWait=.01;advance(2);
-  assert.ok(!g.inVault && g.interact.some(i=>i.kind==="portal"));
+  assert.ok(!g.inVault && !g.interact.some(i=>i.kind==="portal"));
 });
 
 test("cable crosses the north sector and launch pad supports one directional dash",()=>{

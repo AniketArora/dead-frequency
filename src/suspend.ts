@@ -30,7 +30,14 @@ export function takeOut(): Kept | null {
     const kept = JSON.parse(readStored(KEY) ?? "null") as Kept | null;
     if (!kept || !playable(kept.run)) return null;
     if (kept.run.riding) kept.run.riding = restoreRide(kept.run.riding);
-    capSavedBossHealth(kept.run);
+    const { run } = kept;
+    // Older builds opened the exit at timeout, even before the arch was used.
+    if (run.phase === "swarm" && run.map !== "fog" &&
+        (run.interact.some(it => it.kind === "bossportal" && !it.used) ||
+         run.enemies.some(e => e.kind === "stageboss" && e.hp > 0))) {
+      run.interact = run.interact.filter(it => it.kind !== "portal");
+    }
+    capSavedBossHealth(run);
     return kept;
   } catch {
     return null;

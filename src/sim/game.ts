@@ -3401,11 +3401,15 @@ function tickScript(g: GameState, save: SaveData): void {
         });
       }
     });
-    if (g.stageBossUp && !g.enemies.some((e) => e.kind === "stageboss" && e.hp > 0)) {
-      if (g.bossCurses >= 2) completeQuest(save, "q-speedboi");
-      armSwarm(g);
-    }
     if (t >= timer) armSwarm(g);
+  }
+  if (g.stageBossUp && !g.enemies.some(e => e.kind === "stageboss" && e.hp > 0)) {
+    if (g.bossCurses >= 2) completeQuest(save, "q-speedboi");
+    if (g.phase === "stage") armSwarm(g);
+    else if (g.phase === "swarm") {
+      g.stageBossUp = false;
+      if (!g.interact.some(it => it.kind === "portal")) placePortal(g, 7, .7);
+    }
   }
   if (g.phase === "bossmap" && !g.enemies.some((e) => e.boss && e.hp > 0)) {
     const hps = map.boss.hp;
@@ -3480,8 +3484,7 @@ function startSwarm(g: GameState, save: SaveData): void {
   if (g.inVault && g.map==="yard") leaveVault(g,save);
   g.phase = "swarm";
   g.swarmT = 0;
-  // Off to one side, because running on must not end a swarm the player wants to stay for.
-  if (g.map !== "fog" || g.inVault) placePortal(g, 7, .7);
+  if (g.map === "fog" && g.inVault) placePortal(g, 7, .7);
   const c = chal(g);
   if (c?.winOnSwarm) {
     g.overlay = { kind: "won" };

@@ -102,7 +102,7 @@ These weapons are exclusive to Dead Air. **The Singularity** pulls enemies into 
 3. Bring on the boss.
    - **Station 07 and Dust Relay:** find the boss arch and use it when you are ready.
    - **Fog Cemetery:** find the crypt key, then the crypt.
-4. When the stage boss dies, or the clock runs out, the final swarm starts and a portal opens. On Fog Cemetery that portal is inside the crypt.
+4. The final swarm starts when time runs out or you defeat all stage bosses. On Station 07 and Dust Relay, only defeating the stage bosses opens the exit portal. You can still find and activate the boss arch during the swarm. On Fog Cemetery the portal opens inside the crypt when the swarm starts.
 5. The last portal leads to the final boss, which has several phases. Beat it and take the way out.
 
 | Map | Stages | Stage length | What sets it apart |

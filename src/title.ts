@@ -102,7 +102,7 @@ export const fieldGuide = (touch: boolean) => `
     <li><b>Cross the Yard.</b> Use the arrow pads to launch. Slide in midair to dash once per jump. Ride the zip lines between towers, and the north cable to Satellite Ridge.</li>
     <li><b>Raid the lab.</b> Switch on the breakers in the western compound and along the east road. Use the southern lift or blast open the hatches in Dead Forest and Ground Zero. Bring 20 gold for the weapon locker.</li>
     <li><b>Wake the boss.</b> In Station 07 and Dust Relay, find the boss arch and use it when you are ready. In Fog Cemetery, find the key, then the crypt.</li>
-    <li><b>Take the portal.</b> It opens when the stage boss falls or the clock runs out. The clock also brings the swarm, so do not wait for it. The last portal leads to the final boss.</li>
+    <li><b>Take the portal.</b> The swarm starts when time runs out. You can still use the arch during the swarm. Defeat every stage boss to open the portal. In Fog Cemetery, the portal opens inside the crypt when the swarm starts. The last portal leads to the final boss.</li>
   </ol>
   <h3>Expedition radar</h3>
   <dl class="legendlist">${legend.map(([art, name, what]) => `<dt>${art}</dt><dd><b>${name}</b> ${what}</dd>`).join("")}</dl>
