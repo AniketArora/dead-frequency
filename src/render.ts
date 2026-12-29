@@ -630,8 +630,8 @@ export class View {
     const center = uniform(this.sun.target.position);
     const actorShadow = Fn(() => {
       const factor = float(1).toVar();
-      If(this.actorShade.greaterThan(0), () => {
-        const distance = positionWorld.xz.sub(center.xz).length();
+      const distance = positionWorld.xz.sub(center.xz).length();
+      If(this.actorShade.greaterThan(0).and(distance.lessThan(8.5)), () => {
         const fade = smoothstep(5.5, 8.5, distance).oneMinus();
         factor.subAssign((shadowMap as unknown as Node<"vec3">).r.oneMinus().mul(this.actorShade).mul(fade));
       });
