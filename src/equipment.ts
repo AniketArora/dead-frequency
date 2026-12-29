@@ -313,8 +313,8 @@ export function outfit(body: THREE.Object3D, boss: boolean, id="scout", hat=fals
   weapons.set(body, weapon);
 }
 
-const launch = new Set(["fireball", "rocket", "cone"]);
-const guns = new Set(["carbine", "revolver", "sniper", "shotgun", "bone", "beam"]);
+const launch = new Set(["fireball", "rocket", "cone", "singularity", "broadcaster", "horizon"]);
+const guns = new Set(["carbine", "revolver", "sniper", "shotgun", "bone", "beam", "thunderhead", "patientZero", "reaper"]);
 const axis = new THREE.Vector3(0,1,0);
 const center = new THREE.Vector3(), offset = new THREE.Vector3(), delta = new THREE.Vector3();
 

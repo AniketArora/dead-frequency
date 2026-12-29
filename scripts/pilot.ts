@@ -214,6 +214,7 @@ export class Pilot {
     const target = useTarget(g);
     if (!target || away(target, { x: g.px, z: g.pz }) > 2.9) return;
     const wanted = target.kind === "moai" || target.kind === "magnet" || target.kind === "crypt" || target.kind === "cryptexit"
+      || (target.kind === "chest" && (target.free || g.gold >= nextChestPrice(g)))
       || (target.kind === "bossportal" && this.goal?.why === "arch") || (target.kind === "secret" && this.goal?.why === "errand");
     if (wanted) tryUseManual(g, save);
   }

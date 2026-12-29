@@ -8,7 +8,7 @@ export function uniformMap(source: Texture, dye: number, id:string) {
   const image=source.image as ImageBitmap;
   canvas.width=image.width;
   canvas.height=image.height;
-  const ctx=canvas.getContext("2d")!;
+  const ctx=canvas.getContext("2d",{willReadFrequently:true})!;
   ctx.drawImage(image,0,0);
   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
   const rgb=new Color(dye).convertLinearToSRGB().toArray();

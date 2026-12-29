@@ -1,3 +1,4 @@
+import { labelFor, movementLabel } from "./bindings";
 import { Backpack, ChevronsRight, CircleHelp, ClipboardList, Coins, Crosshair, Expand, RadioTower, Settings, Shield, Swords } from "lucide-static";
 
 /** `kept` is a line about the run that was left in the middle. Picking it up is then the first thing on offer. */
@@ -11,15 +12,7 @@ const actions = (kept?: string) => [
 
 const logo = `<h1 aria-label="Dead Frequency">
   <svg viewBox="0 0 510 226" aria-hidden="true">
-    <defs>
-      <filter id="wear" x="-4%" y="-6%" width="108%" height="112%" color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency=".41 .33" numOctaves="3" seed="41" result="grain"/>
-        <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  8 0 0 0 -4.85" result="holes"/>
-        <feComposite in="SourceGraphic" in2="holes" operator="out" result="ink"/>
-        <feDisplacementMap in="ink" in2="grain" scale="3" xChannelSelector="R" yChannelSelector="G"/>
-      </filter>
-    </defs>
-    <g fill="currentColor" filter="url(#wear)">
+    <g fill="currentColor">
       <text x="1" y="106" font-size="121" textLength="250" lengthAdjust="spacingAndGlyphs">DEAD</text>
       <text x="1" y="210" font-size="113" textLength="502" lengthAdjust="spacingAndGlyphs">FREQUENCY</text>
       <path fill="var(--signal)" d="M265 59l24-2 4-9 4 18 5-30 4 40 6-25 5 5 7-35 5 61 5-36 6 16 6-58 6 95 6-56 4 19 6-38 4 48 6-18 6 3 6-40 5 75 5-47 4 14 7-29 5 45 4-21 6 5 5-14 3 20 5-8 9 2 6-3 5 5 43 2-44 3-6 4-6-4-10 2-5 15-3-15-7 10-5-9-5 27-6-34-4 9-5-8-5 18-4-15-7 41-6-39-5 9-6-6-5 21-4-24-6 14-4-9-8 46-5-44-6 12-6-10-5 28-5-30-5 9-6-6-5 20-5-21-5 7-4-8z"/>
@@ -27,7 +20,7 @@ const logo = `<h1 aria-label="Dead Frequency">
   </svg>
 </h1>`;
 
-export function titleScreen(operator: string, map: string, tier: number, silver: number, showcase: string, challenge?: string, kept?: string) {
+export function titleScreen(operator: string, map: string, tier: number, silver: number, showcase: string, challenge?: string, kept?: string, deadAir = false) {
   return `<main class="title-screen">
     <div class="utilities">
       <span title="Silver">${Coins} ${Math.floor(silver).toLocaleString()} <small>Silver</small></span>
@@ -38,11 +31,11 @@ export function titleScreen(operator: string, map: string, tier: number, silver:
     </div>
     <div class="title-stack">${logo}${showcase}
       <nav aria-label="Main menu">${actions(kept).map(([id, name, icon]) =>
-        `<button id="${id}" class="action">${icon.trim()}${name}</button>`).join("")}</nav>
+        `<button id="${id}" class="action">${icon.trim()}${name}${id==="setup" ? `<small>${map} · ${deadAir ? "Dead Air" : "Tier " + tier}${challenge ? " · "+challenge : ""}</small>` : ""}</button>`).join("")}</nav>
     </div>
     <footer>
       <div class="legend"><kbd>↑</kbd><kbd>↓</kbd> Navigate <kbd>Enter</kbd> Select</div>
-      <button id="brief" title="Change run setup">${RadioTower} ${map} <i></i> ${Shield} ${operator} <i></i> Tier ${tier}${challenge ? " · " + challenge : ""}</button>
+      <button id="brief" title="Change run setup">${RadioTower} ${map} <i></i> ${Shield} ${operator} <i></i> ${deadAir ? "Dead Air" : "Tier " + tier}${challenge ? " · " + challenge : ""}</button>
     </footer>
   </main>`;
 }
@@ -54,15 +47,16 @@ const slide = "A burst of speed that fades on the flat and lasts downhill";
 const slam = "Stuns whatever you land on";
 const pulse = "Stuns the crowd around you, once it is full";
 
-const keyboard = [
-  [key("WASD"), "Move"],
+const keyboard = () => [
+  [key(movementLabel()), "Move"],
   [key("Mouse"), "Look. Click the view to lock the pointer"],
-  [key("Space"), "Jump. Walkers cannot reach you in the air"],
-  [key("Ctrl", "C"), "Slide. " + slide],
-  [key("Shift"), "Slam. " + slam],
-  [key("Q"), "Pulse. " + pulse],
-  [key("E"), "Use the thing beside you"],
-  [key("F"), "Brace. Titan only, each one adds damage"],
+  [key(labelFor("aim")), "Hold to fire directional weapons along the camera heading"],
+  [key(labelFor("jump")), "Jump. Walkers cannot reach you in the air"],
+  [key(labelFor("slide"),labelFor("alternate")), "Slide. " + slide],
+  [key(labelFor("slam")), "Slam. " + slam],
+  [key(labelFor("pulse")), "Pulse. " + pulse],
+  [key(labelFor("use")), "Use the thing beside you"],
+  [key(labelFor("flex")), "Brace. Titan only, each one adds damage"],
   [key("1", "2", "3"), "Pick a card"],
   [key("Esc"), "Pause"],
 ] as const;
@@ -92,17 +86,25 @@ const legend = [
 
 export const fieldGuide = (touch: boolean) => `
   <h3>Controls</h3>
-  ${rows([...(touch ? fingers : keyboard)])}
-  <h3>The run</h3>
+  ${rows([...(touch ? fingers : keyboard())])}
+  <h3>Dead Air</h3>
+  <ol class="brief">
+    <li><b>Clear the round.</b> Kills pay credits automatically. Use away from a station to end the 15-second break early.</li>
+    <li><b>Follow the gold diamond.</b> Each Mystery Box spin costs 950 credits. Signal Surge drops the price to 10 for 30 seconds. Leaving a weapon spends the spin.</li>
+    <li><b>Build your loadout.</b> A duplicate improves your weapon. Buy up to four perks at cyan triangles and amplify weapons at the violet diamond.</li>
+    <li><b>Clear special rounds.</b> The Hunt, Blood Moon, Signal Lost, Blackout and Containment Breach repeat every 20 rounds. Each clear guarantees an experimental weapon on your next paid spin. Guarantees stack.</li>
+    <li><b>Watch the radar.</b> Red arrows track the last few enemies. Choose a stat every third round and fight the Warden every tenth.</li>
+  </ol>
+  <h3>Expedition</h3>
   <ol class="brief">
     <li><b>Keep moving.</b> Weapons aim and fire on their own.</li>
     <li><b>Pick up blue XP.</b> Each level offers three upgrades. Level a weapon and any tome together. At shared levels 3, 6, 9 and 12, Overdrive increases weapon damage to 1.5×, 2×, 3× and 4× and widens attacks.</li>
-    <li><b>Cross the Yard.</b> Use the arrow pads to launch. Slide in midair to dash once per jump. Ride the north cable to Uplink.</li>
-    <li><b>Raid the lab.</b> Switch on the breakers in the western town and along the east road. Take the lift in the southern trench. Bring 20 gold for the weapon locker.</li>
-    <li><b>Wake the boss.</b> In Blackout Yard and Dust Relay, find the boss arch and use it when you are ready. In Fog Cemetery, find the key, then the crypt.</li>
+    <li><b>Cross the Yard.</b> Use the arrow pads to launch. Slide in midair to dash once per jump. Ride the zip lines between towers, and the north cable to Satellite Ridge.</li>
+    <li><b>Raid the lab.</b> Switch on the breakers in the western compound and along the east road. Use the southern lift or blast open the hatches in Dead Forest and Ground Zero. Bring 20 gold for the weapon locker.</li>
+    <li><b>Wake the boss.</b> In Station 07 and Dust Relay, find the boss arch and use it when you are ready. In Fog Cemetery, find the key, then the crypt.</li>
     <li><b>Take the portal.</b> It opens when the stage boss falls or the clock runs out. The clock also brings the swarm, so do not wait for it. The last portal leads to the final boss.</li>
   </ol>
-  <h3>On the radar</h3>
+  <h3>Expedition radar</h3>
   <dl class="legendlist">${legend.map(([art, name, what]) => `<dt>${art}</dt><dd><b>${name}</b> ${what}</dd>`).join("")}</dl>
   <h3>Staying alive</h3>
   <ul class="brief">

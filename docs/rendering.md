@@ -34,3 +34,26 @@ Start with art direction because the concern is how the game looks. Keep the red
 [PlayCanvas](https://developer.playcanvas.com/user-manual/graphics/) also offers WebGPU and WebGL 2. Switching engines would require rebuilding the custom crowd and material integration. No device measurement currently justifies that cost.
 
 Use Three.js with WebGPU by default and WebGL 2 fallback. Give Blackout Yard directional wet highlights, worn markings and distinct character silhouettes. Preserve instanced animation and readable threats in dense waves. Compare matched scenes on real phones, including cold startup, memory, heat, touch response and sustained frame pacing. Aim for 16.7 ms at 60 fps and 33.3 ms in economy mode. Record the rendering backend and resolution alongside each result.
+
+## Station 07 lighting pass
+
+The checkpoint and research lab use small world-space lightmaps for fixture spill and contact darkening. The sun and weather still change during a run. Two local cubemaps approximate the gate and lab. Asphalt puddles sample the gate probe based on surface roughness, and the helmet and lab glass use the nearest relevant probe.
+
+A 512² shadow map follows the operator and renders up to twelve nearby animated enemies. Distant enemies use the existing ground shadows. Fog beneath the checkpoint, beside the lab vats, and in the crypt scatters along the visible portion of the camera ray, so each surface stops it at its own depth. Battery saver uses the simpler shadows and skips the local fog and SMAA.
+
+Compare `?aa=native` and `?aa=smaa` from the same camera at the same internal resolution. Watch the dish, cables, and rails during a pan. Use the same exposure and weather, then repeat under a dense wave. The default renderer returns to native antialiasing when the adaptive render scale drops enough to indicate sustained load.
+
+## Surface, combat, and graphics options
+
+| Feature | Compare in game |
+| --- | --- |
+| A shared metal trim texture varies edge chips, exposed steel, and roughness. | Look back at the checkpoint gantry from the landing pad. |
+| Close infected vary their shoulder profiles, hit reactions, and windups. Heavy and quick variants have distinct recoveries and share the same damage timing. | Face a mixed group of shamblers, runners, and tanks. |
+| Asphalt holds rain on flat ground as runoff travels down slopes. Local ripple normals bend wet highlights. | Look up the station ramp as a storm starts and clears. |
+| GPU steam sprites sample scene depth and fade where they intersect geometry. | Look at the breached vat and the two cooling stacks with Combat effects on. |
+| High adds a live, low-resolution reflection in one puddle on the checkpoint approach. | Compare **Probe** and **Live puddle** under **Settings → Graphics**. |
+| Temporal upscale uses jittered low-resolution frames and motion vectors. Animated crowd instances, steam, and bright flashes favor the current frame to reduce trails. | Select **Temporal upscale** and pan across the dish, then turn through a wave. |
+
+**Settings → Graphics** saves the preset and individual controls. Balanced is the default. High uses full render resolution, SMAA, and the live puddle. Performance uses lower resolution and contact shadows. Battery saver overrides the extra rendering passes for the duration of the setting. The presets and temporal mode need sustained frame-pacing and trail checks on physical phones.
+
+Full resolution matches the display pixel density. The Adaptive and 75% settings use a lower pixel budget, and Battery saver applies its own limit. Temporal upscale still draws the scene at a lower internal resolution and reconstructs it at the output size. SMAA and Native draw the scene at the selected output size. Anisotropic filtering retains more terrain detail at shallow viewing angles, with the highest setting in Full. Distant haze and the low-resolution puddle reflection retain their softer appearance.

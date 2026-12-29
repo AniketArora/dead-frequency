@@ -41,9 +41,9 @@ export const HATS: HatDef[] = [
   { id: "shadypink", name: "Pink shady hat", color: 0xd46aaa, reward: 4, how: "Buy 60 items from an Epic vendor" },
   { id: "sheriff", name: "Sheriff hat", color: 0xc4a15a, reward: 4, how: "As Voss, kill a boss or miniboss in under 1 second" },
   { id: "shades", name: "Sunglasses", color: 0x1a1a22, reward: 4, how: "As Ash, finish the Fog Cemetery final in under 60 seconds" },
-  { id: "tophat", name: "Top hat", color: 0x141414, reward: 4, how: "Get 100,000 kills on Blackout Yard in one run" },
+  { id: "tophat", name: "Top hat", color: 0x141414, reward: 4, how: "Get 100,000 kills on Station 07 in one run" },
   { id: "crown", name: "Crown", color: 0xe0c040, reward: 8, how: "Reach rank 100 on every operator" },
-  { id: "longhat", name: "Long top hat", color: 0x0c0c0c, reward: 8, how: "Get 300,000 kills on Blackout Yard in one run" },
+  { id: "longhat", name: "Long top hat", color: 0x0c0c0c, reward: 8, how: "Get 300,000 kills on Station 07 in one run" },
   { id: "shadygold", name: "Gold shady hat", color: 0xd4b040, reward: 8, how: "Buy 50 items from a Legendary vendor" },
 ];
 

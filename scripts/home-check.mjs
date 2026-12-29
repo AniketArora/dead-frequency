@@ -2,7 +2,7 @@ import {createServer} from "vite";
 import puppeteer from "puppeteer-core";
 import {mkdirSync} from "node:fs";
 import assert from "node:assert/strict";
-const out="docs/field/ready-room";
+const out=process.env.CAPTURE_DIR ?? "docs/field/ready-room";
 mkdirSync(out,{recursive:true});
 const server=await createServer({server:{watch:null,hmr:false,host:"localhost",port:5389}});
 await server.listen();

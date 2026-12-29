@@ -180,6 +180,20 @@ test("the body lunges on the frame the damage lands", () => {
   assert.deepEqual(done, { clip: undefined, lean: 0, reach: 0, glow: 0 });
 });
 
+test("quick and heavy attack poses keep the same impact frame and recover at different speeds", () => {
+  const quickWindup = swingPose(STRIKE_WINDUP * .4, STRIKE_WINDUP, 1, "quick");
+  const heavyWindup = swingPose(STRIKE_WINDUP * .4, STRIKE_WINDUP, 1, "heavy");
+  assert.ok(heavyWindup.lean < quickWindup.lean);
+  for (const style of ["quick", "heavy"] as const) {
+    const before = swingPose(1e-6, STRIKE_WINDUP, 1, style);
+    const after = swingPose(0, STRIKE_WINDUP, 0, style);
+    assert.ok(Math.abs(before.clip! - after.clip!) < .01);
+    assert.ok(Math.abs(before.reach - after.reach) < .01);
+  }
+  assert.equal(swingPose(0, STRIKE_WINDUP, .35, "quick").clip, undefined);
+  assert.ok(swingPose(0, STRIKE_WINDUP, .35, "heavy").lean > 0);
+});
+
 test("the opening leaves time to find the controls, then reaches full strength", () => {
   const real = Math.random;
   try {

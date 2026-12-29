@@ -130,7 +130,10 @@ const RARITY_NOTES: Record<string, number[]> = {
 
 /** The chest: a tick for each name on the reel, then a chord that grows with the rarity. */
 export function chestSound(step: ChestCue, rarity: string) {
-  if (step === "tick") voice({ wave: "triangle", from: 1500, to: 900, seconds: .035, volume: .05 });
+  if (step === "latch") {
+    voice({ wave: "noise", from: 3400, to: 480, seconds: .08, volume: .12 });
+    voice({ from: 190, to: 64, seconds: .14, volume: .15 });
+  } else if (step === "tick") voice({ wave: "triangle", from: 1500, to: 900, seconds: .035, volume: .05 });
   else if (step === "rarity") run(RARITY_NOTES[rarity] ?? RARITY_NOTES.common, .05, .3, .07);
   else {
     voice({ wave: "noise", from: 2800, to: 310, seconds: .16, volume: .15 });
@@ -200,6 +203,7 @@ export const REPORT: Record<string, keyof typeof REPORTS> = {
   revolver: "shot", carbine: "shot", bone: "shot", shotgun: "heavy", sniper: "heavy", rocket: "burn", fireball: "burn", cone: "burn",
   sword: "blade", katana: "blade", scythe: "blade", execute: "blade", hero: "blade", corrupt: "blade", blood: "blade",
   beam: "hum", orbit: "hum", dagger: "hum", lightning: "zap", frost: "ice", axe: "thrown", rang: "thrown", bow: "thrown", dice: "thrown", flask: "thrown",
+  singularity:"warp", thunderhead:"zap", reaper:"thrown", patientZero:"thunk", broadcaster:"hum", horizon:"ice",
   tornado: "wind", hole: "warp", mine: "thunk",
 };
 /** The run's clock at the end of the frame before this one. */
@@ -293,6 +297,10 @@ const VOICES: Record<Cue, (g: GameState) => void> = {
     voice({ wave: "noise", from: 900, to: 50, seconds: 1.4, volume: .3 });
     voice({ from: 110, to: 28, seconds: 1.2, volume: .3 });
     for (const from of [392, 523, 659]) voice({ wave: "triangle", from, seconds: 1.1, volume: .05, at: .3 });
+  },
+  breach() {
+    voice({from:120,to:30,seconds:.5,volume:.22});
+    for (const at of [.15,.65]) voice({wave:"triangle",from:345,to:590,seconds:.43,volume:.12,at});
   },
   swarm() {
     for (const at of [0, 1.1]) {

@@ -17,7 +17,7 @@ const RARE: Record<string, string> = {
 export function bossName(kind: string, map: MapId, stage: number): string {
   if (kind === "stageboss") return stageBossOf(map, stage).name;
   if (kind === "final") return MAP_BY_ID[map].boss.name;
-  return MINIBOSS[kind]?.name ?? RARE[kind] ?? CHAR_BY_ID[kind]?.name ?? "Unknown signal";
+  return MINIBOSS[kind]?.name ?? RARE[kind] ?? MAP_BY_ID[map].enemies.find(e => e.id === kind)?.name ?? CHAR_BY_ID[kind]?.name ?? "Unknown signal";
 }
 
 /** How full the boss bar is, from 0 to 1. The phases of a final boss share one bar, and `marks` is where each of the

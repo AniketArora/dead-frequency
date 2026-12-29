@@ -263,9 +263,9 @@ export class Zones {
           break;
         }
         case "hole": {
-          const { r, g: green, b } = this.tint.setHex(inkOf("hole")), solid = Math.min(1, z.life * 3);
+          const { r, g: green, b } = this.tint.setHex(inkOf(z.weapon)), solid = Math.min(1, z.life * 3);
           maws.add([z.x, y + .75, z.z, z.r], [seed, 0, 0, solid], [r, green, b, 1]);
-          strikes.wave(z.x, z.z, z.r, inkOf("hole"), .5 * solid, { tall: .4 });
+          strikes.wave(z.x, z.z, z.r, inkOf(z.weapon), .5 * solid, { tall: .4 });
           break;
         }
         case "cone": {

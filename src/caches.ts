@@ -1,88 +1,86 @@
-import { RadioTower } from "lucide-static";
+import { illustration } from "./kit";
 import type { ItemRarity } from "./math";
 
-type ChestItem = { id: string; name: string };
+export type ChestCue = "tick" | "rarity" | "item" | "latch";
 
-const TIERS: ItemRarity[] = ["common", "rare", "epic", "legendary"];
-/** The dial's twelve sectors, in the order they pass the needle. */
-const DIAL: ItemRarity[] = ["rare", "common", "epic", "common", "rare", "common", "legendary", "common", "rare", "common", "epic", "common"];
-const DIAL_MS = 750, REEL_STEPS = 14;
+const supplyCase = `<svg class="case-shell" viewBox="0 0 200 128" stroke="#071218" stroke-width="4" stroke-linejoin="round">
+  <ellipse cx="100" cy="118" rx="94" ry="8" fill="#020809" stroke="none" opacity=".65"/>
+  <path fill="#233943" d="M7 68 23 43H177L193 68V112L185 119H15L7 112Z"/>
+  <path class="well" d="M8 68 24 43H176L192 68Z"/>
+  <g class="case-lid">
+    <path fill="#ed8732" d="M6 48 24 20H176L194 48V68H6Z"/>
+    <path fill="#ffb452" d="M6 48 24 20H176L194 48Z"/>
+    <path fill="#314754" d="M48 42 54 25H146L152 42Z"/>
+    <path stroke="#ffbe57" stroke-width="6" d="M80 34H120M100 27V41"/>
+    <path fill="#101e25" d="M22 68V48L38 20H53L40 48V68ZM178 68V48L162 20H147L160 48V68Z"/>
+    <path stroke="#ffe0a2" d="M45 51H155"/>
+  </g>
+  <path fill="#405662" d="M8 71H192V107H8Z"/>
+  <path stroke="#ee9037" stroke-width="6" d="M44 108H156"/>
+  <path fill="#112129" d="M20 70H42V119H20ZM158 70H180V119H158Z"/>
+  <path fill="#b9c9c4" d="M19 66H43V86H19ZM157 66H181V86H157ZM7 102H24V118H7ZM176 102H193V118H176Z"/>
+  <path stroke="#203237" d="M25 73H37M163 73H175"/>
+  <path stroke="#a9b5b4" stroke-width="8" d="M72 83V95H128V83"/>
+  <path stroke-width="10" d="M80 95H120"/>
+</svg>`;
 
-export type ChestCue = "tick" | "rarity" | "item";
+export function reelItems(pool: string[], winner: string) {
+  return [...new Set(pool)].filter(id => id !== winner);
+}
 
-/** Two spins: the dial stops on a rarity, then the reel stops on an item of that rarity.
- *  The simulation has already rolled both, so skipping and reduced motion change only what is shown. */
-export function revealChest(root: Element, rarity: ItemRarity, winner: ChestItem, art: string, pool: ChestItem[], cue: (step: ChestCue) => void = () => {}): void {
+export function revealChest(root: Element, rarity: ItemRarity, winner: string, pool: string[], cue: (step: ChestCue) => void): void {
   const panel = root.querySelector<HTMLElement>(".panel")!;
-  const dial = document.createElement("section");
-  dial.className = "decoder";
-  dial.innerHTML = `<div class="rotor" aria-hidden="true">${DIAL.map((tier, i) =>
-    `<i class="${tier}" style="--angle:${30 * i}deg"><b>${"ⅠⅡⅢⅣ"[TIERS.indexOf(tier)]}</b></i>`).join("")}</div>
-    <div class="hub">${RadioTower}</div>`;
-  const reel = document.createElement("div");
-  reel.id = "chest-reel";
-  reel.setAttribute("aria-live", "polite");
+  const stage = document.createElement("section");
+  stage.className = "decoder";
+  stage.setAttribute("aria-hidden", "true");
+  const count = { common: 8, rare: 12, epic: 18, legendary: 26 }[rarity];
+  stage.innerHTML = `<div class="rays"></div>${supplyCase}<div class="shaft"></div>
+    ${Array.from({length: count}, (_, i) => `<i style="--angle:${-78 + 156 * i / (count-1)}deg;--reach:${35 + i * 17 % 42}%;--delay:${i % 5 * 18}ms"></i>`).join("")}
+    <div class="prize"></div>`;
   panel.classList.add("drop");
-  panel.prepend(dial, reel);
-  const rotor = dial.querySelector<HTMLElement>(".rotor")!;
-  rotor.style.transform = `rotate(${1080 - DIAL.indexOf(rarity) * 30}deg)`;
-
-  let timer = 0, over = false;
-  const reveal = () => {
-    if (over) return;
-    over = true;
+  panel.prepend(stage);
+  const prize = stage.querySelector<HTMLElement>(".prize")!;
+  const skip = document.createElement("button");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let timer = 0;
+  let done = false;
+  function reveal(animate = false) {
+    if (done || !panel.isConnected) return;
+    done = true;
     window.clearTimeout(timer);
-    rotor.getAnimations().forEach((spin) => spin.cancel());
-    panel.classList.remove("spinning", "tuned");
-    dial.classList.add("open");
-    dial.innerHTML = art;
-    reel.remove();
-    panel.querySelector("#skip-spin")?.remove();
+    skip.remove();
+    prize.innerHTML = illustration(winner, false);
+    panel.classList.remove("spinning");
+    stage.className = animate ? "decoder open burst" : "decoder open";
     panel.querySelector<HTMLElement>("#ok")?.focus({ preventScroll: true });
     cue("item");
-  };
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return reveal();
+  }
+  if (reduced) return reveal();
 
   panel.classList.add("spinning");
-  const skip = document.createElement("button");
   skip.type = "button";
-  skip.className = "card";
   skip.id = "skip-spin";
-  skip.textContent = "Skip";
-  skip.onclick = reveal;
+  skip.innerHTML = "<span>Skip</span>";
+  skip.onclick = () => reveal();
   panel.append(skip);
   skip.focus({ preventScroll: true });
 
-  const names = reelNames(pool, winner);
-  const roll = (step: number) => {
-    if (over || !panel.isConnected) return;
-    if (step === REEL_STEPS) return reveal();
-    reel.textContent = names[step % names.length];
+  // Preview only eligible alternatives. The simulation owns the roll, even when skipped.
+  const items = reelItems(pool, winner);
+  const delays = [50, 60, 75, 95, 130];
+  const steps = Math.min(items.length, delays.length);
+  const roll = (index: number) => {
+    if (done || !panel.isConnected) return;
+    if (index === steps) return reveal(true);
+    prize.innerHTML = illustration(items[index], false);
     cue("tick");
-    timer = window.setTimeout(roll, reelDelay(step), step + 1);
+    timer = window.setTimeout(roll, delays[delays.length - steps + index], index + 1);
   };
-  rotor.animate([{ transform: "rotate(13deg)" }, { transform: rotor.style.transform }],
-    { duration: DIAL_MS, easing: "cubic-bezier(.14,.55,.18,1)" }).onfinish = () => {
-    if (over) return;
-    // The rest of the panel takes the rarity's colour as the reel starts.
-    panel.classList.add("tuned");
+  cue("latch");
+  timer = window.setTimeout(() => {
+    if (!panel.isConnected) return;
+    stage.classList.add("rolling");
     cue("rarity");
     roll(0);
-  };
-}
-
-/** The other names in the pool, shuffled the same way every time, so the winner only shows at the end. */
-export function reelNames(pool: ChestItem[], winner: ChestItem): string[] {
-  const others = new Map(pool.map((item) => [item.id, item]));
-  if (others.size > 2) others.delete(winner.id);
-  others.size || others.set(winner.id, winner);
-  return [...others.values()].sort((a, b) => labelHash(a.id) - labelHash(b.id)).map((item) => item.name);
-}
-
-const reelDelay = (step: number) => Math.min(150, Math.round(34 * 1.12 ** step));
-
-function labelHash(value: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
-  return hash >>> 0;
+  }, 460);
 }

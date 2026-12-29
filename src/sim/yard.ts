@@ -1,4 +1,4 @@
-import { townBlocks } from "./town";
+import { checkpointHeight, townBlocks } from "./town";
 export type Block = {
   roof?: number;
   x: number; z: number; width: number; depth: number;
@@ -8,7 +8,7 @@ export type Block = {
 
 export const blocks: Block[] = [];
 function wall(x: number, z: number, width: number, depth: number) {
-  blocks.push({ x, z, width, depth, kind: "wall" });
+  blocks.push({ x, z, width, depth, kind: "wall", roof: z === 12 ? checkpointHeight(x) : undefined });
 }
 
 for (const side of [-1, 1]) {
@@ -49,14 +49,14 @@ export const arenaRadius = (map: string) => map === "yard" ? 176 : map === "dune
 
 // Clockwise service road. Bend around the foundations as the lane enters each station.
 export const stations = [
-  {x:0,z:124,name:"UPLINK",plant:"radar",color:"#ffb347"},
+  {x:0,z:124,name:"SATELLITE RIDGE",plant:"radar",color:"#ffb347"},
   {x:88,z:88,name:"RESERVE",plant:"silo",color:"#79c6db"},
   {x:124,z:0,name:"DYNAMO",plant:"turbine",color:"#ec7038"},
-  {x:88,z:-88,name:"COOLANT",plant:"silo",color:"#59e8c5"},
-  {x:0,z:-124,name:"LISTENING",plant:"radar",color:"#b0dfec"},
+  {x:88,z:-88,name:"COOLING PLANT",plant:"silo",color:"#59e8c5"},
+  {x:0,z:-124,name:"GROUND ZERO",plant:"radar",color:"#b0dfec"},
   {x:-88,z:-88,name:"EXHAUST",plant:"turbine",color:"#efb53d"},
   {x:-124,z:0,name:"REFINERY",plant:"silo",color:"#ff784a"},
-  {x:-88,z:88,name:"SCRAMBLER",plant:"radar",color:"#8cdae3"},
+  {x:-88,z:88,name:"DEAD FOREST",plant:"radar",color:"#8cdae3"},
 ] as const;
 export const serviceRoad = stations.flatMap(({x,z},i)=>{
   const end = stations[(i+1)%stations.length];
@@ -64,10 +64,12 @@ export const serviceRoad = stations.flatMap(({x,z},i)=>{
   const dx = Math.sign(end.x-x)*6, dz = Math.sign(end.z-z)*6;
   return [{x,z},{x:x+dx,z:z+dz},{x:end.x-dx,z:end.z-dz}];
 });
+export const reactorFootprint: Block = {kind:"prop",x:0,z:-135,width:13.6,depth:13.6,roof:11.87};
+blocks.push(reactorFootprint);
 for (const {x,z,plant} of stations) {
   for (const sign of [-1,1]) {
     const side = x+sign*11;
-    blocks.push({x:side,z,width:6,depth:6,kind:plant});
+    blocks.push({x:side,z,width:6,depth:6,kind:z===-124 ? "freight" : plant});
     if (plant==="radar") wall(side,z+13,12,1);
     if (plant==="silo") blocks.push({x:side,z:z-13,width:8,depth:3,kind:"freight"});
     if (plant==="turbine") wall(x+sign*20,z,1,16);
@@ -86,7 +88,20 @@ for (const sx of [-1,1]) for (const sz of [-1,1]) {
 }
 
 blocks.push(...townBlocks);
+export const convoy = [
+  [-74,21.4,1.48,true],[-82.6,8.4,-1.52,false],[-74,-8.2,1.48,false],[6.3,63.4,.18,true],
+] as const;
+for (const [x,z,yaw] of convoy) {
+  const c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw));
+  blocks.push({kind:"prop",x,z,width:7.3*c+2.55*s,depth:7.3*s+2.55*c,roof:2.74});
+}
 for(const z of [-5.1,5.1]) blocks.push({kind:"prop",x:55,z,width:14,depth:1.1,roof:4.4});
+// Crate stairs onto the Supply roof, spaced so a climber is not shoved off the next step.
+for (const [z, roof] of [[9.4, 1.15], [11.6, 2.25], [13.8, 3.45]] as const) {
+  blocks.push({ kind: "prop", x: -61.4, z, width: 2.1, depth: 2.1, roof });
+}
+// Watchtower pads for the compound zip line.
+for (const z of [24, -24]) blocks.push({ kind: "prop", x: -108, z, width: 2.6, depth: 2.6, roof: 7.2 });
 
 /** Pines around the Yard. Trunks stop bodies, but shots pass them and routes ignore them. */
 export const trees: { x: number; z: number; height: number }[] = [];
@@ -189,7 +204,28 @@ function foundationHeight(x: number, z: number) {
   const basin = 4 * (ramp(-z, 92, 110) - ramp(-z, 138, 158));
   const shelf = 4 * (ramp(x, 96, 110) - ramp(x, 146, 162));
   const town = ramp(-x, 58, 64) * (1 - ramp(Math.abs(z), 68, 78));
-  return ridge - basin + shelf + (north - trench + loading) * (1-ramp(Math.max(Math.abs(x),Math.abs(z)),60,76)) * (1-town);
+  const pass = z > 60 && z < 106 && Math.abs(x) > 6 && Math.abs(x) < 33 ? uplinkPass(x,z) : 0;
+  // Blast berms beside the descent. The staggered gaps join the outside lanes.
+  const berm = z < -86 && z > -111 && Math.abs(x) < 28 ? blastBerm(x,z) : 0;
+  return berm + pass + ridge - basin + shelf + (north - trench + loading) * (1-ramp(Math.max(Math.abs(x),Math.abs(z)),60,76)) * (1-town);
+}
+
+const blastExit = (x: number) => x < 0 ? -96 : -102;
+
+function blastBerm(x: number, z: number) {
+  const edge = Math.abs(x) + Math.sin(z*.48)*.8;
+  const bank = ramp(edge,6,13) * (1-ramp(edge,16,27));
+  const gap = Math.abs(z - blastExit(x));
+  return bank * ramp(-z,88,93) * ramp(z,-110,-105) * ramp(gap,2,7) * (x < 0 ? 4.7 : 3.8);
+}
+
+function uplinkPass(x: number, z: number) {
+  const edge = Math.abs(x) + 1.8 * Math.sin(z * .45 + x * .26);
+  const lip = ramp(edge, 6, 14) * (1 - ramp(Math.abs(x), 19, 33));
+  const bluff = Math.max(0, 1 - Math.abs(z - (x > 0 ? 70 : 73)) / 10);
+  const spur = Math.max(0, 1 - Math.abs(z - 97) / 8);
+  const shoulder = x > 0 ? Math.max(ramp(x,10,15),ramp(z,66,72)) : 1;
+  return shoulder * lip * Math.max(bluff * (x > 0 ? 10 : 7), spur * (x > 0 ? 5 : 8));
 }
 
 // Keep the same triangle diagonal and spacing in the renderer and the simulation.
@@ -202,8 +238,10 @@ function foundationMask() {
   const mask = new Float32Array(stride * stride);
   for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) {
     const x = i * GROUND_CELL, z = j * GROUND_CELL, r = Math.hypot(x, z);
+    const plantRoad = Math.max(Math.abs(x-88)-7,Math.abs(z+70)-28);
     const town = Math.max(Math.abs(x + 81) - 17, Math.abs(z) - 68);
-    let distance = Math.min(r - 26, Math.abs(x) - 5, Math.abs(z) - 5, town);
+    let distance = Math.min(r - 26, Math.abs(x) - 5, Math.abs(z) - 5, town, plantRoad);
+    distance = Math.min(distance, Math.max(Math.abs(x)-28, Math.abs(z+99)-13));
     if (r > 93 && r < 151) distance = Math.min(distance, roadDistance(x, z) - 5);
     for (const station of stations) {
       distance = Math.min(distance, Math.max(Math.abs(x - station.x) - 9, Math.abs(z - station.z) - 8));
@@ -237,7 +275,7 @@ function vertexHeight(i: number, j: number, seed: number) {
   const rock = Math.sin(u * 2.41 + v) * Math.sin(v * 1.82 - u * .36);
   const ridge = 1 - Math.abs(Math.sin(u + .58 * Math.sin(v) + rock * .08));
   const fold = ridge * (.72 + .28 * Math.cos(v)) + .29 * Math.sin(v) + rock * .055;
-  return h + weight * (fold * 11 - 3.1) + mountain * mountain * (18 + 32 * fold);
+  return h + weight * (fold * 11 - 3.1) + mountain * mountain * (8 + 13 * fold);
 }
 
 export function yardHeight(x: number, z: number, seed = 0) {
@@ -285,14 +323,27 @@ function roadDistance(x: number, z: number) {
   return best;
 }
 // Sunflower spacing with a little jitter. Trees keep off the roads, the buildings and one another.
-for (let i = 0; i < 420; i++) {
+export function onPlantRoad(x: number, z: number, margin = 0) {
+  return Math.abs(x - 88) < 6 + margin && z > -97 - margin && z < -44 + margin;
+}
+
+const groves = [
+  [13,23],[16,27],[20,23],[-16,22],[-13,31],[21,40],[-24,41],[15,45],[-20,47],[-16,54],[21,56],
+  [8,65],[-9,66],[14,67],[18,72],[11,74],[16,78],[23,68],[-15,69],[-12,74],[-20,73],[-25,78],
+  [9,92],[16,94],[21,97],[11,100],[24,103],[-13,95],[-19,96],[-23,97],[-8,103],[-16,103],
+  [-96,78],[-104,84],[-110,92],[-102,98],[-94,104],[-86,108],[-78,102],[-72,94],
+  [-100,72],[-108,76],[-114,86],[-70,86],[-74,112],[-90,116],[-106,108],[-118,98],
+];
+const scatteredTrees = 420;
+for (let i = 0; i < scatteredTrees + groves.length; i++) {
   const n = Math.sin(i * 91.7) * 4375.85, jitter = n - Math.floor(n);
-  const a = i * 2.39996 + jitter * .5, r = 39 + Math.sqrt((i + jitter) / 420) * 133;
-  const x = Math.sin(a) * r, z = Math.cos(a) * r;
+  const a = i * 2.39996 + jitter * .5, r = 39 + Math.sqrt((i + jitter) / scatteredTrees) * 133;
+  const [x,z] = groves[i - scatteredTrees] ?? [Math.sin(a) * r, Math.cos(a) * r];
+  if (onPlantRoad(x, z, 4)) continue;
   if (Math.abs(x + 78) < 5 && Math.abs(z) < 68) continue;
-  if (r > 172 || Math.min(Math.abs(x), Math.abs(z)) < 6.5 || roadDistance(x, z) < 6 || obstructed(x, z, 2.1)) continue;
+  if (Math.hypot(x,z) > 172 || Math.min(Math.abs(x), Math.abs(z)) < 6.5 || roadDistance(x, z) < 6 || obstructed(x, z, 2.1)) continue;
   if (stations.some(s => Math.hypot(s.x - x, s.z - z) < 7) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 4.6)) continue;
-  const tree = { x, z, height: 4 + jitter * 4 };
+  const tree = { x, z, height: 5.2 + jitter * 6.8 };
   trees.push(tree);
   const key = treeCell(Math.floor(x / TREE_CELL), Math.floor(z / TREE_CELL));
   treeCells.set(key, [...treeCells.get(key) ?? [], tree]);

@@ -6,9 +6,9 @@ export type QuestDef = {
 };
 
 export const QUESTS: QuestDef[] = [
-  { id: "q-sparks", name: "Clear Blackout Yard on Tier 1", reward: 2, unlock: "char:sparks" },
-  { id: "q-broker", name: "Clear Blackout Yard on Tier 2", reward: 2, unlock: "char:broker" },
-  { id: "q-hex", name: "Clear Blackout Yard on Tier 3", reward: 4, unlock: "char:hex" },
+  { id: "q-sparks", name: "Clear Station 07 on Tier 1", reward: 2, unlock: "char:sparks" },
+  { id: "q-broker", name: "Clear Station 07 on Tier 2", reward: 2, unlock: "char:broker" },
+  { id: "q-hex", name: "Clear Station 07 on Tier 3", reward: 4, unlock: "char:hex" },
   { id: "q-shade", name: "Clear Dust Relay on Tier 1", reward: 2, unlock: "char:shade" },
   { id: "q-leech", name: "Clear Dust Relay on Tier 2", reward: 2, unlock: "char:leech" },
   { id: "q-sprint", name: "Kill 1,000 bonewalkers", reward: 1, unlock: "char:sprint" },
@@ -18,7 +18,7 @@ export const QUESTS: QuestDef[] = [
   { id: "q-aegis", name: "Raise Spike Vest to level 9", reward: 2, unlock: "char:aegis" },
   { id: "q-bandit", name: "Wake Crow at a violet signal on Dust Relay and win", reward: 2, unlock: "char:bandit" },
   { id: "q-glider", name: "Kill 100 with Vortex Grenade while a Dust tornado carries you", reward: 2, unlock: "char:glider" },
-  { id: "q-marksman", name: "Wake Lang at a violet signal in Blackout Yard and win", reward: 2, unlock: "char:marksman" },
+  { id: "q-marksman", name: "Wake Lang at a violet signal in Station 07 and win", reward: 2, unlock: "char:marksman" },
   { id: "q-climber", name: "Open the yard cage", reward: 2, unlock: "char:climber" },
   { id: "q-void", name: "Finish 6 challenges", reward: 2, unlock: "char:void" },
   { id: "q-arc", name: "Finish 2 challenges", reward: 2, unlock: "char:arc" },

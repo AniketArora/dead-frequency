@@ -3243,7 +3243,7 @@ test("a failed execute on a Purple Ghost deals 2 percent of max HP under Rage", 
   assert.ok(Math.abs(1000 - foe.hp - 20) < 0.05);
 });
 
-test("walking over two chests in one tick opens only the first", () => {
+test("nearby chests each require a separate press", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 4 });
   g.enemies = [];
@@ -3253,12 +3253,18 @@ test("walking over two chests in one tick opens only the first", () => {
     { kind: "chest", x: g.px + 0.2, z: g.pz, free: false },
   ];
   step(g, idle, 1 / 30, save);
+  assert.equal(g.chestsOpened, 0);
+  assert.equal(g.gold, 1000);
+  tryUseManual(g, save);
   assert.equal(g.chestsOpened, 1);
   assert.equal(g.overlay.kind, "chest");
   assert.equal(g.interact.filter((it) => it.kind === "chest").length, 1);
   const gold = g.gold;
   closeOverlay(g, save);
   step(g, idle, 1 / 30, save);
+  assert.equal(g.chestsOpened, 1);
+  assert.equal(g.gold, gold);
+  tryUseManual(g, save);
   assert.equal(g.chestsOpened, 2);
   assert.ok(g.gold < gold);
 });
@@ -3306,7 +3312,7 @@ test("a chest panel and a level-up panel wait for each other", () => {
   const rand = Math.random;
   Math.random = () => 0.5;
   try {
-    step(afterChest, idle, 1 / 30, save);
+    tryUseManual(afterChest, save);
   } finally {
     Math.random = rand;
   }
@@ -3325,12 +3331,13 @@ test("a chest panel and a level-up panel wait for each other", () => {
   afterLevel.pickups = [{ x: afterLevel.px, z: afterLevel.pz, kind: "xp", value: 1 }];
   afterLevel.interact = [{ kind: "chest", x: afterLevel.px, z: afterLevel.pz, free: false }];
   step(afterLevel, idle, 1 / 30, save);
+  tryUseManual(afterLevel, save);
   assert.equal(afterLevel.overlay.kind, "level");
   assert.equal(afterLevel.chestsOpened, 0);
   assert.equal(afterLevel.gold, 1000);
 });
 
-test("opening a chest still lets a pot break in the same tick", () => {
+test("walking over a pot beside a chest breaks only the pot", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 4 });
   g.enemies = [];
@@ -3340,7 +3347,7 @@ test("opening a chest still lets a pot break in the same tick", () => {
     { kind: "pot", x: g.px, z: g.pz, big: false, silver: false, pumpkin: false, vault: false },
   ];
   step(g, idle, 1 / 30, save);
-  assert.equal(g.chestsOpened, 1);
+  assert.equal(g.chestsOpened, 0);
   assert.equal(g.interact.filter((it) => it.kind === "pot").length, 0);
 });
 

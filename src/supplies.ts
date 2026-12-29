@@ -46,11 +46,12 @@ export function droneGeometry() {
   return mergeGeometries(parts);
 }
 
-let caseMesh: THREE.Mesh | undefined;
-export function supplyCase() {
-  if (caseMesh) return caseMesh.clone();
-  const paint = 0xffac48;
-  const shell=0x354854, trim=0x111a22, steel=0x98a9aa;
+const caseMeshes: THREE.Mesh[] = [];
+export function supplyCase(look = 0) {
+  const kind = look % 3;
+  if (caseMeshes[kind]) return caseMeshes[kind].clone();
+  const paint = [0xffac48, 0x6ad7c8, 0xff5a3a][kind];
+  const shell=[0x354854, 0x24383a, 0x3a2a28][kind], trim=0x111a22, steel=0x98a9aa;
   const parts = [
     box(1.46,.57,.88,.34,shell), box(1.51,.07,.94,.62,trim),
     box(1.48,.16,.91,.73,paint), box(1.32,.06,.75,.83,shell),
@@ -68,6 +69,6 @@ export function supplyCase() {
   for (const angle of [0,Math.PI/2]) {
     parts.push(box(.14,.024,.52,.87,paint).rotateY(angle));
   }
-  caseMesh = new THREE.Mesh(mergeGeometries(parts),new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}));
-  return caseMesh.clone();
+  caseMeshes[kind] = new THREE.Mesh(mergeGeometries(parts),new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}));
+  return caseMeshes[kind].clone();
 }

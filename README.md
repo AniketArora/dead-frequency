@@ -18,11 +18,14 @@ npm install
 npm run dev
 ```
 
-Open the local URL and press Deploy to start a run. Tap the portrait or Operators to browse the roster. Each profile shows the operator’s playstyle, starting weapon, stats and unlock requirements. Select an operator to confirm, or use Back to keep your current pick. Run setup lets you change operators and choose the map, tier and challenge.
+Open the local URL and press Deploy to start a run. Tap the portrait or Operators to browse the roster. Each profile shows the operator’s playstyle, starting weapon, stats and unlock requirements. Select an operator to confirm, or use Back to keep your current pick. Run setup lets you change operators and choose Expedition or Dead Air. In Expedition you can also choose the map, tier and challenge.
 
 | Address option | What it does |
 | --- | --- |
 | `?renderer=webgl` | Forces the WebGL 2 fallback. The game prefers WebGPU. |
+| `?aa=native` | Uses the renderer's native antialiasing path for comparison. |
+| `?aa=smaa` | Keeps SMAA active while battery saver is off, including at a reduced render scale. |
+| `?aa=temporal` | Uses temporal upscaling while battery saver is off. |
 | `?fast=1` | Runs the stage clocks at 8x. |
 
 Progress is saved in the browser. If the browser blocks storage, the game says so once and keeps going until you close the tab.
@@ -33,6 +36,7 @@ Progress is saved in the browser. If the browser blocks storage, the game says s
 | --- | --- | --- |
 | Move | WASD or arrows | Drag the left side |
 | Look | Mouse. Click the view to lock the pointer | Drag the right side |
+| Aim directional weapons | Hold right mouse | Automatic targeting |
 | Jump | Space | Jump |
 | Slide | Ctrl or C | Slide |
 | Slam | Shift | Slam |
@@ -42,9 +46,11 @@ Progress is saved in the browser. If the browser blocks storage, the game says s
 | Pick a card | 1, 2 or 3 | Tap it |
 | Pause | Esc | Pause button |
 
+Open **Settings → Keyboard & mouse** from the title screen or pause menu. Select an action and press a key or click a secondary mouse button on that row. Conflicting bindings swap places. Escape cancels a change. Bindings persist in this browser. Left click captures the mouse. Use C to slide if the browser reserves Ctrl+W.
+
 On a keyboard without Latin letters, the keys work by position.
 
-Movement follows the camera, so W always walks away from the view. A slide is half again as fast as a run, fades in 0.9 seconds on flat ground and lasts longer downhill. A slam stuns what it lands on. Jump as it lands for a higher leap. In Blackout Yard, slide in midair to dash once per jump.
+Movement follows the camera, so W always walks away from the view. A slide is half again as fast as a run, fades in 0.9 seconds on flat ground and lasts longer downhill. A slam stuns what it lands on. Jump as it lands for a higher leap. In Station 07, slide in midair to dash once per jump.
 
 Pause shows your loadout and inventory. **Settings** sits below them, and behind the gear on the title screen:
 
@@ -53,6 +59,7 @@ Pause shows your loadout and inventory. **Settings** sits below them, and behind
 | Sound, Music | A volume slider and an on/off switch each |
 | Look speed | How far the camera turns for the same drag, from 40% to 200% |
 | Battery saver | Caps the game at 30 FPS and lowers the resolution |
+| Graphics | Performance, Balanced, and High presets with separate resolution, antialiasing, actor shadows, local fog, and reflection controls |
 | Camera shake, Damage numbers, Haptics | Turn each off on its own |
 | Combat effects | Particles, falling bodies, hit flashes, weather and the slow moment as a boss goes down |
 
@@ -60,17 +67,47 @@ Camera shake and Combat effects start off if your system asks for reduced motion
 
 ## A run
 
-1. Kills drop XP and gold. Each level offers three upgrades. Gold opens chests.
+### Dead Air
+
+Choose **Run setup → Dead Air → Deploy** for endless rounds on Station 07. Kill the last infected to start a 15-second break. Press Use away from a machine or tap Next to skip the break. Every third round gives a stat choice. The Yard Warden joins every tenth round.
+
+Kills pay credits automatically. Follow the markers on the radar.
+
+- **Gold diamond** — Spend 950 credits at the Mystery Box. Take the weapon, replace one you carry, or leave it without a refund. Duplicates strengthen the existing weapon. The box moves after 4–8 spins. A Signal Surge power-up drops the price to 10 credits for 30 seconds.
+- **Cyan triangles** — Pick up to four of the six perks for the rest of the run.
+- **Violet diamond** — Amplify each weapon up to three times for 5,000, 15,000 and 30,000 credits.
+
+Save and quit from Pause to resume later. Run setup shows your highest round reached and best kill count across completed attempts.
+
+#### Special rounds
+
+The cycle repeats every 20 rounds. The Warden still appears on rounds 10 and 20.
+
+| Round | Event | What changes |
+|---|---|---|
+| 5 | The Hunt | A smaller pack of fast ghouls. Clear it to refill health, shields and Pulse and gain 25 temporary shield. |
+| 8 | Blood Moon | The horde moves 30% faster and kills pay double credits. |
+| 12 | Signal Lost | Wraiths take over and the radar goes offline. |
+| 15 | Blackout | Emergency lighting and dense fog cut visibility. |
+| 18 | Containment Breach | Four armored elites arrive together, followed by extra elites in the wave. |
+
+Each special clear guarantees an experimental weapon on the next paid Mystery Box spin. Guarantees stack and survive saving. Ordinary spins have a 0.5% chance of rolling one.
+
+These weapons are exclusive to Dead Air. **The Singularity** pulls enemies into a gravity well. **Thunderhead** chains lightning across the horde. **The Reaper** strikes with returning blades. **Patient Zero** converts regular enemies into temporary allies and damages elites and bosses directly. **The Broadcaster** blasts nearby enemies and clears incoming shots. **Event Horizon** suspends nearby enemies while bosses stay grounded.
+
+### Expedition
+
+1. Kills drop XP and gold. Each level offers three upgrades. Press Interact (E by default) or tap Open near a chest. Paid chests spend gold.
 2. Stand in a cyan relay ring until it fills. It pays a stat choice and refills Pulse.
 3. Bring on the boss.
-   - **Blackout Yard and Dust Relay:** find the boss arch and use it when you are ready.
+   - **Station 07 and Dust Relay:** find the boss arch and use it when you are ready.
    - **Fog Cemetery:** find the crypt key, then the crypt.
 4. When the stage boss dies, or the clock runs out, the final swarm starts and a portal opens. On Fog Cemetery that portal is inside the crypt.
 5. The last portal leads to the final boss, which has several phases. Beat it and take the way out.
 
 | Map | Stages | Stage length | What sets it apart |
 | --- | --- | --- | --- |
-| Blackout Yard | 1 per tier | 10, 9 and 8 minutes | Roads, stations, launch pads, a cable ride and a lab under the southern trench |
+| Station 07 | 1 per tier | 10, 9 and 8 minutes | Three zip lines, a rooftop crossing and a research lab with three surface routes |
 | Dust Relay | 1 per tier | 10, 9 and 8 minutes | Open desert, moving lifts, and Cactus Spits that shoot |
 | Fog Cemetery | 1 | 16 minutes | Low visibility, a locked crypt and a horde of wraiths |
 
@@ -197,7 +234,7 @@ Combat uses chance, so each test starts from a fixed seed. `SEED=7 npm test` tri
 
 The browser scripts read `PORT` and `CHROME_PATH`. Compare timings only on the same machine and graphics backend.
 
-Further reading: the [design brief](DESIGN.md), the [rendering brief](docs/rendering.md), the [Blackout Yard revision](docs/field/PERIMETER.md), the [mobile combat pass](docs/tuning/REPORT.md) and the [visual comparison](docs/playtest/comparison.html) with its [measurements](docs/playtest/REPORT.md).
+Further reading: the [design brief](DESIGN.md), the [rendering brief](docs/rendering.md), the [Station 07 revision](docs/field/PERIMETER.md), the [mobile combat pass](docs/tuning/REPORT.md) and the [visual comparison](docs/playtest/comparison.html) with its [measurements](docs/playtest/REPORT.md).
 
 ## Assets and licences
 

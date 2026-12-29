@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { claimsShortcut, digit, held, input, keys, letter, moveInput, pressKey, releaseActions, releaseAll, releaseKey } from "../src/controls.ts";
+import { worldMovement, claimsShortcut, digit, held, input, keys, letter, moveInput, pressKey, releaseActions, releaseAll, releaseKey } from "../src/controls.ts";
 import { defaultSave } from "../src/save.ts";
 import { startRun, step } from "../src/sim/game.ts";
 import "./seed.ts";
@@ -93,4 +93,28 @@ test("a layout without Latin letters still plays, from where the keys sit", () =
 test("an upgrade can be picked by number with Shift held, on a French layout and on the number pad", () => {
   assert.deepEqual([key("1", "Digit1"), key("!", "Digit1"), key("é", "Digit2"), key("End", "Numpad1"), key("3", "Numpad3")].map(digit), [1, 1, 2, 1, 3]);
   assert.deepEqual([key("0", "Digit0"), key("e", "KeyE"), key("F1"), key("Shift", "ShiftLeft")].map(digit), [0, 0, 0, 0]);
+});
+
+test("turning right carries forward motion and strafing into camera space", () => {
+  pressKey(key("w"));
+  const turned = worldMovement(-Math.PI/2);
+  assert.ok(turned.mx < -.999 && Math.abs(turned.mz)<1e-8);
+  pressKey(key("d"));
+  const diagonal = worldMovement(-Math.PI/2);
+  assert.ok(diagonal.mx<0 && diagonal.mz<0);
+  assert.ok(Math.abs(Math.hypot(diagonal.mx,diagonal.mz)-1)<1e-8);
+});
+
+test("holding aim fires along the camera while strafing and clears on a panel", () => {
+  const save = defaultSave();
+  const g = startRun({map:"yard",tier:1,charId:"scout",save,clock:1,seed:3});
+  g.camYaw = -.8;
+  g.weapons[0].cd = 0;
+  pressKey(key("mouse2"));
+  step(g,{...input,mx:1,aim:held.aim},1/60,save);
+  assert.ok(g.vx>0);
+  assert.equal(g.yaw,g.camYaw);
+  assert.ok(Math.abs(g.primaryFire!.yaw-g.camYaw)<1e-8);
+  releaseActions();
+  assert.equal(held.aim,false);
 });

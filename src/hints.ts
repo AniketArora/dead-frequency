@@ -1,3 +1,5 @@
+import { activeEvent, boxPrice, eventInfo, perks } from "./sim/dead-air";
+import { labelFor, movementLabel } from "./bindings";
 import { remainingFuses } from "./sim/expedition";
 import { MAP_BY_ID, stageBossOf } from "./data/maps";
 import { bossName } from "./names";
@@ -25,18 +27,27 @@ export function swarmIn(g: GameState): number {
 /** What pressing Use would do here, in a few words. */
 export function describeUse(g: GameState, it: Interact): string {
   switch (it.kind) {
+    case "station": {
+      if (it.service === "amp") return "Weapon Amplifier";
+      if (it.service === "box") return (g.air?.experimentalSpins ? "Experimental spin · " : "Mystery Box · ") + (g.gold < boxPrice(g) ? "Need " : "") + boxPrice(g) + " credits";
+      const p = perks[it.service];
+      return p.name + (g.air?.perks.includes(it.service) ? " · Equipped" : " · " + p.price + " credits");
+    }
     case "device": {
       const left = remainingFuses(g).length;
       switch(it.system) {
         case "fuel": return "Detonate fuel · 6 m blast";
         case "coil": return "Discharge coil · Stun nearby enemies";
-        case "line": return "Ride cable · Jump to release";
+        case "line": return "Ride zip line · Jump to release";
         case "launch": return "Launch forward · Slide to air dash";
         case "cache": return "Unlock Link Beam permanently · 20 gold";
         case "fuse": return left===1 ? "Restore lab power · Wakes a guard" : "Connect lab power · 1 of 2";
+        case "breach": return "Breach service hatch · Free supply chest";
+        case "tunnel":
         case "lift": return left ? "Lab locked · Find both breakers" : g.stageBossUp || g.swarmWait>0 ? "Lift offline during lockdown" : "Descend to the lab";
       }
     }
+    case "chest": return it.free ? "OPEN FREE CHEST" : `OPEN CHEST · ${Math.round(nextChestPrice(g))} GOLD`;
     case "vendor": return "Black market · One sale only";
     case "moai": return it.mode === 3 ? "Gold Moai · Pick a Legendary item" : "Moai · Pick an item";
     case "greed": return `Greed shrine · +${Math.round(nextChestPrice(g) * 0.1)} gold, +5% difficulty`;
@@ -51,7 +62,7 @@ export function describeUse(g: GameState, it: Interact): string {
       : `Odd signal · Wakes ${it.id === "dgrave" ? "a " : ""}${bossName(it.id === "statue" ? "undead" : it.id, g.map, g.stage)}`;
     case "micro": return it.uses > 0 ? `Microwave · Swap a ${it.rarity} item for ${Math.round(nextChestPrice(g))} gold` : "Burnt-out microwave · Clear it";
     case "crypt": return "Enter the crypt";
-    case "cryptexit": return g.map==="yard" ? "Return to the Yard" : "Leave the crypt";
+    case "cryptexit": return it.destination ? "Surface · "+it.destination.name : g.map==="yard" ? "Return to entry" : "Leave the crypt";
     case "boom": return `Boombox · ${g.boomOn} of 3 playing`;
     case "present": return "Open the present";
     case "bossportal": return `Boss arch · Wakes the ${stageBossOf(g.map, g.stage).name}`;
@@ -62,7 +73,7 @@ export function describeUse(g: GameState, it: Interact): string {
 /** The controls and the first relay, before anything else has a claim on the line. */
 function openingTip(g: GameState, touch: boolean): string {
   const tips: { until: number; text: string; known?: boolean }[] = [
-    { until: 6, text: `${touch ? "Drag the left side to move" : "WASD to move"} · Weapons fire automatically` },
+    { until: 6, text: `${touch ? "Drag the left side to move" : movementLabel() + " to move"} · Weapons fire automatically` },
     { until: 10, text: "Brace · +2.5% damage per use", known: g.charId !== "flex" },
     { until: 14, text: "Hold a cyan ring to power a relay", known: g.chargesDone > 0 },
     { until: 20, text: "Jump on slam impact for a boost" },
@@ -76,7 +87,7 @@ export function objective(g: GameState): string {
   const portal = find("portal");
   if (portal) return `${g.phase === "bossmap" ? "Extraction" : "Portal"} · ${metres(g, portal)}`;
   if (g.phase === "bossmap") return "";
-  if (g.inVault && g.map==="yard") return "Research lab · Exit at the blue door";
+  if (g.inVault && g.map==="yard") return g.interact.some(it=>it.kind==="cryptexit" && it.destination) ? "Blue doors · Choose a surface exit" : "Research lab · Exit at the blue door";
   if (g.inVault) {
     const left = g.interact.filter((it) => (it.kind === "chest" || it.kind === "pot") && it.vault).length;
     const wait = `Portal opens in ${countdown(swarmIn(g))}`;
@@ -91,9 +102,9 @@ export function objective(g: GameState): string {
     return g.phase === "swarm" ? `Return to the crypt · ${metres(g, crypt)}` : `Survive · Crypt portal in ${countdown(swarmIn(g))}`;
   }
   if(g.map==="yard" && g.phase==="stage" && !g.vaultOpened && !g.stageBossUp) {
-    const next=remainingFuses(g).sort((a,b)=>away(g,a)-away(g,b))[0] ?? g.interact.find(it=>it.kind==="device" && it.system==="lift");
-    if(next && next.kind==="device" && (next.system==="lift" || away(g,next)<30 || remainingFuses(g).length===1))
-      return (next.system==="lift" ? "Lab powered" : next.x<0 ? "Town breaker" : "East breaker")+" · "+metres(g,next);
+    const next=remainingFuses(g).sort((a,b)=>away(g,a)-away(g,b))[0] ?? g.interact.filter(it=>it.kind==="device" && (it.system==="lift" || it.system==="tunnel")).sort((a,b)=>away(g,a)-away(g,b))[0];
+    if(next && next.kind==="device" && (next.system!=="fuse" || away(g,next)<30 || remainingFuses(g).length===1))
+      return (next.system!=="fuse" ? "Lab powered" : next.x<0 ? "Compound breaker" : "East breaker")+" · "+metres(g,next);
   }
   const arch = find("bossportal");
   if (arch?.kind === "bossportal" && !arch.used) return arch.discovered ? `Boss arch · ${metres(g, arch)}` : "Find the boss arch";
@@ -104,28 +115,38 @@ export function objective(g: GameState): string {
 export function fieldHint(g: GameState, save: SaveData, touch: boolean): string {
   if (g.zones.some((z) => z.kind === "hazard" && (z.arm ?? 0) > 0 && away(g, z) < z.r)) return "Move out of the warning ring";
 
-  if (g.riding) return "Jump to release the cable";
-  if (aboveGroundLoot(g)) return g.grounded ? objective(g) : g.airDash ? "Slam to dive" : "Slide in midair to dash";
+  if (g.riding) return "Jump to release the zip line";
+  if (aboveGroundLoot(g)) return g.grounded ? (g.air ? "" : objective(g)) : g.airDash ? "Slam to dive" : "Slide in midair to dash";
   const relay = g.interact.find((it) => it.kind === "charge" && !it.used && away(g, it) < 4);
   if (relay?.kind === "charge") return `HOLD RELAY · ${Math.round(relay.charge * 100)}%`;
-  const chest = g.interact.find((it) => it.kind === "chest" && away(g, it) < 2.1);
-  if (chest?.kind === "chest") {
-    if (!hasChestReward(g, save)) return "NO ELIGIBLE ITEMS";
-    if (chest.free) return "FREE CHEST";
-    const price = Math.round(nextChestPrice(g));
-    return g.gold >= price ? `CHEST · ${price} GOLD` : `NEED ${price} GOLD`;
-  }
   const target = useTarget(g);
+  if (target?.kind === "chest") {
+    if (!hasChestReward(g, save)) return "NO ELIGIBLE ITEMS";
+    if (!target.free && g.gold < nextChestPrice(g) && (g.items.key ?? 0) <= (target.keyRoll ?? 0)) {
+      return `NEED ${Math.round(nextChestPrice(g))} GOLD`;
+    }
+  }
   if (target?.kind==="device" && target.system==="cache") {
     const reward=canEquipBeam(g,save) ? "Equip Link Beam + case" : save.unlocks.includes("wep:beam") ? "Bonus case" : "Unlock Link Beam + case";
     return reward + (g.gold<20 ? " · Need "+Math.ceil(20-g.gold)+" more gold" : " · 20 gold");
   }
-  if (target) return (touch ? "" : "E · ") + describeUse(g, target);
+  if (target) return (touch ? "" : labelFor("use") + " · ") + describeUse(g, target);
   const oven = g.interact.find((it) => it.kind === "micro" && away(g, it) < 3);
   if (oven) return `Microwave · NEED ${Math.round(nextChestPrice(g))} GOLD`;
 
   if (g.powerT.rebound) return "Boost · Momentum up";
   const crowd = g.enemies.filter((e) => e.hp > 0 && !e.ally && away(g, e) < 6).length;
-  if (g.realT >= 6 && g.realT < 90 && g.signal >= 100 && crowd >= 5) return touch ? "Surrounded · Tap Pulse" : "Surrounded · Q to pulse";
+  if (g.realT >= 6 && g.realT < 90 && g.signal >= 100 && crowd >= 5) return touch ? "Surrounded · Tap Pulse" : "Surrounded · " + labelFor("pulse") + " to pulse";
+  if (g.air) {
+    if (g.air.rest) {
+      const next = eventInfo(g.air.round+1);
+      const action = (touch ? "Tap Next" : labelFor("use")) + " · Start round " + (g.air.round+1);
+      return next ? next.name + " · " + action : g.air.experimentalSpins ? "Experimental spin ready · " + action : action;
+    }
+    const event = activeEvent(g);
+    if (event) return eventInfo(g.air.round)!.rule;
+    const box = g.interact.find(it => it.kind === "station" && it.service === "box");
+    return box && (g.air.spins === 0 || g.powerT.surge || g.air.experimentalSpins) ? "Gold diamond · Mystery Box · " + metres(g,box) : "";
+  }
   return (g.inVault || g.phase === "bossmap" ? "" : openingTip(g, touch)) || objective(g);
 }

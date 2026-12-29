@@ -62,7 +62,7 @@ const E = (
 export const MAPS: MapDef[] = [
   {
     id: "yard",
-    name: "Blackout Yard",
+    name: "Station 07",
     stages: 3,
     timers: [600, 540, 480],
     chestMul: 1,

@@ -1,14 +1,45 @@
-import { quarantine } from "./quarantine";
+import { checkpoint } from "./town";
 import * as THREE from "three";
+import { MeshBasicNodeMaterial, type MeshLambertNodeMaterial, type Node } from "three/webgpu";
+import { attribute, mix, normalWorld, positionWorld, cameraPosition, smoothstep, texture, uv, vec2, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type Block, stations, yardHeight } from "./sim/yard";
+import { localLight } from "./local-light";
 
 const black = 0x101a22, iron = 0x283641, steel = 0x637681, edge = 0xadc2c0;
 const ivory = 0xd7d5bc, gold = 0xe7a137, red = 0xa53522, teal = 0x287a7d;
-const lamp = 0xcafff9, alert = 0xff4018;
-const signs = ["RELAY", "LAB 03", "INTAKE", "FREIGHT", "ISOLATION", "POWER", ...stations.map(s=>s.name)];
+const lamp = 0xffda94, alert = 0xff4018;
+const signs = ["RELAY", "LAB 03", "INTAKE", "FREIGHT", "ISOLATION", "POWER", ...stations.map(s=>s.name),"STATION"];
 const cache = new WeakMap<Block, THREE.BufferGeometry[]>();
-let material: THREE.MeshBasicMaterial;
+let material: MeshBasicNodeMaterial;
+let bunkerMaterial: MeshLambertNodeMaterial | undefined;
+
+function metalTrim() {
+  const size = 64;
+  const pixels = new Uint8Array(size * size * 4);
+  let state = 39841;
+  const roll = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let y = 0; y < size; y++) {
+    const brush = roll();
+    for (let x = 0; x < size; x++) {
+      const pit = roll(), fleck = roll();
+      pixels.set([fleck * 255, (brush * .85 + pit * .15) * 255, pit * 255, 255], (y * size + x) * 4);
+    }
+  }
+  const map = new THREE.DataTexture(pixels, size, size);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+const checkpointLight = () => {
+  const light = localLight(false);
+  const reach = positionWorld.y.sub(1.5).max(0).mul(.17).oneMinus().saturate();
+  return light.rgb.mul(reach);
+};
 
 function surface() {
   if (material) return material;
@@ -22,6 +53,14 @@ function surface() {
     const x = 512*(i%2), y = 512+Math.floor(i/2)*160;
     c.fillStyle = "#101c24";
     c.fillRect(x,y,512,160);
+    if(i===14) {
+      c.fillStyle="#da662f";c.fillRect(x+366,y+8,138,144);
+      c.fillStyle="#f1ecda";c.textAlign="center";c.font="900 91px sans-serif";
+      c.fillText(text,x+183,y+114,322);
+      c.font="900 117px sans-serif";c.fillText("07",x+435,y+122,120);
+      c.fillStyle="#778481";c.fillRect(x+18,y+13,331,5);c.fillRect(x+18,y+141,331,5);
+      return;
+    }
     c.fillStyle = stations[i-6]?.color ?? (i === 1 || i === 4 ? "#76e7d5" : "#ffbc4c");
     c.fillRect(x+12,y+12,110,136);
     c.font = "900 86px sans-serif";
@@ -30,8 +69,6 @@ function surface() {
     c.fillStyle = "#10212c";
     c.fillText(["01","03","04","02","07","06"][i] ?? String(i+4),x+67,y+112,92);
   });
-  quarantine(c,0,512+Math.ceil(signs.length/2)*160,"QUARANTINE");
-  quarantine(c,512,512+Math.ceil(signs.length/2)*160,"BIO LAB");
   const random = THREE.MathUtils.seededRandom;
   random(889);
   for (let i=0;i<32000;i++) {
@@ -44,21 +81,47 @@ function surface() {
   }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  return material = new THREE.MeshBasicMaterial({map, vertexColors:true, toneMapped:false});
+  material = new MeshBasicNodeMaterial({ toneMapped: false });
+  const paint = texture(map, uv()).rgb.mul(attribute("color", "vec3"));
+  const trim = attribute("trim", "vec3");
+  const grain = texture(metalTrim(), vec2(positionWorld.x.add(positionWorld.z).mul(1.7), positionWorld.y.mul(1.3)));
+  const rim = trim.xy.min(trim.xy.oneMinus());
+  const edge = smoothstep(.008, .14, rim.x.min(rim.y)).oneMinus();
+  const chipped = smoothstep(.67, .91, grain.r.add(edge.mul(.31))).mul(trim.z);
+  const roughness = mix(.76, grain.g.mul(.25).add(.24), chipped);
+  const eye = cameraPosition.sub(positionWorld).normalize();
+  const halfway = eye.add(vec3(.32,.68,-.66)).normalize();
+  const sheen = normalWorld.dot(halfway).max(0).pow(mix(42, 4, roughness)).mul(trim.z);
+  const materialColor = mix(paint, vec3(.24,.25,.24).mul(grain.b.mul(.32).add(.66)), chipped.mul(.58));
+  material.colorNode = materialColor.add(materialColor.sqrt().mul(checkpointLight()).mul(.64))
+    .add(vec3(.25,.21,.17).mul(sheen).mul(chipped.mul(.7).add(.11)));
+  return material;
 }
 
 // Build in local coordinates along each obstacle, then fit every bay to its ramp.
 export function facility(b: Block) {
+  const entrance = b.kind === "wall" && b.z === 12;
   let geometries = cache.get(b);
   if (!geometries) {
     geometries = buildFacility(b);
     cache.set(b, geometries);
   }
-  return geometries.map((geometry,index) => {
+  const meshes: THREE.Mesh[] = geometries.map((geometry,index) => {
     const mesh = new THREE.Mesh(geometry, surface());
-    mesh.userData.overhead = index === 1;
+    mesh.userData.overhead = index === 1 || entrance;
     return mesh;
   });
+  if (entrance) {
+    const bunker = checkpoint(b);
+    if (!bunkerMaterial) {
+      bunkerMaterial = (bunker.material as MeshLambertNodeMaterial).clone();
+      const base = bunkerMaterial.colorNode as Node<"vec3">;
+      bunkerMaterial.emissiveNode = (bunkerMaterial.emissiveNode as Node<"vec3">).add(base.sqrt().mul(checkpointLight()).mul(.74));
+    }
+    bunker.material = bunkerMaterial;
+    meshes.push(bunker);
+  }
+  return meshes;
 }
 
 function buildFacility(b: Block) {
@@ -70,20 +133,24 @@ function buildFacility(b: Block) {
     g.translate(b.x,0,b.z);
     const {position:p,normal:n,uv} = g.attributes;
     const rgb = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
+    const trim = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
     const color = new THREE.Color(tint);
+    const wear = sign >= 0 ? 0 : tint === 0xbd6032 || tint === 0xe58a4d || tint === gold ? 1
+      : tint === iron || tint === steel || tint === edge ? .45 : 0;
     for (let i=0;i<p.count;i++) {
       const y = p.getY(i);
       p.setY(i,y+yardHeight(p.getX(i),p.getZ(i)));
       const lit = tint === lamp || tint === alert || sign >= 0;
       const light = lit ? 1.3 : (.54+.4*n.getY(i)+.18*n.getX(i)-.12*n.getZ(i))*Math.min(1,.44+Math.max(0,y)*.72);
       rgb.setXYZ(i,color.r*light,color.g*light,color.b*light);
+      trim.setXYZ(i, uv.getX(i), uv.getY(i), wear);
       if (sign >= 0) {
         uv.setXY(i,(sign%2)*.5+.004+uv.getX(i)*.492,1-(516+Math.floor(sign/2)*160+(1-uv.getY(i))*152)/2048);
       } else {
         uv.setXY(i,.01+.9*uv.getX(i),.77+.22*uv.getY(i));
       }
     }
-    g.deleteAttribute("normal");
+    g.setAttribute("trim", trim);
     g.setAttribute("color",rgb);
     parts.push(g);
   }
@@ -109,38 +176,50 @@ function buildFacility(b: Block) {
     box(black,x,y,z,w,.73,.11);
     for (let i=-2;i<=2;i++) box(steel,x,y+i*.126,z-.07,w-.08,.048,.095);
   }
-  function gate(x:number,sign:number) {
-    for (const s of [-1,1]) {
-      const post=x+s*4.98;
-      box(iron,post,2.38,0,.78,4.85,.94);
-      box(steel,post,2.38,-.48,.57,4.74,.07);
-      box(black,post,2.58,-.54,.35,3.8,.08);
-      box(sign ? lamp : alert,post,2.9,-.59,.099,2.7,.035);
-      box(black,post,.59,0,.92,1.3,1.02);
-      for(let j=0;j<3;j++) box(gold,post,.34+j*.34,-.53,.81,.13,.06);
-      beacon(post,4.89,0);
+  function gate(x: number) {
+    const rust = 0xbd6032, lip = 0xe58a4d, shade = 0x6a3728;
+    for (const z of [-.57, .57]) {
+      for (let i=0;i<8;i++) {
+        const px=x-3.99+i*1.14;
+        box(rust,px,4.35,z*1.23,1.46,.13,.15,i%2 ? -.68 : .68);
+        box(rust,px-.57,4.35,z*1.24,.115,1,.17);
+      }
+      for (const y of [3.84,4.86]) {
+        box(rust,x,y,z*1.26,9.46,.19,.3);
+        box(lip,x,y+.095,z*1.26,9.5,.04,.32);
+      }
+      for (let i=-4;i<=4;i++) {
+        const px=x+i*1.14;
+        box(iron,px,5.34,z,.053,.91,.06);
+        for (const y of [3.84,4.86]) box(shade,px,y,z*1.54,.089,.09,.04);
+      }
+      for (const y of [5.29,5.77]) box(rust,x,y,z,9.31,.062,.07);
     }
-    for (const y of [3.91,4.8]) box(iron,x,y,0,10.7,.21,.65);
-    for(let i=0;i<10;i++) box(steel,x-4.5+i,4.36,0,1.31,.13,.21,i%2 ? .72 : -.72);
-    for (const s of [-1,1]) {
-      box(black,x+s*3.59,3.78,0,1.22,.22,.52);
-      box(lamp,x+s*3.59,3.73,-.28,1,.11,.08);
-      cable([[x+s*4.9,4.61,.3],[x+s*3.8,3.62,.35],[x+s*2.7,3.31,.38],[x+s*1.6,4.1,.3]]);
+    box(iron,x,4.82,0,9.39,.18,1.4);
+    box(iron,x,3.8,0,9.4,.15,1.4);
+    for (const side of [-1,1]) {
+      const px=x+side*4.68;
+      box(steel,px,1.91,0,.49,3.82,1.34);
+      box(iron,px,1.76,-.67,.27,3.52,.09);
+      box(iron,px,3.44,0,1.33,.28,1.34,side*.65);
+      box(black,px-side*.78,3.6,-.29,.94,.24,.82);
+      box(lamp,px-side*.78,3.54,-.715,.75,.13,.059);
+      box(iron,px,5.08,-.66,.102,2.94,.11);
+      box(black,px,6.51,-.66,1.12,.68,.31,side*.14);
+      for (const dx of [-.26,.26]) for (const dy of [-.148,.148]) {
+        box(lamp,px+dx,6.51+dy+side*.14*dx,-.83,.438,.23,.05,side*.14);
+      }
     }
-    const warning = Math.ceil(signs.length/2)*2 + sign;
-    placard(warning,x,4.51,-.47,5.25);
-    for(const side of [-1,1]) {
-      const px=x+side*3.58;
-      box(black,px,4.49,-.43,1.77,.91,.16);
-      for(let j=-2;j<=2;j++) box(gold,px+j*.31,4.49,-.52,.17,.75,.035,-side*.41);
-      box(steel,px,4.99,-.48,1.77,.08,.28);
-      box(iron,px,5.25,0,.14,.95,.18);
-      box(black,px,5.67,-.13,1.23,.49,.53);
-      for(let j=-1;j<=1;j++) box(lamp,px+j*.36,5.66,-.41,.29,.26,.05);
-      cable([[px,5.64,.15],[px+side*.56,5.06,.21],[px+side*1.22,4.68,.26]],.037);
+    if (b.z===12) {
+      placard(14,x,4.38,-1.03,3.98);
+      box(iron,x,5.12,-1.11,4.26,.12,.43);
+      for(const side of [-1,1]){
+        box(lamp,x+side*1.1,5.045,-1.23,1.62,.06,.12);
+        for(let i=0;i<5;i++) box(gold,x+side*(2.45+i*.36),3.83,-.887,.16,.18,.035,side*.54);
+        beacon(x+side*3.76,4.99,-.75);
+      }
     }
-    placard(sign,x,3.41,-.43,2.52);
-    box(gold,x,3.78,-.31,9.17,.09,.07);
+    for (const dip of [2.83,3.07]) cable([[x-3,3.74,-.45],[x-1.6,dip,-.58],[x+.2,3.74,-.32]],.036);
   }
   function wall() {
     const lab = b.z < -15 && Math.abs(b.x)<26;
@@ -245,7 +324,29 @@ function buildFacility(b: Block) {
     hatch(0,.965,2.2,.36);
     cable([[-1.45,1.28,-.48],[-.65,1.28,-.87],[-.23,.1,-1.1],[1,.07,-1.58],[2.34,.35,-1.44]]);
   }
+  function quarantine() {
+    for(const side of [-1,1]) {
+      const x=-11+side*8.34;
+      box(iron,x,2.68,0,.46,5.58,.65);
+      box(steel,x,1.07,0,.83,2.44,.95);
+      box(black,x,1.4,-.49,.74,1.52,.04);
+      for(let j=0;j<4;j++) box(gold,x,.88+j*.33,-.53,.71,.14,.035,side*.37);
+      box(iron,x,5.5,0,1.6,.83,.5);
+      for(const dx of [-.48,0,.48]) for(const y of [5.33,5.68]) box(lamp,x+dx,y,-.26,.39,.27,.05);
+      box(black,x,3.04,-.47,.66,.85,.39);
+      box(alert,x,3.13,-.68,.37,.45,.06);
+      for(const y of [2.4,3.57]) box(red,x,y,0,.55,.18,.72);
+      cable([[x,4.6,0],[x-side*.81,3.85,-.13],[x-side*2.19,3.83,-.12]],.055);
+    }
+    for(let i=0;i<13;i++) {
+      const x=-16.83+i*.97;
+      if(Math.abs(x+11)<2.78) continue;
+      const length= .42+.72*Math.sin(i*12.7+1)**2;
+      box(i%2 ? red : 0x765540,x,3.85-length/2,-.14,.36,length,.055,.12*Math.sin(i));
+    }
+  }
   function crossing(id:number) {
+    if (b.z===88 && b.x<0) quarantine();
     for(const y of [3.91,4.76]) box(iron,-11,y,0,17,.19,.53);
     for(let i=0;i<16;i++) box(steel,i-18.5,4.33,0,1.31,.1,.18,i%2 ? .69 : -.69);
     for(const s of [-1,1]) {
@@ -318,7 +419,14 @@ function buildFacility(b: Block) {
   }
   function freight() {
     const half = Math.min(b.width,b.depth)/2;
-    const paint = b.kind==="cargo" ? 0x98442e : 0x386170;
+    const paint = b.z===-124 ? 0x833529 : b.kind==="cargo" ? 0x98442e : 0x386170;
+    if (b.z===-124) {
+      const id=6+stations.findIndex(station=>station.z===b.z && station.x===0);
+      box(black,0,1.49,half+.08,4.27,1.39,.14);
+      put(new THREE.PlaneGeometry(4.1,1.27).translate(0,1.49,half+.16),0xffffff,id);
+      box(gold,0,.71,half+.09,4.23,.1,.11);
+      beacon(-Math.sign(b.x)*2.65,2.59,half-.33);
+    }
     box(paint,0,1.21,0,span-.1,2.52,half*2-.15);
     const ribs=Math.round(span/.34);
     for(let i=0;i<ribs;i++){
@@ -351,6 +459,11 @@ function buildFacility(b: Block) {
     placard(b.kind==="cargo"?4:3,0,1.46,-half-.034,2.46);
     for(let i=0;i<6;i++) box(gold,i*.2-.5,.82,-half-.045,.11,.21,.03,.45);
   }
+  if (b.kind === "wall" && b.z === 12) {
+    if (b.x < 0) return [];
+    gate(-b.x);
+    return [mergeGeometries(parts)];
+  }
   if (b.kind==="cargo" || b.kind==="freight") freight();
   else if (b.kind==="wall") wall();
   else if (b.kind==="radar" || b.kind==="silo" || b.kind==="turbine") plant();
@@ -366,13 +479,13 @@ function buildFacility(b: Block) {
     }
   }
   const result = [mergeGeometries(parts)];
-  if (b.kind === "wall" && b.x > 0 && Math.abs(b.z) === 12) {
+  if (b.kind === "wall" && b.x > 0 && b.z === -12) {
     parts.length = 0;
-    gate(-b.x,b.z>0 ? 0 : 1);
+    gate(-b.x);
     result.push(mergeGeometries(parts));
   }
   const crossingIndex = stations.findIndex(s=>s.x+11===b.x && s.z===b.z);
-  if (crossingIndex >= 0) {
+  if (crossingIndex >= 0 && b.z!==-124) {
     parts.length=0;
     crossing(6+crossingIndex);
     result.push(mergeGeometries(parts));

@@ -5,14 +5,15 @@ export type Cue =
   | "hurt" | "shield" | "shieldBreak"
   | "xp" | "gold" | "power" | "key" | "charging" | "level"
   | "boss" | "miniboss" | "bossPhase" | "bossDown" | "swarm" | "travel"
-  | "won" | "lost";
+  | "won" | "lost" | "breach";
 
-const POWERS = ["time", "haste", "rage", "shield", "stonks"] as const;
+const POWERS = ["time", "haste", "rage", "shield", "stonks", "surge"] as const;
 
 /** What the ears remember of a run between two frames. */
 export function listen(g: GameState) {
   const alive = (big: "boss" | "miniboss") => g.enemies.reduce((n, e) => n + Number(e[big] && e.hp > 0 && !e.ally), 0);
   return {
+    tunnels: g.map==="yard" ? g.interact.filter(it=>it.kind==="device" && it.system==="tunnel").length : 0,
     hp: g.hp, shield: g.shield, xp: g.xpGained, gold: g.gold, shots: g.projectilesFired, now: g.realT,
     vy: g.vy, grounded: g.grounded, sliding: g.sliding, slamAt: g.impact?.at,
     powers: POWERS.map((id) => g.powerT[id] ?? 0),
@@ -29,6 +30,7 @@ export type Heard = ReturnType<typeof listen>;
 export function cues(was: Heard, now: Heard): Cue[] {
   const moved = was.place !== now.place;
   const heard: [boolean, Cue][] = [
+    [!moved && now.tunnels>was.tunnels, "breach"],
     [now.vy > was.vy + 3 && now.vy > 4 && !now.grounded, "jump"],
     [now.slamAt !== was.slamAt, "slam"],
     [now.grounded && !was.grounded && now.slamAt === was.slamAt, "land"],

@@ -1,8 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {defaultSave,hasUnlock} from "../src/save.ts";
-import {startRun,pickOffer,step,tryUseManual,terrainY,spawnEnemy,useTarget,floorY} from "../src/sim/game.ts";
-import {remainingFuses} from "../src/sim/expedition.ts";
+import {exitLab,startRun,pickOffer,step,tryUseManual,terrainY,spawnEnemy,useTarget,floorY} from "../src/sim/game.ts";
+import {hiddenArmory,remainingFuses,zips} from "../src/sim/expedition.ts";
 import type {Device} from "../src/sim/expedition.ts";
 import {townLots} from "../src/sim/town.ts";
 import {fieldHint} from "../src/hints.ts";
@@ -70,9 +70,9 @@ test("cable crosses the north sector and launch pad supports one directional das
   assert.ok(!g.airDash && g.grounded && g.hp===hp);
 });
 
-test("cinema roof holds the player and walking off it starts a fall",()=>{
+test("command roof holds the player and walking off it starts a fall",()=>{
   const {g,advance}=yard();
-  const b=townLots.find(l=>l.name==="CINEMA")!;
+  const b=townLots.find(l=>l.name==="COMMAND")!;
   g.px=b.x;g.pz=b.z;g.py=terrainY(g,b.x,b.z)+b.roof+.1;
   g.grounded=false;g.vy=-2;
   advance(10);
@@ -127,6 +127,8 @@ test("the footbridge cannot operate a breaker or open a case on the road below",
   tryUseManual(g,save);
   assert.equal(fuse.used,true);
   advance(1);
+  assert.equal(g.chestsOpened,0);
+  tryUseManual(g,save);
   assert.equal(g.chestsOpened,1);
 });
 
@@ -173,4 +175,115 @@ test("the lab unlocks Link Beam without replacing a full loadout",()=>{
   press("cache");
   assert.ok(hasUnlock(save,"wep:beam"));
   assert.deepEqual(g.weapons.map(w=>w.id),["bow","shotgun"]);
+});
+
+test("breaching both hatches links the powered lab to both districts without duplicating drops",()=>{
+  const {g,save,press}=yard();
+  press("breach");press("tunnel");
+  assert.ok(!g.inVault);
+  press("breach");
+  press("fuse");press("fuse");press("lift");
+  assert.ok(g.inVault);
+  const gates=g.interact.filter(it=>it.kind==="cryptexit");
+  assert.equal(gates.length,3);
+  const forest=gates.find(it=>it.destination?.name==="Dead Forest")!;
+  g.px=forest.x;g.pz=forest.z;
+  tryUseManual(g,save);
+  assert.deepEqual([g.px,g.pz],[-88,75]);
+  assert.ok(g.enemies.some(e=>e.miniboss));
+  assert.equal(g.interact.filter(it=>it.kind==="chest").length,2);
+  press("tunnel");
+  assert.ok(g.inVault);
+  assert.ok(g.interact.some(it=>it.kind==="cryptexit" && it.destination?.name==="Checkpoint"));
+  press("cryptexit");
+  assert.deepEqual([g.px,g.pz],[-88,75]);
+  assert.equal(g.interact.filter(it=>it.kind==="chest").length,2);
+});
+
+test("tower zip lines carry a player across the compound",()=>{
+  const {g,save,advance}=yard();
+  const zip=zips[2];
+  g.px=zip.ax;g.pz=zip.az;g.py=terrainY(g,zip.ax,zip.az)+.05;
+  tryUseManual(g,save);
+  assert.ok(g.riding);
+  advance(20);
+  assert.ok(g.py>terrainY(g,g.px,g.pz)+2);
+  advance(180);
+  assert.ok(!g.riding && g.grounded);
+  assert.ok(Math.hypot(g.px-zip.bx,g.pz-zip.bz)<1.6);
+});
+
+test("each run hides one free armory cache behind the western compound",()=>{
+  const save=defaultSave();
+  const spots=new Set<string>();
+  for (const seed of [1,2,3]) {
+    const g=startRun({map:"yard",tier:1,charId:"scout",save,seed,clock:1});
+    const cache=hiddenArmory(g.seed+g.stage);
+    const chest=g.interact.find(it=>it.kind==="chest" && it.free && it.x===cache.x && it.z===cache.z);
+    assert.ok(chest);
+    spots.add(`${cache.x},${cache.z}`);
+  }
+  assert.equal(spots.size,3);
+});
+
+test("the supply roof can be reached from the crate stairs",()=>{
+  const {g,advance}=yard();
+  g.px=-61.4;g.pz=9.4;g.py=terrainY(g,-61.4,9.4)+1.2;g.grounded=true;
+  advance(4);
+  assert.ok(g.grounded && g.py>1);
+  g.px=-68;g.pz=13;g.py=terrainY(g,-68,13)+3.7;g.grounded=false;g.vy=-1;
+  advance(12);
+  assert.ok(g.grounded && g.py>3.4);
+});
+
+test("the timed breach opens one service hatch once",()=>{
+  const {g,advance}=yard();
+  g.stageT=179.98;
+  advance(1);
+  assert.equal(g.interact.filter(it=>it.kind==="chest").length,0);
+  advance(6);
+  assert.equal(g.interact.filter(it=>it.kind==="device" && it.system==="tunnel").length,1);
+  assert.equal(g.interact.filter(it=>it.kind==="chest").length,1);
+});
+
+test("service hatches and their reward spots stay clear of station and random loot",()=>{
+  for (const seed of [1,2,3,7,71,543595670]) {
+    const g=startRun({map:"yard",tier:1,charId:"scout",save:defaultSave(),seed,clock:1});
+    const hatches=g.interact.filter(it=>it.kind==="device" && it.system==="breach");
+    assert.equal(hatches.length,2);
+    for(const hatch of hatches) for(const x of [hatch.x,hatch.x+3]){
+      for(const it of g.interact) if(it!==hatch) assert.ok(Math.hypot(it.x-x,it.z-hatch.z)>2.8,seed+" "+it.kind);
+    }
+  }
+});
+
+test("lab doors stay usable when walking all the way to the wall",()=>{
+  for (const [mx,mz] of [[0,-1],[-1,0],[1,0]]) {
+    const {g,save,press}=yard();
+    press("breach");press("breach");press("fuse");press("fuse");press("lift");
+    const gate=g.interact.find(it=>it.kind==="cryptexit" && Math.sign(it.x)===mx);
+    assert.ok(gate?.kind==="cryptexit");
+    for(let i=0;i<240;i++) step(g,{mx,mz,jump:false,slam:false,flex:false},1/60,save);
+    assert.equal(Math.max(Math.abs(g.px),Math.abs(g.pz)),15);
+    assert.equal(useTarget(g),gate);
+    tryUseManual(g,save);
+    assert.equal(g.inVault,false);
+    assert.deepEqual([g.px,g.pz],[gate.destination?.x??0,gate.destination?.z??-26]);
+  }
+});
+
+test("Exit lab returns to the original entrance from the cache and preserves unopened loot",()=>{
+  const {g,save,press}=yard();
+  press("fuse");press("fuse");press("lift");
+  const loot=g.interact.filter(it=>it.kind!=="cryptexit");
+  g.pz=12;
+  g.overlay={kind:"pause"};
+  exitLab(g,save);
+  assert.ok(g.inVault);
+  g.overlay={kind:"none"};
+  exitLab(g,save);
+  assert.equal(g.inVault,false);
+  assert.deepEqual([g.px,g.pz],[0,-26]);
+  press("lift");
+  assert.deepEqual(g.interact.filter(it=>it.kind!=="cryptexit"),loot);
 });

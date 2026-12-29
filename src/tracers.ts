@@ -12,6 +12,7 @@ import type { Strikes } from "./strikes";
 
 /** Weapons that throw something solid: what it is, its size, and how it turns in the air. The rest fire bright slugs. */
 const THROWN: Record<string, { model: Model; size: number; tumble?: number; spin?: number }> = {
+  reaper: { model:"disc", size:1.75, spin:38 },
   axe: { model: "hatchet", size: 1.4, tumble: 17 }, rang: { model: "disc", size: 1.35, spin: 24 }, bow: { model: "arrow", size: 1.35 },
   rocket: { model: "rocket", size: 1.35 }, dice: { model: "dice", size: 1.2, tumble: 11, spin: 7 }, flask: { model: "flask", size: 1.4, tumble: 9 },
   dagger: { model: "dart", size: 1.45 },

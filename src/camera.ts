@@ -17,6 +17,7 @@ export class ChaseCamera {
   private placed = false;
   private trauma = 0;
   private drop = 0;
+  private pressure = 0;
   private wide = 0;
   private back = 0;
   private offset = 0;
@@ -33,7 +34,7 @@ export class ChaseCamera {
   land(amount: number) { this.drop = Math.max(this.drop, amount); }
 
   update(camera: THREE.PerspectiveCamera, g: Subject, floor: Floor, dt: number,
-    { shake = false, sliding = false, boss = false, now = 0, over = false } = {}) {
+    { yard = false, vault = false, pressure = 0, shake = false, sliding = false, boss = false, now = 0, over = false } = {}) {
     if (!this.placed || Math.hypot(g.px - this.x, g.pz - this.z) > TELEPORT) {
       this.x = g.px;
       this.z = g.pz;
@@ -52,7 +53,8 @@ export class ChaseCamera {
     this.drop *= Math.exp(-9 * dt);
 
     const portrait = camera.aspect < 1;
-    const fov = (portrait ? 61 : 44) + this.wide * 4.5;
+    this.pressure += ((yard ? pressure : 0)-this.pressure)*(1-Math.exp(-1.5*dt));
+    const fov = (yard ? portrait ? 65 : 56 : vault ? portrait ? 62 : 52 : portrait ? 61 : 44) + this.wide * 4.5;
     if (Math.abs(camera.fov - fov) > .01) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -61,14 +63,15 @@ export class ChaseCamera {
     const ground = floor(this.x,this.z) + Math.max(0,air-1.6);
     // The end of a run is seen from closer in.
     const near = 1 - this.close * .38;
-    const distance = ((portrait ? 11.4 : 11.6) + this.back * 1.7) * near;
-    const height = ((portrait ? 7.6 : 8.5) + this.back * 1.1) * near - this.drop;
+    const distance = ((yard ? 8.35 + this.pressure*3.1 : vault ? 6.8 : portrait ? 11.4 : 11.6) + this.back * 1.7) * near;
+    const height = ((yard ? 3.42 + this.pressure*3.5 : vault ? 3.2 : portrait ? 7.6 : 8.5) + this.back * 1.1) * near - this.drop;
     const pitch = THREE.MathUtils.clamp(g.lookPitch || 0, -.55, .55);
     const ax = Math.sin(g.camYaw), az = Math.cos(g.camYaw);
     this.offset += (Number(!!g.riding)*4.8-this.offset)*(1-Math.exp(-9*dt));
     camera.position.set(this.x - ax * distance + az*this.offset,
-      ground + THREE.MathUtils.clamp(height - pitch * 2.4, 3.4, 13), this.z - az * distance - ax*this.offset);
-    this.look.set(this.x + ax * LOOK_AHEAD, ground + 1.15 + Math.min(.65, air * .26) - this.drop * .4, this.z + az * LOOK_AHEAD);
+      ground + THREE.MathUtils.clamp(height - pitch * 6, 1.15, 13), this.z - az * distance - ax*this.offset);
+    const ahead=yard ? 7.8 : vault ? 5.2 : LOOK_AHEAD;
+    this.look.set(this.x + ax * ahead, ground + (yard ? 2.85 : vault ? 1.9 : 1.15) + pitch * 2 + Math.min(.65, air * .26) - this.drop * .4, this.z + az * ahead);
     for (let i=1;i<=6;i++) {
       const t=i/6;
       const ridge=floor(this.x+(camera.position.x-this.x)*t,this.z+(camera.position.z-this.z)*t);

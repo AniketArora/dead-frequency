@@ -35,7 +35,7 @@ function standOnChest(g: GameState): Extract<Interact, { kind: "chest" }> {
   return chest;
 }
 
-test("standing on a paid chest rolls the Skeleton Key once, not every tick", () => {
+test("repeated attempts to open a paid chest roll the Skeleton Key once", () => {
   let opened = 0;
   const trials = 400;
   withRandom(mulberry32(5), () => {
@@ -43,8 +43,10 @@ test("standing on a paid chest rolls the Skeleton Key once, not every tick", () 
       const { g, save } = quiet();
       g.items.key = 1;
       g.gold = 0;
-      standOnChest(g);
-      for (let i = 0; i < 120 && g.overlay.kind === "none"; i++) step(g, idle, 1 / 60, save);
+      const chest = standOnChest(g);
+      step(g, idle, 1 / 60, save);
+      assert.equal(chest.keyRoll, undefined);
+      for (let i = 0; i < 10 && g.overlay.kind === "none"; i++) tryUseManual(g, save);
       if (g.chestsOpened) opened++;
     }
   });
@@ -59,7 +61,7 @@ test("walking off a refused chest and back does not buy another key roll", () =>
   const chest = standOnChest(g);
   let rolls = 0;
   withRandom(() => { rolls++; return 0.99; }, () => {
-    step(g, idle, 1 / 60, save);
+    tryUseManual(g, save);
     for (let i = 0; i < 20; i++) {
       g.px = chest.x + 30;
       step(g, idle, 1 / 60, save);
@@ -69,7 +71,7 @@ test("walking off a refused chest and back does not buy another key roll", () =>
   });
   assert.equal(chest.keyRoll, 1);
   // Any later lucky number must not be consulted for this chest.
-  withRandom(() => 0, () => { for (let i = 0; i < 30; i++) step(g, idle, 1 / 60, save); });
+  withRandom(() => 0, () => tryUseManual(g, save));
   assert.equal(g.chestsOpened, 0);
   assert.ok(rolls > 0);
 });

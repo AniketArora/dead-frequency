@@ -10,6 +10,7 @@ import { TOME_BY_ID } from "./data/tomes";
 import { WEAPON_BY_ID } from "./data/weapons";
 
 const weapons: Record<string,string> = {
+  singularity:Magnet, thunderhead:Zap, reaper:Disc, patientZero:Radiation, broadcaster:Radio, horizon:Orbit,
   aegis: Shield, aura: CircleFadingPlus, axe: Axe, rang: Disc, hole: Eclipse, blood: Droplet, bone: Milestone,
   bow: BowArrow, orbit: Orbit, corrupt: Swords, execute: Skull, dice: Dice5, cone: FlameKindling,
   fireball: Flame, trail: Footprints, frost: Snowflake, hero: Sword, katana: Swords, lightning: Zap,

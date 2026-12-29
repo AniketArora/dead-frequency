@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { MeshLambertNodeMaterial, type NodeBuilder } from "three/webgpu";
-import { texture, uv, vec3, vec4, abs, attribute, diffuseColor, ivec2, luminance, mix, normalLocal, normalView, positionLocal, positionViewDirection, select, smoothstep, step, textureLoad, uniform, varying, vertexIndex } from "three/tsl";
+import { texture, uv, vec2, vec3, vec4, abs, attribute, diffuseColor, ivec2, luminance, mix, mrt, normalLocal, normalView, positionLocal, positionViewDirection, select, smoothstep, step, textureLoad, uniform, varying, vertexIndex } from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GEAR, outfit, walkerShapes } from "./outfits";
 
@@ -97,7 +97,12 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
   class CrowdMaterial extends MeshLambertNodeMaterial {
     override setupPosition(builder: NodeBuilder) {
       // Apply the shared pose before Three transforms each instance into world space.
-      positionLocal.assign(clothes ? select(piece.lessThan(.5).or(abs(piece.sub(clothes.gear)).lessThan(.5)), pose(0), vec3(0)) : pose(0));
+      const body = pose(0).toVar();
+      const look = attribute("silhouette", "vec2");
+      const height = body.y.mul(look.y);
+      const shoulders = smoothstep(.48, .74, height).mul(smoothstep(.83, 1.03, height).oneMinus());
+      body.x.mulAssign(shoulders.mul(look.x).add(1));
+      positionLocal.assign(clothes ? select(piece.lessThan(.5).or(abs(piece.sub(clothes.gear)).lessThan(.5)), body, vec3(0)) : body);
       normalLocal.assign(pose(1));
       return super.setupPosition(builder);
     }
@@ -105,6 +110,8 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
   const material = new CrowdMaterial({
     map, vertexColors: true, opacity, depthWrite: opacity === 1,
   });
+  // Crowd instances are compacted into new slots each frame. Reject temporal history on those silhouettes.
+  material.mrtNode = mrt({ velocity: vec2(2) });
   // Faded bodies blend into the scene before the operator is drawn, so they never wash him out.
   if (opacity < 1) material.setValues({ blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   const skin = step(0,uv().x);
@@ -118,20 +125,25 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
   return material;
 }
 
-function batch(source: THREE.BufferGeometry, material: THREE.Material, indices?: Uint16Array) {
+export const ACTOR_SHADOW_LAYER = 1;
+export const MAX_ACTOR_SHADOWS = 12;
+
+function batch(source: THREE.BufferGeometry, material: THREE.Material, indices?: Uint16Array, limit = capacity) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position",source.attributes.position);
   geo.setAttribute("normal",source.attributes.normal);
   geo.setAttribute("color",source.attributes.color);
   if (source.attributes.uv) geo.setAttribute("uv",source.attributes.uv);
   geo.setIndex(indices ? new THREE.BufferAttribute(indices,1) : source.index);
-  const walk = new THREE.InstancedBufferAttribute(new Float32Array(capacity*4),4);
+  const walk = new THREE.InstancedBufferAttribute(new Float32Array(limit*4),4);
+  const silhouette = new THREE.InstancedBufferAttribute(new Float32Array(limit*2),2);
   geo.setAttribute("walk",walk.setUsage(THREE.DynamicDrawUsage));
-  const mesh = new THREE.InstancedMesh(geo,material,capacity);
+  geo.setAttribute("silhouette",silhouette.setUsage(THREE.DynamicDrawUsage));
+  const mesh = new THREE.InstancedMesh(geo,material,limit);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
   mesh.count = 0;
-  return { mesh, walk };
+  return { mesh, walk, silhouette };
 }
 
 export type Plate = (joint: string, geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, glow?: number, gear?: keyof typeof GEAR) => void;
@@ -182,15 +194,18 @@ const settled: Swing = { clip: undefined, lean: 0, reach: 0, glow: 0 };
  * then snaps forward so the fist is out on the frame the damage lands. `left` is the wind-up still
  * to go, `total` its full length and `since` the time since the last blow.
  */
-export function swingPose(left: number, total: number, since: number): Swing {
+export function swingPose(left: number, total: number, since: number, style: "standard" | "heavy" | "quick" = "standard"): Swing {
+  const recover = style === "heavy" ? .53 : style === "quick" ? .30 : RECOVER;
+  const windback = style === "heavy" ? .41 : style === "quick" ? .21 : .3;
+  const drive = style === "quick" ? .39 : .34;
   if (left > 0) {
     const t = 1 - Math.min(1, left / total);
     const back = Math.sin(Math.min(1, t / .7) * Math.PI / 2), snap = Math.max(0, (t - .7) / .3) ** 2;
-    return { clip: IMPACT * (t * .5 + snap * .5), lean: -.3 * back * (1 - snap) + .34 * snap, reach: -.12 * back * (1 - snap) + .34 * snap, glow: t };
+    return { clip: IMPACT * (t * .5 + snap * .5), lean: -windback * back * (1 - snap) + drive * snap, reach: -.12 * back * (1 - snap) + drive * snap, glow: t };
   }
-  if (since >= RECOVER) return settled;
-  const t = since / RECOVER, rest = (1 - t) ** 2;
-  return { clip: IMPACT + (1 - IMPACT) * t, lean: .34 * rest, reach: .34 * rest, glow: 0 };
+  if (since >= recover) return settled;
+  const t = since / recover, rest = (1 - t) ** 2;
+  return { clip: IMPACT + (1 - IMPACT) * t, lean: drive * rest, reach: drive * rest, glow: 0 };
 }
 
 export class AnimatedCrowd {
@@ -198,6 +213,7 @@ export class AnimatedCrowd {
   private near;
   private far;
   private faded;
+  private caster;
   private batches;
   readonly duration: number;
   private fit: number;
@@ -245,7 +261,10 @@ export class AnimatedCrowd {
     this.far = indices ? batch(geometry,material,indices) : this.near;
     this.faded = batch(geometry,crowdMaterial(map,poses,.36,rim,wears));
     this.faded.mesh.renderOrder = .5;
-    this.batches = indices ? [this.near,this.far,this.faded] : [this.near,this.faded];
+    this.caster = batch(geometry,material,indices,MAX_ACTOR_SHADOWS);
+    this.caster.mesh.castShadow = true;
+    this.caster.mesh.layers.set(ACTOR_SHADOW_LAYER);
+    this.batches = indices ? [this.near,this.far,this.faded,this.caster] : [this.near,this.faded,this.caster];
     for (const {mesh} of this.batches) {
       mesh.name = name;
       parent.add(mesh);
@@ -253,7 +272,7 @@ export class AnimatedCrowd {
   }
 
   get count() {
-    return this.batches.reduce((total, {mesh}) => total + mesh.count, 0);
+    return this.batches.reduce((total, {mesh}) => total + mesh.count, 0) - this.caster.mesh.count;
   }
 
   begin() {
@@ -262,12 +281,12 @@ export class AnimatedCrowd {
 
   /** `wear` is an outfit from `outfitOf`. Bodies without clothes ignore it. */
   add(x: number, y: number, z: number, yaw: number, scale: number, light: THREE.Color,
-      seconds: number, id: number, detailed: boolean, fades: boolean, tilt = 0, build = 1, action = 0, progress?: number, wear = 0) {
-    const {mesh,walk} = fades ? this.faded : detailed ? this.near : this.far;
+      seconds: number, id: number, detailed: boolean, fades: boolean, tilt = 0, build = 1, action = 0, progress?: number, wear = 0, casts = false, shoulders = 0, roll = 0) {
+    const {mesh,walk,silhouette} = fades ? this.faded : detailed ? this.near : this.far;
     if (mesh.count === capacity) return;
     const t = this.transform;
     t.position.set(x,y,z);
-    t.rotation.set(tilt,yaw,0,"YXZ");
+    t.rotation.set(tilt,yaw,roll,"YXZ");
     const shape=this.walker ? walkerShapes[wear] : undefined;
     const size=scale*this.fit;
     t.scale.set(size*build*(shape?.[0]??1),size*(shape?.[1]??1),size*(shape?.[2]??1));
@@ -278,14 +297,22 @@ export class AnimatedCrowd {
     }
     mesh.setMatrixAt(mesh.count,t.matrix);
     const phase = (seconds/this.duration + id*.618034) % 1;
-    walk.setXYZW(mesh.count++, light.r,light.g,light.b,wear*WEAR + action*frames + (progress === undefined ? phase*frames : Math.min(1,Math.max(0,progress))*(frames-1)));
+    const frame = wear*WEAR + action*frames + (progress === undefined ? phase*frames : Math.min(1,Math.max(0,progress))*(frames-1));
+    silhouette.setXY(mesh.count, shoulders, this.fit / 1.82);
+    walk.setXYZW(mesh.count++, light.r,light.g,light.b,frame);
+    if (casts && this.caster.mesh.count < MAX_ACTOR_SHADOWS) {
+      const index = this.caster.mesh.count++;
+      this.caster.mesh.setMatrixAt(index, t.matrix);
+      this.caster.walk.setXYZW(index, 0, 0, 0, frame);
+      this.caster.silhouette.setXY(index, shoulders, this.fit / 1.82);
+    }
   }
 
   end() {
-    for (const {mesh,walk} of this.batches) {
+    for (const {mesh,walk,silhouette} of this.batches) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
-      for (const attr of [mesh.instanceMatrix,walk]) {
+      for (const attr of [mesh.instanceMatrix,walk,silhouette]) {
         attr.clearUpdateRanges();
         attr.addUpdateRange(0,mesh.count*attr.itemSize);
         attr.needsUpdate = true;

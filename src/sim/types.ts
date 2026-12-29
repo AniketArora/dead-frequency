@@ -3,6 +3,7 @@ import type { UpgradeLine } from "../data/weapons";
 import type { MapId } from "../data/maps";
 
 export type WeaponInst = {
+  amp?: number;
   id: string;
   level: number;
   dmg: number;
@@ -162,6 +163,7 @@ export type Strike = {
 export type Fallen = Pick<Enemy, "id" | "kind" | "x" | "y" | "z" | "elite" | "boss" | "miniboss"> & { by: string; again?: boolean };
 
 export type Interact =
+  | import("./dead-air").AirStation
   | import("./expedition").Device
   /** `keyRoll` is the Skeleton Key count this chest already refused, so standing on it cannot reroll. */
   | { kind: "chest"; x: number; z: number; free: boolean; vault?: boolean; keyRoll?: number }
@@ -183,7 +185,7 @@ export type Interact =
   | { kind: "portal"; x: number; z: number }
   | { kind: "secret"; x: number; z: number; id: string; used: boolean }
   | { kind: "crypt"; x: number; z: number }
-  | { kind: "cryptexit"; x: number; z: number }
+  | { kind: "cryptexit"; x: number; z: number; destination?: {x:number; z:number; name:string} }
   | { kind: "cryptkey"; x: number; z: number }
   | { kind: "egg"; x: number; z: number; used: boolean }
   | { kind: "boom"; x: number; z: number; used: boolean }
@@ -204,6 +206,8 @@ export type Offer =
   | { kind: "tome"; id: string; rarity: OfferRarity };
 
 export type Overlay =
+  | { kind: "roll"; id: string; grade: number }
+  | { kind: "station"; service: "amp" | number }
   | { kind: "none" }
   | { kind: "level"; offers: Offer[] }
   | { kind: "chest"; item: string; rarity: string; pool?: string[] }
@@ -220,6 +224,7 @@ export type Overlay =
 export type RunPhase = "stage" | "swarm" | "bossmap";
 
 export type GameState = {
+  air?: import("./dead-air").AirRun;
   map: MapId;
   tier: 1 | 2 | 3;
   stage: number;
@@ -259,7 +264,7 @@ export type GameState = {
   slideRest: number;
   airDash?: boolean;
   launched?: boolean;
-  riding?: {from:number; to:number; elapsed:number};
+  riding?: { fromX: number; fromZ: number; toX: number; toZ: number; elapsed: number };
   grounded: boolean;
   slamDive: boolean;
   diving: boolean;

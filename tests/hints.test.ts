@@ -112,6 +112,22 @@ test("standing at a shrine names it and what it will do", () => {
   assert.match(fieldHint(g, save, false), /Swap a common item/);
 });
 
+test("the open prompt follows the nearest chest and shows its cost", () => {
+  const { g, save } = run();
+  g.gold = 30;
+  g.interact = [
+    { kind: "chest", x: g.px + 2, z: g.pz, free: true },
+    { kind: "chest", x: g.px, z: g.pz, free: false },
+  ];
+  assert.equal(fieldHint(g, save, false), "E · OPEN CHEST · 30 GOLD");
+  g.gold = 0;
+  assert.equal(fieldHint(g, save, true), "NEED 30 GOLD");
+  g.px += 2;
+  assert.equal(fieldHint(g, save, true), "OPEN FREE CHEST");
+  g.px += 4;
+  assert.equal(useTarget(g), null);
+});
+
 test("every manual interactable on every map has a real description", () => {
   const kinds = new Set<string>();
   for (const map of ["yard", "dune", "fog"] as const) {

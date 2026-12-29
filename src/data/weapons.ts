@@ -1,4 +1,5 @@
 export type WeaponKind =
+  | "patientZero" | "broadcaster" | "horizon"
   | "aegis"
   | "aura"
   | "axe"
@@ -313,4 +314,25 @@ export const WEAPONS: WeaponDef[] = [
   }),
 ];
 
-export const WEAPON_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
+// Only the Mystery Box rolls this pool. Expedition offers iterate WEAPONS.
+export const EXPERIMENTS = [
+  W("singularity", "The Singularity", "hole", 13, 1, 3.2, 1, {
+    usesQty:false, dur:2.4, durCap:4, usesDur:true, kb:0, speed:0, lines:[],
+  }),
+  W("thunderhead", "Thunderhead", "lightning", 12, 1, 1.65, 1, { bounce:10, kb:.25, lines:[] }),
+  W("reaper", "The Reaper", "rang", 16, 3, 1.15, 1, { speed:1.55, dur:1.45, pierce:100, kb:.5, lines:[] }),
+  W("patientZero", "Patient Zero", "patientZero", 14, 1, 2.8, 1, { usesQty:false, dur:9, usesDur:true, lines:[] }),
+  W("broadcaster", "The Broadcaster", "broadcaster", 25, 1, 2.2, 1, { usesQty:false, kb:5, lines:[] }),
+  W("horizon", "Event Horizon", "horizon", 10, 1, 3.6, 1, { usesQty:false, dur:2.2, usesDur:true, kb:0, lines:[] }),
+];
+
+export const experimentEffects: Record<string,string> = {
+  singularity:"A gravity well pulls the horde into a crushing core",
+  thunderhead:"Lightning jumps through up to 11 targets per bolt",
+  reaper:"Blades slice through enemies again on the return trip",
+  patientZero:"Turns a regular infected against the horde for 9 seconds",
+  broadcaster:"A sonic pulse shreds the crowd and clears incoming shots",
+  horizon:"Lifts and immobilizes nearby infected for 2.2 seconds",
+};
+
+export const WEAPON_BY_ID = Object.fromEntries([...WEAPONS, ...EXPERIMENTS].map((w) => [w.id, w]));

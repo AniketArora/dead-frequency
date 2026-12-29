@@ -29,6 +29,37 @@ function idol(golden: boolean) {
   return s;
 }
 
+function mysteryBox() {
+  const s = new Sculpt()
+    .box(iron, 0,.49,0, 2.2,.88,1.14)
+    .box(night, 0,.92,0, 2.24,.12,1.16)
+    .box(0x596353, 0,1.08,0, 2.2,.2,1.14)
+    .box(gold, 0,.92,0, 2.26,.045,1.18, {glow:2});
+  for (const side of [-1,1]) {
+    s.box(night, side*.84,.62,0, .18,1.22,1.24)
+      .box(steel, side*.84,.91,-.64, .16,.31,.06)
+      .box(brass, side*.84,.94,-.68, .09,.09,.04);
+    for (const [x,y,w,h] of [[0,.77,.34,.075],[.14,.67,.075,.22],[.07,.56,.2,.075],[0,.49,.075,.17],[0,.28,.08,.08]]) {
+      s.box(gold,x*side,y,-.59*side,w,h,.04,{glow:2});
+    }
+  }
+  return s;
+}
+
+function injector() {
+  const s = new Sculpt()
+    .box(iron,0,.18,0,1.24,.35,.92)
+    .box(0x374947,0,1,0,1.08,1.65,.74)
+    .box(night,0,1.15,-.38,.88,1.1,.06)
+    .box(steel,0,1.89,0,1.17,.23,.8)
+    .box(0x74ffe6,0,1.89,-.42,.84,.075,.04,{glow:2});
+  for (const x of [-.26,0,.26]) {
+    s.tube(steel,x,1.15,-.45,.1,.1,.85)
+      .tube(0x74ffe6,x,1.15,-.45,.11,.11,.55,{glow:1.6});
+  }
+  return s;
+}
+
 function stall(rarity: string) {
   const s = new Sculpt()
     .box(wood, 0, .5, -.32, 2.1, .92, .66).box(0x8d6539, 0, .99, -.34, 2.3, .09, .9)
@@ -286,6 +317,7 @@ export function landmark(it: Interact, yard=false): THREE.Object3D | null {
   const geometry = yard && it.kind==="pot" ? once("tin"+it.silver,()=>fieldTin(it.silver),.14) : geometryFor(it);
   if (!geometry) return null;
   const mesh = new THREE.Mesh(geometry, lit);
+  if (it.kind === "cryptexit" && it.destination) mesh.rotation.y = Math.sign(it.x) * Math.PI / 2;
   if (it.kind === "bossportal" || it.kind === "portal") {
     gates ??= { red: vortex([1, .2, .04], [.26, .012, .01]), blue: vortex([.22, .78, .95], [.01, .09, .2]) };
     const red = it.kind === "bossportal";
@@ -303,6 +335,9 @@ function geometryFor(it: Interact) {
   switch (it.kind) {
     case "device": return once("device"+it.system,()=>machine(it.system),.15);
     case "moai": return once("idol" + (it.mode === 3), () => idol(it.mode === 3));
+    case "station":
+      if (it.service === "box") return once("mystery", mysteryBox);
+      return it.service === "amp" ? once("ovenepic", () => oven("epic")) : once("injector", injector);
     case "vendor": return once("stall" + it.rarity, () => stall(it.rarity));
     case "micro": return once("oven" + it.rarity, () => oven(it.rarity));
     case "boom": return once("boom", boombox);
@@ -388,7 +423,7 @@ export class Signals {
   add(it: Interact, x: number, y: number, z: number, distance: number) {
     const hex = signalColor(it);
     if (hex === null || this.mesh.count >= this.tint.count) return;
-    const far = tall.has(it.kind), i = this.mesh.count++;
+    const far = tall.has(it.kind) || (it.kind === "station" && it.service === "box"), i = this.mesh.count++;
     const reach = it.kind === "bossportal" ? 2.3 : it.kind === "vendor" ? 1.7 : it.kind === "chest" ? 1.25 : 1.35;
     this.pose.position.set(x, y, z);
     this.pose.scale.set(reach, far ? 9 : 2.6, reach);

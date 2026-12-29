@@ -7,6 +7,7 @@ export const RARITY_TINT: Record<string, number> = { common: 0xdfdfcf, rare: 0x5
 export function signalColor(it: Interact): number | null {
   if ("used" in it && it.used) return null;
   switch (it.kind) {
+    case "station": return it.service === "box" ? 0xffc241 : it.service === "amp" ? 0xc06cff : 0x74ffe6;
     case "device": return it.system==="fuel" ? null : it.system==="fuse" || it.system==="lift" ? 0xffc241 : 0x80eaf7;
     case "chest": return it.free ? 0x6dffd0 : 0xffb347;
     case "moai": return it.mode === 3 ? 0xffc83d : 0xa98bff;
@@ -24,6 +25,7 @@ export function signalColor(it: Interact): number | null {
 
 /** The colour of each weapon's fire. Its shots, its strikes and the sparks where it lands all share it. */
 const INK: Record<string, number> = {
+  singularity:0xc053ff, thunderhead:0x61efff, reaper:0xff4050, patientZero:0x6fff61, broadcaster:0xffb335, horizon:0x65baff,
   fireball: 0xff6a18, cone: 0xff7a1e, trail: 0xff7a1e, aura: 0xff7a1e, rocket: 0xff8a3a, mine: 0xffa02e, shotgun: 0xffb85a,
   sniper: 0xfff0bc, revolver: 0xffcd6a, carbine: 0x5ffde0, bone: 0xf0e6c2, bow: 0xd6ffb4, axe: 0xdfe9ea, sword: 0xfff0d4,
   katana: 0x9ffcff, scythe: 0xffc23a, execute: 0xff3b36, hero: 0xffd45e, corrupt: 0xc84bff, blood: 0xff2a3c, dice: 0xff5cc8,

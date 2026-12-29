@@ -3,7 +3,7 @@ import { MeshLambertNodeMaterial } from "three/webgpu";
 import { attribute, float, positionLocal, sin, smoothstep, time, uniform, vec3 } from "three/tsl";
 import { glow } from "./effects";
 import { lit, Sculpt } from "./sculpt";
-import { arenaRadius, blocksFor, obstructed, type Block } from "./sim/yard";
+import { arenaRadius, blocksFor, obstructed, onPlantRoad, type Block } from "./sim/yard";
 import { onTrail, trails } from "./sim/trails";
 import { mulberry32 } from "./math";
 
@@ -206,24 +206,45 @@ function oak(b: Block) {
 function pine(kind: number) {
   const roll = mulberry32(kind * 97 + 5);
   const s = new Sculpt().tube(0x48352a,0,2.52,0,.045,.24,5.6,{},8);
-  const needles=[0x243b32,0x324b3e,0x36554a,0x496350];
+  const needles = kind % 2 ? [0x142331,0x233541,0x334850,0x495954] : [0x192932,0x293f3c,0x394943,0x5c664f];
+  const bare = kind >= 6;
+  const crown = bare ? 4.8 : 1.13 + roll() * 1.53;
+  const radius = .94 + roll() * .78;
+  for (let i = 0; i < (bare ? 19 : 6); i++) {
+    const y = .83 + (crown - .66) * roll(), angle = i * 2.4;
+    const spread = (.44 + roll() * .92) * (1 - y * .087);
+    const x = Math.sin(angle) * spread, z = Math.cos(angle) * spread;
+    const tip = y + (roll() - .55) * .67;
+    s.bar(0x483730, [0,y,0], [x,tip,z], .075);
+    if (bare && i % 3) {
+      s.bar(0x68534a, [x,tip,z], [x * 1.41,tip + .36,z * 1.41], .039);
+      s.bar(0x5a4940, [x,tip,z], [x * .91,tip + .21,z * 1.31], .035);
+    }
+  }
+  if (bare) return s;
   for(let i=0;i<48;i++){
     const up=i/48, angle=i*2.4+roll()*.35;
-    const spread=(1.65-1.42*up)*(.7+roll()*.42);
-    const y=1.38+up*4.18, tip=y-spread*(.27+roll()*.35);
-    const width=spread*.37;
-    const points:number[]=[];
-    const face=(...coords:number[])=>points.push(...coords);
-    for(const d of [-1,1]){
-      const x=d*width;
-      const edgeX=x*(.65+roll()*.55);
-      const ridge=y+.16;
-      const middle=.54*spread;
-      const edgeY=tip+.18;
-      const join=d>0 ? [0,ridge,middle,x,edgeY,middle] : [x,edgeY,middle,0,ridge,middle];
-      face(0,y+.34,0,...join);
-      face(...join.slice(3),...join.slice(0,3),0,tip,spread);
-      face(0,ridge,middle,edgeX,tip-.1,spread*.92,x,edgeY,middle);
+    const spread=(radius*(1-up)+.17)*(.69+roll()*.46);
+    const y=crown+up*(5.56-crown), tip=y-spread*(.27+roll()*.35);
+    const width = spread * (.32 + roll() * .16);
+    const points: number[] = [];
+    type Point = [number, number, number];
+    const root: Point = [0,y+.28,0];
+    const bend: Point = [0,y-.06,spread*.51];
+    const end: Point = [0,tip,spread];
+    for (const side of [-1,1]) {
+      const face = (a: Point, b: Point, c: Point) => {
+        if (side > 0) points.push(...a,...b,...c);
+        else points.push(...a,...c,...b);
+      };
+      const x = side * width;
+      const elbow: Point = [x*.65,y-.17,spread*.38];
+      const fork: Point = [x*.55,tip+.09,spread*.68];
+      face(root,bend,elbow);
+      face(elbow,bend,fork);
+      face(bend,end,fork);
+      face(elbow,fork,[x,tip-.12*roll(),spread*.73]);
+      face(fork,end,[x*.63,tip-.17*roll(),spread*(.88+roll()*.17)]);
     }
     const bough=new THREE.BufferGeometry();
     bough.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
@@ -312,11 +333,12 @@ export function wires(a: Lamp, b: Lamp, ground: (x: number, z: number) => number
   return new THREE.Mesh(s.build(0), lit);
 }
 
+const pineMaterial = lit.clone();
+pineMaterial.side = THREE.DoubleSide;
 const pines: THREE.BufferGeometry[] = [];
-/** One of four pines, standing on y = 0. */
 export function conifer(i: number): THREE.Mesh {
-  const kind = i % 4;
-  return new THREE.Mesh(pines[kind] ??= pine(kind).build(1.6), lit);
+  const kind = i % 8;
+  return new THREE.Mesh(pines[kind] ??= pine(kind).build(1.6), pineMaterial);
 }
 export const CONIFER_HEIGHT = 5.8;
 
@@ -423,6 +445,10 @@ function still(sculpt: Sculpt) {
 
 const pebbles = ([a, b]: [number, number]) => still(new Sculpt()
   .add(new THREE.IcosahedronGeometry(.15), a, [0, .06, 0], { yaw: .4 }).add(new THREE.IcosahedronGeometry(.09), b, [.24, .03, .1]).add(new THREE.IcosahedronGeometry(.07), a, [-.14, .02, .22], { yaw: 1 }));
+const outcrop = ([slate, shale]: [number, number]) => still(new Sculpt()
+  .add(new THREE.DodecahedronGeometry(1).scale(1.31,.86,1.14), slate, [0,-.36,0], { tilt: .13, roll: -.27 })
+  .add(new THREE.IcosahedronGeometry(1).scale(.73,.65,.76), shale, [.86,-.15,.42], { roll: .12 })
+  .add(new THREE.DodecahedronGeometry(1).scale(.48,.46,.62), slate, [.42,-.19,1.08], { tilt: .34 }));
 const bones = ([a, b]: [number, number]) => still(new Sculpt()
   .bar(a, [-.26, .05, -.08], [.2, .05, .12], .055).bar(b, [-.1, .06, .2], [.18, .05, -.2], .05).ball(a, .3, .09, .02, .1, [1, .9, 1.1], {}, 6).ball(a, -.28, .05, -.09, .05, [1, 1, 1], {}, 5).ball(a, .22, .05, .13, .05, [1, 1, 1], {}, 5));
 const litter = ([a, b]: [number, number]) => still(new Sculpt()
@@ -430,9 +456,10 @@ const litter = ([a, b]: [number, number]) => still(new Sculpt()
 
 const covers: Record<string, Cover[]> = {
   yard: [
-    { tint: [0x141c18, 0x5d6b4c], make: t => tuft(t, 9, .42), share: .5, size: [.7, 1.4] },
-    { tint: [0x7d8580, 0x4a565a], make: litter, share: .3, size: [.7, 1.3] },
-    { tint: [0x4c575c, 0x333d42], make: pebbles, share: .2, size: [.7, 1.6] },
+    { tint: [0x433929, 0xbb9e59], make: t => tuft(t, 14, .38), share: .6, size: [.7, 1.4] },
+    { tint: [0x7d8580, 0x4a565a], make: litter, share: .1, size: [.7, 1.3] },
+    { tint: [0x4c575c, 0x333d42], make: pebbles, share: .3, size: [.8, 2.5] },
+    { tint: [0x494a56, 0x626371], make: outcrop, share: 0, size: [.8, 1.65] },
   ],
   dune: [
     { tint: [0x4d3a20, 0xc79f5a], make: t => tuft(t, 11, .5), share: .55, size: [.6, 1.6] },
@@ -474,19 +501,34 @@ export class GroundCover {
     const kinds = covers[map];
     if (!kinds) return;
     const rng = mulberry32(seed * 7 + 401), rim = arenaRadius(map) + 8, pose = new THREE.Object3D();
-    const count = Math.round(Math.PI * rim ** 2 / (map === "yard" ? 26 : 9));
+    const count = Math.round(Math.PI * rim ** 2 / (map === "yard" ? 10 : 9));
     const beds = kinds.map(() => new Map<number, THREE.Matrix4[]>());
+    const rocks = kinds.findIndex(bed => bed.make === outcrop);
+    const normal = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
-      const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * rim, x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * rim;
+      let x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (map === "yard" && i % 12 === 0) {
+        const verge = Math.sign(x) * (4.38 + rng() ** 2 * 1.65);
+        if (i % 24) x = verge;
+        else z = verge;
+      }
       let pick = rng(), kind = 0;
       while (kind < kinds.length - 1 && pick > kinds[kind].share) pick -= kinds[kind++].share;
+      if (rocks >= 0 && Math.abs(x) > 8 && Math.abs(x) < 30 && z > 61 && z < 104) {
+        normal.set(height(x-1,z)-height(x+1,z), 2, height(x,z-1)-height(x,z+1));
+        if (Math.hypot(normal.x, normal.z) > 1.25) kind = rocks;
+      }
       const size = kinds[kind].size, scale = size[0] + rng() * (size[1] - size[0]), turn = rng() * 6.28;
       // Growth keeps to the verges: off the road, the worn tracks and anything built.
       if (obstructed(x, z, .3, map) || onTrail(map, x, z, kind ? -.6 : .2)) continue;
-      if (map === "yard" && kind === 0 && (r < 60 || (Math.abs(x+78)<4 && Math.abs(z)<65))) continue;
-      if (map === "yard" && Math.min(Math.abs(x), Math.abs(z)) < 5) continue;
+      if (map === "yard" && (Math.hypot(x,z) < 9 || (Math.abs(x+78)<4 && Math.abs(z)<65) || onPlantRoad(x, z))) continue;
+      if (map === "yard" && Math.min(Math.abs(x), Math.abs(z)) < 4.36) continue;
       pose.position.set(x, height(x, z) - .02, z);
-      pose.rotation.y = turn;
+      if (kind === rocks) {
+        pose.quaternion.setFromUnitVectors(pose.up, normal.normalize());
+        pose.rotateY(turn);
+      } else pose.rotation.set(0, turn, 0);
       pose.scale.setScalar(scale);
       pose.updateMatrix();
       const key = Math.floor(x / CELL) * 1000 + Math.floor(z / CELL);

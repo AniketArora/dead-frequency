@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { dossier } from "../src/briefing.ts";
-import { reelNames } from "../src/caches.ts";
+import { reelItems } from "../src/caches.ts";
 import { costOf, statValue, tradeCards } from "../src/cards.ts";
 import { cues, listen } from "../src/cues.ts";
 import { CHARACTERS } from "../src/data/characters.ts";
@@ -225,9 +225,10 @@ test("a sandstorm opens each stretch of Dust Relay, counts down, and stays off t
 });
 
 test("a chest reel keeps its winner to itself until it stops", () => {
-  const pool = ["a", "b", "c", "d"].map((id) => ({ id, name: id.toUpperCase() })) as Parameters<typeof reelNames>[0];
-  assert.deepEqual([...reelNames(pool, pool[1])].sort(), ["A", "C", "D"]);
-  assert.deepEqual(reelNames([], pool[1]), ["B"]);
+  assert.deepEqual(reelItems(["a","b","a","c"], "b"), ["a","c"]);
+  assert.deepEqual(reelItems(["a","b"], "b"), ["a"]);
+  assert.deepEqual(reelItems(["b"], "b"), []);
+  assert.deepEqual(reelItems([], "b"), []);
 });
 
 test("the report names whatever ended the run", () => {

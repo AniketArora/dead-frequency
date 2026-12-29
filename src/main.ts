@@ -1,3 +1,6 @@
+import { eventInfo, ampPrices, ampEffects, arsenal, buyStation, grades, perks, roundSize } from "./sim/dead-air";
+import { takeRoll } from "./sim/game";
+import { actionFor, labelFor, movementLabel } from "./bindings";
 import { featuredQuest, hatArt, portrait, rewardArt, showcase, upgrades } from "./showcase";
 import { boostPreview } from "./sim/overdrive";
 import { revealChest } from "./caches";
@@ -11,7 +14,7 @@ import "@fontsource/barlow-condensed/latin-700.css";
 import "./style.css";
 import { fieldGuide, titleScreen } from "./title";
 import { describeItem, describeItemOffer } from "./item-details";
-import { claimsShortcut, digit, held, input, letter, moveInput, pressKey, releaseActions, releaseAll, releaseKey } from "./controls";
+import { claimsShortcut, digit, held, input, keyName, worldMovement, pressKey, releaseActions, releaseAll, releaseKey } from "./controls";
 import { countdown, fieldHint, swarmIn } from "./hints";
 import { cues, listen, type Cue, type Heard } from "./cues";
 import { onStorageRefused } from "./storage";
@@ -25,7 +28,7 @@ import { MAP_BY_ID, MAPS, stagesIn, type MapId } from "./data/maps";
 import { BUY_CHARS, HATS, SKINS, TRACKS, type SkinUnlock } from "./data/cosmetics";
 import { QUESTS, SHOP, type QuestDef } from "./data/quests";
 import { TOME_BY_ID } from "./data/tomes";
-import { WEAPON_BY_ID } from "./data/weapons";
+import { WEAPON_BY_ID, experimentEffects } from "./data/weapons";
 import { finalStat, rsbGoldCost, xpToNext } from "./math";
 import {
   SHIELD_DELAY,
@@ -45,6 +48,7 @@ import {
   skipOffer,
   startRun,
   step,
+  exitLab,
   tryUseManual,
   useTarget,
   acceptBalance,
@@ -56,6 +60,7 @@ import {
 import type { GameState, Interact, Overlay } from "./sim/types";
 import { bindLook, capture, consumeLook, readSlide, resetTouch, setSlide, stickVector } from "./touch";
 import { purchaseSlot, slotUpgrade, weaponSlots, tomeSlots, buyReadyChar, CHAR_NEED, completeQuest, hasUnlock, loadSave, rankOf, skinUnlocked, writeSave, type SaveData } from "./save";
+import { CORE, KIT, modelFile, groundFile } from "./assets";
 import type { View } from "./render";
 import { dossier, playstyle, weaponBrief } from "./briefing";
 import { bossBanner, bossLife, bossName, causeOfDeath, unlockName } from "./names";
@@ -64,12 +69,19 @@ import { dropRun, putAway, takeOut, type Kept } from "./suspend";
 const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
 const hud = document.querySelector<HTMLDivElement>("#hud")!;
 let view: View | undefined;
-/** The 3D engine is most of the code. The title comes up while it is still on its way. */
-const engine = import("./render").then(({ View }) => (view = new View(canvas)));
+let engine: Promise<View> | undefined;
+function startEngine() {
+  return engine ??= import("./render").then(({ View }) => {
+    view = new View(canvas);
+    (window as unknown as { __view: View }).__view = view;
+    return view;
+  });
+}
 let save: SaveData = loadSave();
 let game: GameState | null = null;
 /** The run that was left in the middle, while the menus are up. */
 let kept: Kept | null = takeOut();
+let deadAir = !!kept?.run.air;
 let mapId: MapId = kept?.run.map ?? "yard";
 let tier: 1 | 2 | 3 = kept?.run.tier ?? 1;
 let charId = kept?.run.charId ?? "scout";
@@ -135,12 +147,22 @@ function buzz(ms = 10): void {
   }
 }
 
-/** Starts downloading a map while the player is still in the menus. deploy() reports any failure. */
-function prefetch(): void {
-  engine.then((v) => v.prepare(mapId)).catch(() => {});
+// Warm the HTTP cache without decoding models, baking animation or compiling shaders on the menu thread.
+const hinted = new Set<string>();
+function prefetch() {
+  const kit = KIT[mapId];
+  for (const href of [...CORE,...kit.models].map(modelFile).concat(kit.ground.map(groundFile))) {
+    if (hinted.has(href)) continue;
+    hinted.add(href);
+    const link = document.createElement("link");
+    link.rel = "prefetch";
+    link.href = href;
+    document.head.append(link);
+  }
 }
 
 function menu(): void {
+  cancelAnimationFrame(frame);
   game = null;
   relock = false;
   if (view) view.live = false;
@@ -154,8 +176,8 @@ function menu(): void {
   stopTrack();
   const operator = CHARACTERS.find(c => c.id === charId)!;
   const map = MAPS.find(m => m.id === mapId)!;
-  const left = kept && `${MAP_BY_ID[kept.run.map].name} · LV ${kept.run.level} · ${format(kept.run.realT)}`;
-  hud.innerHTML = titleScreen(operator.name, map.name, mapId === "fog" ? 3 : tier, save.silver, showcase(save,charId), CHALLENGES.find(c => c.id === challengeId)?.name, left ?? undefined);
+  const left = kept && (kept.run.air ? `Dead Air · Round ${kept.run.air.round}` : `${MAP_BY_ID[kept.run.map].name} · LV ${kept.run.level} · ${format(kept.run.realT)}`);
+  hud.innerHTML = titleScreen(operator.name, map.name, mapId === "fog" ? 3 : tier, save.silver, showcase(save,charId), CHALLENGES.find(c => c.id === challengeId)?.name, left ?? undefined, deadAir);
   hud.querySelector("#go")!.addEventListener("click", () => void (kept ? resume() : deploy()));
   const sound = hud.querySelector<HTMLButtonElement>("#sound")!;
   const updateSound = () => {
@@ -188,19 +210,30 @@ function menu(): void {
   });
 }
 
-function optionChanged(key: Option): void {
-  if (key === "economy") view?.resize();
+function optionChanged(key: Option | "graphics"): void {
+  if (key === "economy" || key === "graphics") view?.resize();
   if (key === "vibration") buzz();
 }
 
 function screen(title: string, page: string, body: string, bottom = "", back = menu) {
+  const sections = [
+    ["armory","Armory",()=>armory()],
+    ["locker","Locker",locker],
+    ["quests","Quests",()=>quests()],
+  ] as const;
+  const tabs = back===menu && sections.some(([id])=>id===page);
   const offset = hud.querySelector(`.${page} .field-body`)?.scrollTop ?? 0;
   hud.innerHTML = `<main class="panel field-screen ${page}">
     <header><button id="back" aria-label="Back">${ArrowLeft}</button><h2>${title}</h2>
     <span>${Coins} ${Math.floor(save.silver)} <small>Silver</small></span></header>
+    ${tabs ? `<nav class="sections" aria-label="Progression">${sections.map(([id,label])=>
+      `<button data-section="${id}" ${id===page?'aria-current="page" disabled':""}>${label}</button>`).join("")}</nav>` : ""}
     <section class="field-body"><div class="field-content">${body}</div></section>${bottom}
   </main>`;
   hud.querySelector("#back")!.addEventListener("click",back);
+  if(tabs) for (const [id,,open] of sections) {
+    hud.querySelector<HTMLButtonElement>(`[data-section="${id}"]`)!.onclick=open;
+  }
   return () => { hud.querySelector(".field-body")!.scrollTop = offset; };
 }
 
@@ -226,7 +259,9 @@ function operators(back:()=>void, preview=charId): void {
     const goals=ready?"Available in the Armory":questFor("char:"+id)+charNeedText(id);
     buttons.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.operator===id)));
     const current=buttons.find(b=>b.dataset.operator===id)!;
-    strip.scrollLeft=current.offsetLeft-(strip.clientWidth-current.offsetWidth)/2;
+    if (strip.scrollWidth > strip.clientWidth) {
+      strip.scrollLeft=current.offsetLeft-(strip.clientWidth-current.offsetWidth)/2;
+    }
     hud.querySelector("#profile")!.innerHTML=`
       <div class="op-hero">
         ${portrait(id,save.skins[id])}
@@ -277,6 +312,18 @@ function setup(): void {
     <button class="card change-op" id="changeOp">${portrait(charId,save.skins[charId])}
       <span><b>${CHAR_BY_ID[charId].name}</b>${WEAPON_BY_ID[CHAR_BY_ID[charId].startWeapon].name}</span>
       <strong>Change ${ChevronRight}</strong></button>
+    <div class="row modes">
+      <button class="card ${deadAir ? "" : "sel"}" data-mode="expedition">Expedition</button>
+      <button class="card ${deadAir ? "sel" : ""}" data-mode="air">Dead Air</button>
+    </div>
+    ${deadAir ? `<h3>Station 07 · Endless rounds</h3>
+      <p>Clear the horde. Face the Warden every tenth round. Pick a stat every third round.</p>
+      <p><b class="box-key">◆ Mystery Box</b> · 950 credits per spin. Keep up to ${weaponSlots(save)} weapons. Duplicates upgrade yours.</p>
+      <p>Special rounds start at round 5. Clear one to guarantee an experimental weapon on your next spin.</p>
+      <p><b class="perk-key">▲ Perks</b> · Choose four of six</p>
+      <p><b class="amp-key">◆ Amplifier</b> · Three upgrades per weapon</p>
+      <p class="muted">Personal best · Round ${save.counters.airRound ?? 0} · ${save.counters.airKills ?? 0} kills</p>` : ""}
+    <div class="expedition-options" ${deadAir ? "hidden" : ""}>
     <h3>Drop zone</h3>
     <div class="row" id="maps"></div>
     <details class="lockedbox" id="maplocks"><summary>Unlock more zones</summary><div id="mapreq"></div></details>
@@ -287,8 +334,19 @@ function setup(): void {
     </div>
     <details class="lockedbox" ${challengeId ? "open" : ""}><summary>Challenges · ${rule?.name ?? "Standard"}</summary><div class="row" id="chals"></div></details>
     <button class="capacity" id="capacity">${Swords} ${rule?.noWeapons ? 0 : rule?.slots || weaponSlots(save)} weapons ${BookOpen} ${rule?.slots || tomeSlots(save)} tomes <b>Armory ${ChevronRight}</b></button>
-    ${rule?.slots || rule?.noWeapons ? "<p>Challenge rules override equipment capacity.</p>" : ""}`,
+    ${rule?.slots || rule?.noWeapons ? "<p>Challenge rules override equipment capacity.</p>" : ""}</div>`,
     `<div class="deployrow"><button class="card go" id="go">Deploy ${ChevronsRight}${kept ? "<small>Ends the run you left</small>" : ""}</button></div>`);
+  for (const button of hud.querySelectorAll<HTMLButtonElement>("[data-mode]")) {
+    button.onclick = () => {
+      deadAir = button.dataset.mode === "air";
+      if (deadAir) {
+        mapId = "yard";
+        challengeId = null;
+        prefetch();
+      }
+      setup();
+    };
+  }
   hud.querySelector("#capacity")!.addEventListener("click",()=>armory(setup));
   hud.querySelector("#changeOp")!.addEventListener("click",()=>operators(setup));
   const maps = hud.querySelector("#maps")!;
@@ -303,6 +361,7 @@ function setup(): void {
     }
     b.disabled = locked;
     b.onclick = () => {
+      if (mapId === m.id) return;
       mapId = m.id;
       challengeId = null;
       prefetch();
@@ -315,6 +374,7 @@ function setup(): void {
     const b = el as HTMLButtonElement;
     if (Number(b.dataset.tier) === tier) b.classList.add("sel");
     b.onclick = () => {
+      if (tier === Number(b.dataset.tier)) return;
       tier = Number(b.dataset.tier) as 1 | 2 | 3;
       challengeId = null;
       setup();
@@ -325,6 +385,7 @@ function setup(): void {
   none.className = "card" + (!challengeId ? " sel" : "");
   none.textContent = "Standard run";
   none.onclick = () => {
+    if (!challengeId) return;
     challengeId = null;
     setup();
   };
@@ -338,12 +399,16 @@ function setup(): void {
       : `${c.name} ×${c.bonus}`;
     b.disabled = locked;
     b.onclick = () => {
+      if (challengeId === c.id) return;
       challengeId = c.id;
       setup();
     };
     chals.append(b);
   }
   hud.querySelector("#go")!.addEventListener("click", () => void deploy());
+  for (const button of hud.querySelectorAll(".setup .row button")) {
+    button.setAttribute("aria-pressed",String(button.classList.contains("sel")));
+  }
   restore();
 }
 
@@ -361,17 +426,26 @@ function quests(back = menu, focus?:string): void {
     <div class="row" id="list"></div>`, "", back);
   const filters = hud.querySelectorAll<HTMLButtonElement>(".filters button");
   const show = (done: boolean) => {
-    filters.forEach((b,i)=>b.classList.toggle("sel",Boolean(i)===done));
+    filters.forEach((b,i)=>{
+      b.classList.toggle("sel",Boolean(i)===done);
+      b.setAttribute("aria-pressed",String(Boolean(i)===done));
+    });
     const rows = QUESTS.filter(q=>save.quests.includes(q.id)===done);
     const tracking=done ? undefined : featuredQuest(save)?.id;
     hud.querySelector("#list")!.innerHTML = rows.map(q=>
       missionRow(q, done ? "✓ " : "",tracking)).join("") ||
       "<p>Nothing here yet.</p>";
     hud.querySelectorAll<HTMLButtonElement>("[data-track-quest]").forEach(b=>b.onclick=()=>{
+      if (b.getAttribute("aria-pressed")==="true") return;
       save.trackedQuest=b.dataset.trackQuest;
       writeSave(save);
-      show(false);
-      hud.querySelector<HTMLButtonElement>(`[data-track-quest="${save.trackedQuest}"]`)?.focus({preventScroll:true});
+      const previous = hud.querySelector<HTMLButtonElement>('[data-track-quest][aria-pressed="true"]');
+      if (previous) {
+        previous.setAttribute("aria-pressed","false");
+        previous.textContent="Track";
+      }
+      b.setAttribute("aria-pressed","true");
+      b.textContent="On home";
     });
   };
   filters.forEach((b,i)=>b.onclick=()=>show(Boolean(i)));
@@ -431,7 +505,7 @@ function armory(back = menu, message = ""): void {
       (item.id === "toggler" && !hasUnlock(save, "shop:toggler") && save.purchased < 40) ||
       (item.id === "boombox" && !hasUnlock(save, "shop:boombox"));
     const [icon,effect]=upgrades[item.id];
-    const state=shopLocked ? item.id==="toggler" ? "Purchase 40 unlocks" : "Activate every Blackout Yard boombox"
+    const state=shopLocked ? item.id==="toggler" ? "Purchase 40 unlocks" : "Activate every Station 07 boombox"
       : gated ? `Finish ${item.unlockQuests[lvl]} quests` : price==null ? "Max level" : `${Coins} ${price} silver`;
     b.innerHTML=`<i>${icon}</i><strong>${item.name} · ${lvl}/${item.prices.length}</strong><span>${effect}</span><small>${state}</small>`;
     b.classList.add("upgrade");
@@ -482,11 +556,15 @@ function armory(back = menu, message = ""): void {
       const b = document.createElement("button");
       b.className = "card" + (save.music === t.id ? " sel" : "");
       b.textContent = t.name;
+      b.setAttribute("aria-pressed",String(save.music === t.id));
       b.onclick = () => {
         save.music = t.id;
         writeSave(save);
         playTrack(save.music);
-        refresh();
+        for (const track of tracks.querySelectorAll("button")) {
+          track.classList.toggle("sel",track===b);
+          track.setAttribute("aria-pressed",String(track===b));
+        }
       };
       tracks.append(b);
     }
@@ -497,13 +575,19 @@ function armory(back = menu, message = ""): void {
     filt.className = "row scroll";
     for (const item of ITEMS) {
       const b = document.createElement("button");
-      b.className = "card" + (save.disabledItems.includes(item.id) ? "" : " sel");
-      b.textContent = save.disabledItems.includes(item.id) ? `${item.name} off` : item.name;
+      b.className = "card";
+      const update = () => {
+        const enabled = !save.disabledItems.includes(item.id);
+        b.classList.toggle("sel",enabled);
+        b.setAttribute("aria-pressed",String(enabled));
+        b.textContent = enabled ? item.name : item.name+" off";
+      };
+      update();
       b.onclick = () => {
         if (save.disabledItems.includes(item.id)) save.disabledItems = save.disabledItems.filter((id) => id !== item.id);
         else save.disabledItems.push(item.id);
         writeSave(save);
-        refresh();
+        update();
       };
       filt.append(b);
     }
@@ -516,14 +600,30 @@ function locker(): void {
   const restore = screen("Locker","locker",`<h3>${CHARACTERS.find(c=>c.id===charId)?.name} · Uniform</h3><div class="row" id="skins"></div>
     <h3>Headgear</h3><div class="row" id="hats"></div>
     <details class="lockedbox"><summary>Locked headgear</summary><div class="row" id="locked-hats"></div></details>`);
+  function select(button: HTMLButtonElement) {
+    if (button.classList.contains("sel")) return;
+    for (const item of button.parentElement!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")) {
+      const active = item === button;
+      item.classList.toggle("sel",active);
+      item.setAttribute("aria-pressed",String(active));
+      const status = item.querySelector("span");
+      if (status) status.textContent = active ? "Equipped" : "Equip";
+      const title = item.querySelector("b");
+      if (title) {
+        title.querySelector("svg")?.remove();
+        if (active) title.insertAdjacentHTML("beforeend",Check);
+      }
+    }
+    writeSave(save);
+  }
   const hats = hud.querySelector("#hats")!;
   const none = document.createElement("button");
   none.className = "card" + (!save.hat ? " sel" : "");
   none.textContent = "No hat";
+  none.setAttribute("aria-pressed",String(!save.hat));
   none.onclick = () => {
     save.hat = "";
-    writeSave(save);
-    locker();
+    select(none);
   };
   hats.append(none);
   for (const h of HATS) {
@@ -535,8 +635,7 @@ function locker(): void {
     b.disabled = locked;
     b.onclick = () => {
       save.hat = h.id;
-      writeSave(save);
-      locker();
+      select(b);
     };
     (locked ? hud.querySelector("#locked-hats")! : hats).append(b);
   }
@@ -553,8 +652,7 @@ function locker(): void {
     b.disabled = locked;
     b.onclick = () => {
       save.skins[charId] = s.id;
-      writeSave(save);
-      locker();
+      select(b);
     };
     skins.append(b);
   }
@@ -580,7 +678,9 @@ function firePulse() {
 function useNearby(): void {
   if (!game || game.overlay.kind !== "none") return;
   const was = listen(game);
+  const oldSite = game.air?.site;
   tryUseManual(game, save);
+  if (game.air && oldSite !== game.air.site) notice("Mystery Box moved · Follow the gold diamond");
   respond(game, was);
   settle();
 }
@@ -596,7 +696,7 @@ const TIPS = [
 let loading = 0;
 
 /** Waits for the map with a progress bar. False if the player went back, or if it cannot be loaded. `again` starts over from there. */
-async function tuneIn(partial: boolean, again: (partial?: boolean) => Promise<void>): Promise<boolean> {
+async function tuneIn(run: GameState, partial: boolean, again: (partial?: boolean) => Promise<void>): Promise<boolean> {
   const map = mapId, ticket = ++loading;
   const current = () => ticket === loading;
   const panel = (body: string) => {
@@ -604,12 +704,23 @@ async function tuneIn(partial: boolean, again: (partial?: boolean) => Promise<vo
     hud.innerHTML = `<div class="panel tuning"><div>${body}<button class="card" id="back">Back</button></div></div>`;
     hud.querySelector("#back")!.addEventListener("click", menu);
   };
-  panel(`${RadioTower}<h2>${MAP_BY_ID[map].name}</h2><h3 role="status">Establishing signal</h3>
-    <progress max="1" value="0" aria-label="Loading"></progress><p>${TIPS[Math.floor(Math.random() * TIPS.length)]}</p>`);
+  panel(`${RadioTower}<h2>${MAP_BY_ID[map].name}</h2><h3 role="status">Starting graphics</h3>
+    <progress max="1" value="0" aria-label="Loading"></progress><p>${run.air ? "Follow the gold diamond. Use the Mystery Box to spend your credits." : TIPS[Math.floor(Math.random() * TIPS.length)]}</p>`);
   const bar = hud.querySelector("progress")!;
-  const poll = setInterval(() => { bar.value = view?.progress(map) ?? 0; }, 90);
+  const status = hud.querySelector('[role="status"]')!;
+  const poll = setInterval(() => {
+    if (!view) return;
+    bar.value = view.progress(map);
+    const step = bar.value < .7 ? "Loading equipment and terrain" :
+      bar.value === .7 ? "Preparing characters" : "Preparing lighting and shaders";
+    if (status.textContent !== step) status.textContent = step;
+  }, 90);
   try {
-    await (await engine).prepare(map, partial);
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    if (!current()) return false;
+    const renderer = await startEngine();
+    if (!current()) return false;
+    await renderer.prepare(map, partial, current, run);
     return current();
   } catch {
     if (!current()) return false;
@@ -627,11 +738,14 @@ async function tuneIn(partial: boolean, again: (partial?: boolean) => Promise<vo
 }
 
 async function deploy(partial = false): Promise<void> {
-  if (!view?.isReady(mapId) && !await tuneIn(partial, deploy)) return;
-  if (!view) return;
   const ch = CHARACTERS.find((c) => c.id === charId);
   if (!ch || (ch.unlock !== "default" && !hasUnlock(save, `char:${charId}`))) return menu();
-  const run = startRun({ map: mapId, tier: mapId === "fog" ? 3 : tier, charId, save, clock, challenge: challengeId });
+  // Vault challenges award a quest on entry. Cancelling deployment must not grant it.
+  const launchSave = CHALLENGES.some(c => c.id === challengeId && c.vault) ? structuredClone(save) : save;
+  const run = startRun({ deadAir, map: mapId, tier: mapId === "fog" ? 3 : tier, charId, save: launchSave, clock, challenge: challengeId });
+  if (!view?.isReady(mapId) && !await tuneIn(run, partial, deploy)) return;
+  if (!view) return;
+  save = launchSave;
   enter(view, run, { silver: save.silver, quests: save.quests.length });
   announce(stageLine(run), MAP_BY_ID[mapId].name);
 }
@@ -639,8 +753,9 @@ async function deploy(partial = false): Promise<void> {
 /** Picks up the run that was left in the middle. It opens paused, so nothing moves until he is ready for it. */
 async function resume(partial = false): Promise<void> {
   if (!kept) return menu();
+  deadAir = !!kept.run.air;
   mapId = kept.run.map;
-  if (!view?.isReady(mapId) && !await tuneIn(partial, resume)) return;
+  if (!view?.isReady(mapId) && !await tuneIn(kept.run, partial, resume)) return;
   if (!view || !kept) return;
   const { run, earned, quests } = kept;
   if (run.overlay.kind === "none") run.overlay = { kind: "pause" };
@@ -651,17 +766,18 @@ async function resume(partial = false): Promise<void> {
 function enter(view: View, run: GameState, since: typeof before): void {
   hud.className = "playing";
   syncTouchUi();
-  last = performance.now();
   view.live = true;
   game = run;
+  frame = requestAnimationFrame(loop);
   before = since;
   kept = null;
   savedQuests = save.quests.length;
   savedUnlocks = save.unlocks.length;
   news.length = newsUntil = 0;
   view.setOperator(run.charId, SKINS.find((s) => s.charId === run.charId && (run.skin ? s.id === run.skin : s.unlock === "default"))?.color, HATS.find((h) => h.id === run.hat));
-  view.buildMap(run);
+  view.enterMap(run);
   view.sync(run);
+  last = performance.now();
   playTrack(save.music);
   paintHud();
   bank();
@@ -682,6 +798,14 @@ function leave(): void {
   menu();
 }
 
+function keyHints() {
+  return `<kbd>${movementLabel()}</kbd> Move <kbd>Mouse</kbd> Look <kbd>${labelFor("aim")}</kbd> Aim <kbd>${labelFor("jump")}</kbd> Jump <kbd>${labelFor("slide")}</kbd>/<kbd class="tight">${labelFor("alternate")}</kbd> Slide <kbd>${labelFor("slam")}</kbd> Slam <kbd>${labelFor("use")}</kbd> Use <kbd>Esc</kbd> Pause`;
+}
+hud.addEventListener("bindingschange",()=>{
+  const hints=hud.querySelector(".hintkeys");
+  if (hints) hints.innerHTML=keyHints();
+});
+
 function paintHud(): void {
   if (!game) return;
   syncTouchUi();
@@ -699,7 +823,7 @@ function paintHud(): void {
       <div id="boosts"></div>
     </div>
     <div class="round-status">
-      <div class="time"><span id="wave"></span><strong id="clock"></strong><small id="phase"></small></div>
+      <div class="time"><span id="wave"></span><strong id="clock"></strong><small id="phase"></small><button id="exitLab" hidden>Exit lab</button></div>
       <div id="boss" hidden><span id="bossname"></span><div class="bar"><i></i></div></div>
       <div id="toast" role="status"></div>
     </div>
@@ -712,7 +836,7 @@ function paintHud(): void {
     <div id="hint"></div>
     <div class="stickzone pad" id="stickzone"></div>
     <div class="stick pad" id="stick"><div class="knob" id="knob"></div><span class="stickhint">MOVE</span></div>
-    <div class="hintkeys"><kbd>WASD</kbd> Move <kbd>Click</kbd> Look <kbd>Space</kbd> Jump <kbd>Ctrl</kbd>/<kbd class="tight">C</kbd> Slide <kbd>Shift</kbd> Slam <kbd>E</kbd> Use <kbd>Esc</kbd> Pause</div>
+    <div class="hintkeys">${keyHints()}</div><div id="reticle" hidden></div>
     <button class="jump pad" id="jump" aria-label="Jump">${ChevronsUp}<span>JUMP</span></button>
     <button class="use pad" id="use" aria-label="Use">USE</button>
     <button class="slam pad" id="slam" aria-label="Slam">${ChevronsDown}SLAM</button>
@@ -749,6 +873,13 @@ function paintHud(): void {
     input.flex = true;
     buzz();
   });
+  hud.querySelector<HTMLButtonElement>("#exitLab")!.onclick = () => {
+    if (!game) return;
+    const was = listen(game);
+    exitLab(game, save);
+    respond(game, was);
+    settle();
+  };
   bindTapButton(hud.querySelector<HTMLButtonElement>("#use")!, () => {
     buzz();
     clickSound();
@@ -766,6 +897,7 @@ function useLabel(kind: Interact["kind"]): string {
     case "balance": return "TRADE";
     case "micro": return "SWAP";
     case "challenge": return "FIGHT";
+    case "chest":
     case "coffin": return "OPEN";
     case "grave": return "DIG";
     case "bossportal": return "BOSS";
@@ -788,7 +920,7 @@ function refreshHud(): void {
     if (el.textContent !== value) el.textContent = value;
   };
   label("who", name);
-  label("level", "LV " + g.level);
+  label("level", g.air ? g.air.perks.length + "/4 PERKS" : "LV " + g.level);
   label("health", Math.ceil(hp) + " / " + Math.round(max));
   const shield = finalStat("shield", g.stats.shield), guard = hud.querySelector<HTMLElement>("#guard")!;
   const returning = g.shield < shield && g.noHitT < SHIELD_DELAY;
@@ -801,16 +933,23 @@ function refreshHud(): void {
   hud.querySelector<HTMLElement>("#hpfill")!.style.width = Math.min(100, 100 * hp / max) + "%";
   hud.querySelector<HTMLElement>("#xpfill")!.style.width = Math.min(100, 100 * g.xp / xpToNext(g.level)) + "%";
   hud.classList.toggle("danger", hp < max * 0.3);
-  const [wave, time, phase] = g.phase === "bossmap" ? ["Final boss", format(g.swarmT), "in the arena"]
+  const air = g.air;
+  const left = air ? air.pending + g.enemies.filter(e => !e.ally && e.hp > 0).length : 0;
+  if (air) hud.querySelector<HTMLElement>("#xpfill")!.style.width = 100 * (1 - Math.min(1,left/roundSize(air.round))) + "%";
+  const extracting = g.phase === "bossmap" && !g.enemies.some((e) => e.boss && e.hp > 0);
+  const [wave, time, phase] = air ? [`Round ${air.round}`, air.rest ? countdown(air.rest) : String(left), air.rest ? "next round" : "remaining"]
+    : extracting ? ["Extraction", format(g.swarmT), "reach the portal"]
+    : g.phase === "bossmap" ? ["Final boss", format(g.swarmT), "in the arena"]
     : g.inVault ? [g.map==="yard"?"Research lab":"Crypt", format(g.cryptT), "inside"]
     : g.phase === "swarm" ? ["Swarm", format(g.swarmT), "survived"]
     : [`Stage ${g.stage}/${stagesIn(g.map, g.tier)}`, countdown(swarmIn(g)), "until swarm"];
   label("wave", wave);
   label("clock", time);
-  label("phase", phase);
+  label("phase", air && !air.rest ? eventInfo(air.round)?.name ?? phase : phase);
+  hud.querySelector<HTMLButtonElement>("#exitLab")!.hidden = !(g.inVault && g.map === "yard" && g.overlay.kind === "none");
   hud.classList.toggle("settled", g.realT > 45);
   label("kills", String(g.kills));
-  label("gold", String(Math.floor(g.gold)));
+  label("gold", String(Math.floor(g.gold)) + (air ? " CR" : ""));
   label("hint", fieldHint(g, save, touchUi));
   if (g.charId === "flex") {
     const brace = hud.querySelector<HTMLButtonElement>("#flex")!;
@@ -823,10 +962,11 @@ function refreshHud(): void {
     kit.dataset.key = key;
     const limits = loadoutLimits(g,save);
     kit.innerHTML = kitRow(g.weapons, limits.weapons, true)
-      + kitRow(g.tomes, limits.tomes, false);
+      + (air ? "" : kitRow(g.tomes, limits.tomes, false));
   }
-  const boosts = ["time","haste","rage","shield","stonks"].filter(id => g.powerT[id]);
-  const timers = boosts.map((id) => id + " " + Math.ceil(g.powerT[id]) + "s"), storm = stormLeft(g);
+  const boosts = ["time","haste","rage","shield","stonks","surge"].filter(id => g.powerT[id]);
+  const timers = boosts.map((id) => (id === "surge" ? "10 CR spins" : id === "stonks" && air ? "Double pay" : id) + " " + Math.ceil(g.powerT[id]) + "s"), storm = stormLeft(g);
+  if (air?.experimentalSpins) timers.push("Experimental ×" + air.experimentalSpins);
   if (storm > 0) timers.push(`sandstorm ${Math.ceil(storm)}s`);
   label("boosts", timers.join("  ·  "));
   const rebound = canRebound(g) || g.diving;
@@ -838,14 +978,19 @@ function refreshHud(): void {
   const pulse = hud.querySelector<HTMLButtonElement>("#pulse")!;
   pulse.disabled = g.signal < 100;
   pulse.classList.toggle("ready", !pulse.disabled);
-  pulse.querySelector("span")!.textContent = (touchUi ? "" : "[Q] ") + (pulse.disabled ? Math.floor(g.signal) + "%" : "Pulse");
+  pulse.querySelector("span")!.textContent = (touchUi ? "" : `[${labelFor("pulse")}] `) + (pulse.disabled ? Math.floor(g.signal) + "%" : "Pulse");
   const useBtn = hud.querySelector<HTMLButtonElement>("#use");
   if (useBtn) {
     const target = g.overlay.kind === "none" ? useTarget(g) : null;
-    useBtn.classList.toggle("show", target !== null);
+    const next = !target && !!air?.rest && g.overlay.kind === "none";
+    useBtn.classList.toggle("show", target !== null || next);
+    if (next) {
+      useBtn.textContent = "NEXT";
+      useBtn.setAttribute("aria-label","Start next round");
+    }
     if (target) {
-      const text = target.kind==="device"
-        ? { launch:"LAUNCH", line:"RIDE", lift:"LIFT", cache:"BUY", fuel:"BLAST", fuse:"POWER", coil:"STUN" }[target.system]
+      const text = target.kind === "station" ? target.service === "box" ? "SPIN" : target.service === "amp" ? "AMP" : "PERK" : target.kind==="device"
+        ? { launch:"LAUNCH", line:"RIDE", breach:"BREACH", tunnel:"ENTER", lift:"LIFT", cache:"BUY", fuel:"BLAST", fuse:"POWER", coil:"STUN" }[target.system]
         : useLabel(target.kind);
       if (useBtn.textContent !== text) {
         useBtn.textContent = text;
@@ -917,7 +1062,7 @@ function announce(kicker: string, title: string, tone = ""): void {
   ], { duration: 2600, easing: "ease-out" });
 }
 
-const stageLine = (g: GameState) => `Stage ${g.stage} of ${stagesIn(g.map, g.tier)}`;
+const stageLine = (g: GameState) => g.air ? `Dead Air · Round ${g.air.round}` : `Stage ${g.stage} of ${stagesIn(g.map, g.tier)}`;
 
 /** Answers whatever changed since `was` with sound and, for the big moments, a banner. A key press acts between two
  *  frames, so it has to call this itself or the loop never notices what it set off. */
@@ -932,6 +1077,7 @@ function herald(g: GameState, heard: Cue[]): void {
   const boss = bossBanner(g, heard);
   if (boss) announce(boss[0], boss[1], `${boss[2]} boss`);
   else if (heard.includes("swarm")) announce("Time is up", "The swarm is here", "threat");
+  else if (heard.includes("breach")) announce("Station 07", "Service hatch breached", "threat");
   else if (heard.includes("travel")) announce(g.inVault ? MAP_BY_ID[g.map].name : stageLine(g), g.inVault ? g.map === "yard" ? "Research lab" : "The crypt" : MAP_BY_ID[g.map].name);
 }
 
@@ -1014,7 +1160,8 @@ function paintOverlay(): void {
     const carried = ITEMS.filter((item) => g.items[item.id] > 0).map((item) =>
       `<div class="${item.rarity}"><b>${item.name}${g.items[item.id] > 1 ? " ×" + g.items[item.id] : ""}</b><span>${describeItem(item, g.items[item.id])}</span></div>`).join("");
     root.innerHTML = `<div class="panel pause"><h2>Paused</h2>
-      <p class="muted">${CHAR_BY_ID[g.charId].name} · LV ${g.level} · ${MAP_BY_ID[g.map].name} · Stage ${g.stage}/${stagesIn(g.map, g.tier)}</p>
+      <p class="muted">${CHAR_BY_ID[g.charId].name} · LV ${g.level} · ${MAP_BY_ID[g.map].name} · ${stageLine(g)}</p>
+      ${g.air ? `<p>${g.air.perks.map(i=>perks[i].name).join(" · ") || "No perks"} · Best round ${save.counters.airRound ?? 0}</p>` : ""}
       <div class="scroller">${loadout(g)}
         <div class="totals">${totals}</div>
         ${carried ? `<div class="inventory">${carried}</div>` : ""}
@@ -1033,6 +1180,53 @@ function paintOverlay(): void {
         menu();
       }, { once: true });
     }, { once: true });
+  } else if (o.kind === "station" || o.kind === "roll") {
+    const roll = o.kind === "roll" ? o : null;
+    const perk = o.kind === "station" && typeof o.service === "number" ? perks[o.service] : null;
+    root.innerHTML = `<div class="panel air-shop"><h3>${roll ? "Mystery Box" : "Station 07"} · ${g.gold} credits</h3>
+      <h2>${roll ? grades[roll.grade] : perk?.name ?? "Weapon Amplifier"}</h2>
+      <div class="picks"></div><button class="card" id="no">${roll ? "Leave weapon" : "Leave"}</button></div>`;
+    const list = root.querySelector(".picks")!;
+    on("#no", () => { g.overlay = {kind:"none"}; settle(); });
+    if (roll) {
+      const owned = g.weapons.find(w => w.id === roll.id);
+      const full = !owned && g.weapons.length >= loadoutLimits(g,save).weapons;
+      const title = root.querySelector("h2")!;
+      const reveal = () => {
+        title.textContent = grades[roll.grade] + " · " + WEAPON_BY_ID[roll.id].name;
+        const rarity = ["common","uncommon","rare","epic","legendary","legendary"][roll.grade];
+        chestSound("item",rarity);
+        const bonus = roll.grade*30 + (owned ? 35 : 0);
+        const effect = [experimentEffects[roll.id], bonus ? "+"+bonus+"% base damage" : "Standard issue", roll.grade >= 3 ? (WEAPON_BY_ID[roll.id].usesQty ? "+1 projectile" : "+30% size") : ""].filter(Boolean).join(" · ");
+        const slots = full ? g.weapons : [null];
+        slots.forEach((w,i) => addPick(list,rarity,{
+          art:illustration(w?.id ?? roll.id,true), kicker:w ? "Replace" : owned ? "Upgrade duplicate" : "Equip",
+          name:WEAPON_BY_ID[w?.id ?? roll.id].name, effect,
+        },()=>takeRoll(g,full ? i : g.weapons.length,save)));
+      };
+      if (!preferences.effects) reveal();
+      else {
+        let ticks = 0;
+        const spin = () => {
+          if (!title.isConnected || g.overlay !== roll) return;
+          if (++ticks > 8) return reveal();
+          title.textContent = WEAPON_BY_ID[arsenal[Math.floor(Math.random()*arsenal.length)]].name;
+          chestSound("tick","common");
+          setTimeout(spin,55 + ticks*12);
+        };
+        spin();
+      }
+    } else if (perk && o.kind === "station" && typeof o.service === "number") {
+      const a = g.air!;
+      addPick(list,"rare",{art:HeartPulse, kicker:`${a.perks.length}/4 perks`,name:perk.price+" credits",effect:perk.effect,
+        blocked:a.perks.includes(o.service) ? "Equipped" : a.perks.length >= 4 ? "Perks full" : g.gold < perk.price ? "Insufficient credits" : undefined},()=>buyStation(g,0));
+    } else {
+      g.weapons.forEach((w,i)=>{
+        const tier = w.amp ?? 0, cost = ampPrices[tier];
+        addPick(list,"epic",{art:illustration(w.id,true), kicker:cost ? `Tier ${tier+1} · ${cost} credits` : "Tier 3", name:WEAPON_BY_ID[w.id].name,
+          effect:ampEffects[tier] ?? "Fully amplified",blocked:!cost ? "Maximum" : g.gold < cost ? "Insufficient credits" : undefined},()=>buyStation(g,i));
+      });
+    }
   } else if (o.kind === "level") {
     const limits = loadoutLimits(g, save);
     root.innerHTML = `<div class="panel"><h3>Level ${g.level}</h3><h2>Choose an upgrade</h2>
@@ -1075,8 +1269,7 @@ function paintOverlay(): void {
     });
     const banish = rationed("banish", 9, g.banishUsed, () => { banishChest(g, save); settle(); });
     if (banish) root.querySelector("#tools")!.append(banish);
-    revealChest(root, item.rarity, { id: item.id, name: item.name }, illustration(item.id, false),
-      (o.pool ?? [item.id]).map((id) => ({ id, name: ITEM_BY_ID[id]?.name ?? id })), (step) => chestSound(step, item.rarity));
+    revealChest(root, item.rarity, item.id, o.pool ?? [], step => chestSound(step, item.rarity));
   } else if (o.kind === "moai") {
     root.innerHTML = `<div class="panel"><h3>${o.golden ? "Gold Moai · Legendary items" : "Moai"}</h3><h2>Pick one item</h2><div class="picks" id="st"></div></div>`;
     o.items.forEach((row, i) => {
@@ -1092,7 +1285,7 @@ function paintOverlay(): void {
       });
     });
   } else if (o.kind === "stats") {
-    root.innerHTML = `<div class="panel"><h3>${o.golden ? "Gold relay · Legendary stats" : "Relay online · Pulse recharged"}</h3><h2>Pick one stat</h2><div class="picks" id="st"></div></div>`;
+    root.innerHTML = `<div class="panel"><h3>${g.air ? `Round ${g.air.round} clear` : o.golden ? "Gold relay · Legendary stats" : "Relay online · Pulse recharged"}</h3><h2>Pick one stat</h2><div class="picks" id="st"></div></div>`;
     o.offers.forEach((offer, i) => {
       const now = g.stats[offer.stat];
       addPick(root.querySelector("#st")!, offer.rarity, {
@@ -1137,8 +1330,8 @@ function paintOverlay(): void {
     root.innerHTML = `<div class="panel debrief">
       <article class="scroller"><header>${RadioTower} ${MAP_BY_ID[g.map].name} · After action</header>
       <h2>${won ? "Extracted" : "Overrun"}</h2>
-      <p>${CHAR_BY_ID[g.charId].name} · Stage ${g.stage}/${stagesIn(g.map, g.tier)} · ${format(g.realT)}${cause ? `<br>Lost to <b>${cause}</b>` : ""}</p>
-      <div class="results"><span><b>${g.kills.toLocaleString()}</b>Kills</span><span><b>${g.level}</b>Level</span><span><b>${g.chargesDone}</b>Relays</span><span><b>${g.chestsOpened}</b>Chests</span></div>
+      <p>${CHAR_BY_ID[g.charId].name} · ${stageLine(g)} · ${format(g.realT)}${cause ? `<br>Lost to <b>${cause}</b>` : ""}</p>
+      <div class="results"><span><b>${g.kills.toLocaleString()}</b>Kills</span><span><b>${g.level}</b>Level</span>${g.air ? `<span><b>${g.air.spins}</b>Spins</span><span><b>${save.counters.airRound}</b>Best round</span>` : `<span><b>${g.chargesDone}</b>Relays</span><span><b>${g.chestsOpened}</b>Chests</span>`}</div>
       <h3>${Coins} +${Math.max(0, Math.floor(save.silver - before.silver))} silver</h3>
       ${done.length ? `<h3>${ClipboardList} Quests completed</h3>${done.map((q) => missionRow(q)).join("")}` : ""}
       ${loadout(g)}</article>
@@ -1281,6 +1474,7 @@ function togglePause(): void {
     game.overlay = { kind: "none" };
     playTrack(save.music);
   }
+  else if (game.overlay.kind === "roll" || game.overlay.kind === "station") game.overlay = {kind:"none"};
   else return;
   releaseAll();
   resetTouch();
@@ -1303,6 +1497,7 @@ window.addEventListener("focus", () => {
   if (game && !game.over && game.overlay.kind !== "pause") playTrack(save.music);
 });
 window.addEventListener("keydown", (e) => {
+  if (e.target instanceof HTMLSelectElement) return;
   if (!game) {
     const actions = [...hud.querySelectorAll<HTMLButtonElement>("nav .action")];
     if (e.key === "Escape") hud.querySelector<HTMLButtonElement>("#back")?.click();
@@ -1328,28 +1523,36 @@ window.addEventListener("keydown", (e) => {
     if (pick && !e.repeat) hud.querySelectorAll<HTMLButtonElement>("button.pick")[pick - 1]?.click();
     return;
   }
-  if (e.key === " " || claimsShortcut(e)) e.preventDefault();
+  if (e.altKey || e.metaKey) return;
+  if (actionFor(keyName(e)) || claimsShortcut(e)) e.preventDefault();
   if (e.repeat) return;
-  pressKey(e);
-  const key = letter(e);
-  if (key === "q") firePulse();
-  if (key === "e") useNearby();
+  act(pressKey(e));
 });
+function act(action: ReturnType<typeof pressKey>) {
+  if (action === "pulse") firePulse();
+  if (action === "use") useNearby();
+}
 /** Turns the camera by a drag in pixels, from the mouse or a thumb. */
 function turn(g: GameState, dx: number, dy: number): void {
   const speed = levels.look / 100;
-  g.camYaw += dx * .005 * speed;
+  g.camYaw -= dx * .005 * speed;
   g.lookPitch = Math.max(-.45, Math.min(.45, g.lookPitch - dy * .004 * speed));
 }
 window.addEventListener("keyup", releaseKey);
 window.addEventListener("mousemove", (e) => {
   if (!game || game.overlay.kind !== "none" || touchUi) return;
-  if (document.pointerLockElement !== canvas && e.buttons !== 2) return;
+  if (document.pointerLockElement !== canvas && !(e.buttons & 3)) return;
   turn(game, e.movementX, e.movementY);
 });
-canvas.addEventListener("mousedown", () => {
-  if (game?.overlay.kind === "none" && !touchUi) lockPointer();
+canvas.addEventListener("contextmenu",e=>e.preventDefault());
+canvas.addEventListener("mousedown", e => {
+  if (game?.overlay.kind !== "none" || touchUi) return;
+  e.preventDefault();
+  if (e.button === 0) {
+    if (!document.pointerLockElement) lockPointer();
+  } else act(pressKey({key:"mouse"+e.button,code:""}));
 });
+window.addEventListener("mouseup",e=>releaseKey({key:"mouse"+e.button,code:""}));
 // Esc frees a locked pointer without telling the page about the key, so losing the lock is the pause.
 document.addEventListener("pointerlockchange", () => {
   if (document.pointerLockElement || game?.overlay.kind !== "none") return;
@@ -1370,25 +1573,23 @@ const SLOW = .35;
 let slowUntil = 0;
 let savedQuests = save.quests.length;
 let savedUnlocks = save.unlocks.length;
+let frame = 0;
 function loop(now: number): void {
   // Asked for first, so one bad frame cannot stop the game for good.
-  requestAnimationFrame(loop);
-  if (!view || preferences.economy && now - last < 1000/30 - 1) return;
+  frame = requestAnimationFrame(loop);
+  if (!game || !view || preferences.economy && now - last < 1000/30 - 1) return;
   const slowed = now < slowUntil ? SLOW : 1;
   const elapsed = Math.max(0, Math.min(0.35, (now - last) / 1000)) * slowed;
   view.slowed = slowed;
   last = now;
   if (game && !game.over && game.overlay.kind !== "pause" && document.hasFocus()) breathe(game.inVault ? "inside" : game.map, view.weather);
   if (game && game.overlay.kind === "none") {
-    let { mx, mz } = moveInput();
     const look = consumeLook();
     turn(game, look.dx, look.dy);
-    const yaw = game.camYaw;
-    const ix = -mx;
-    const iz = -mz;
-    mx = -(ix * Math.cos(yaw) + iz * Math.sin(yaw));
-    mz = -(-ix * Math.sin(yaw) + iz * Math.cos(yaw));
+    const {mx,mz} = worldMovement(game.camYaw);
+    hud.querySelector<HTMLElement>("#reticle")!.hidden = !held.aim;
     const hp = game.hp;
+    const round = game.air?.round, resting = !!game.air?.rest;
     const was = listen(game);
     let left = elapsed;
     let jump = input.jump;
@@ -1397,7 +1598,7 @@ function loop(now: number): void {
     const slide = !!input.slide || readSlide();
     while (left > 0 && game) {
       const slice = Math.min(0.05, left);
-      step(game, { mx: -mx, mz: -mz, jump, jumpHeld: held.jump, slam, flex, slide }, slice, save);
+      step(game, { mx, mz, aim: held.aim, jump, jumpHeld: held.jump, slam, flex, slide }, slice, save);
       jump = false;
       slam = false;
       flex = false;
@@ -1412,6 +1613,16 @@ function loop(now: number): void {
     if (hp > game.hp) flash(game, "#ff3a1f");
     else if (was.shield > game.shield) flash(game, "#5fdcff");
     respond(game, was);
+    if (game.air && !game.over) {
+      if (round !== game.air.round && game.air.round % 10) {
+        const event = eventInfo(game.air.round);
+        announce(event?.name ?? "Dead Air", "Round " + game.air.round, event ? "threat" : "");
+      }
+      if (!resting && game.air.rest) {
+        if (game.overlay.kind === "none" && !game.fallen.some(f => f.boss)) announce("Round " + round + " clear", eventInfo(game.air.round) ? "Experimental spin ready" : "Resupply");
+        bank();
+      }
+    }
     // Time drags while a boss goes down, and for a beat between his phases.
     const fell = preferences.effects && game.fallen.find((f) => f.boss);
     if (fell) slowUntil = now + (fell.again ? 420 : 900);
@@ -1433,11 +1644,20 @@ function loop(now: number): void {
   } else if (game) view.repaint(game);
 }
 
-engine.then((v) => { (window as unknown as { __view: View }).__view = v; }, () => { /* tuneIn() reports it */ });
+// Capture tools that explicitly poll readiness need a prepared scene before they drive the game.
+const warming = new Set<MapId>();
+function captureReady(map: MapId) {
+  if (view?.isReady(map)) return true;
+  if (!warming.has(map)) {
+    warming.add(map);
+    startEngine().then(v=>v.prepare(map)).catch(console.error).finally(()=>warming.delete(map));
+  }
+  return false;
+}
 (window as unknown as { __df: () => { game: GameState | null; save: SaveData; ready: boolean } }).__df = () => ({
   game,
   save,
-  ready: view?.isReady(mapId) ?? false,
+  get ready() { return captureReady(mapId); },
 });
 
 /** One line over whatever is on screen. It lives outside the HUD, which repaints itself constantly. */
@@ -1454,4 +1674,3 @@ onStorageRefused(() => notice("This browser is blocking saves. You can keep play
 
 menu();
 prefetch();
-requestAnimationFrame(loop);

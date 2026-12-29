@@ -74,10 +74,46 @@ const overlap = (page, a, b) => run(page, (a, b) => {
   return p.width * q.width > 0 && p.right > q.left && q.right > p.left && p.bottom > q.top && q.bottom > p.top;
 }, a, b);
 const until = (page, fn, ...args) => page.waitForFunction(fn, { polling: 80 }, ...args);
+/** Boss line against the operator mesh, the boss mesh, and the touch controls. */
+const bossPlate = (page) => run(page, () => {
+  const g = window.__df().game, cam = window.__view.camera;
+  const plate = document.querySelector("#banner").getBoundingClientRect();
+  const bar = document.querySelector("#boss").getBoundingClientRect();
+  const hit = (a, b) => b && a.right > b.left && b.right > a.left && a.bottom > b.top && b.bottom > a.top;
+  const screen = (x, y, z) => {
+    const v = cam.position.clone().set(x, y, z).project(cam);
+    return { x: (v.x * .5 + .5) * innerWidth, y: (-v.y * .5 + .5) * innerHeight };
+  };
+  const boxOf = (x, y, z, hw, h) => {
+    const pts = [];
+    for (const dx of [-hw, hw]) for (const dy of [0.04, h * .5, h]) for (const dz of [-hw, hw]) pts.push(screen(x + dx, y + dy, z + dz));
+    return { left: Math.min(...pts.map((p) => p.x)), right: Math.max(...pts.map((p) => p.x)), top: Math.min(...pts.map((p) => p.y)), bottom: Math.max(...pts.map((p) => p.y)) };
+  };
+  const player = boxOf(g.px, g.py, g.pz, .42, 1.85);
+  const boss = g.enemies.find((e) => e.boss && e.hp > 0);
+  const foe = boss ? boxOf(boss.x, boss.y, boss.z, Math.max(boss.r, .7) * 1.25, 4.4) : null;
+  const hud = ["#pulse", "#slide", "#jump", "#slam", ".stick"]
+    .map((sel) => [sel, document.querySelector(sel)])
+    .filter(([, node]) => node && node.getBoundingClientRect().width && getComputedStyle(node).display !== "none")
+    .map(([sel, node]) => [sel, node.getBoundingClientRect()]);
+  return {
+    width: innerWidth, height: innerHeight, text: document.querySelector("#banner").innerText,
+    top: plate.top, bottom: plate.bottom, left: plate.left, bar: bar.bottom,
+    hudHit: hud.filter(([, box]) => hit(plate, box)).map(([sel]) => sel),
+    playerHit: hit(plate, player), bossHit: foe ? hit(plate, foe) : false,
+  };
+});
+const holdBanner = (page) => run(page, () => {
+  const el = document.querySelector("#banner");
+  el.getAnimations().forEach((a) => a.cancel());
+  el.style.opacity = "1";
+  el.style.transform = "translate(-50%,0)";
+});
 
 async function deploy(page, map) {
   if (map) {
     await click(page, "#setup");
+    await page.waitForSelector("#maps button");
     await run(page, (name) => [...document.querySelectorAll("#maps button")].find((b) => b.textContent.includes(name)).click(), map);
     await click(page, "#go");
   } else await page.keyboard.press("Enter");
@@ -167,7 +203,7 @@ const checks = {
 
   async chest() {
     const { page, errors, snap, close } = await visit({ view: phone });
-    await deploy(page, "Blackout Yard");
+    await deploy(page, "Station 07");
     await quiet(page);
     await run(page, () => {
       const g = window.__df().game;
@@ -177,6 +213,9 @@ const checks = {
       chest.x = g.px;
       chest.z = g.pz;
     });
+    await until(page, () => document.querySelector("#use.show")?.textContent === "OPEN");
+    assert.equal(await run(page, () => window.__df().game.gold), 1e4);
+    await page.tap("#use");
     await until(page, () => window.__df().game.overlay.kind === "chest");
     await wait(900);
     await snap("chest-spin-phone");
@@ -193,7 +232,7 @@ const checks = {
 
   async moai() {
     const { page, errors, snap, close } = await visit({ view: phone });
-    await deploy(page, "Blackout Yard");
+    await deploy(page, "Station 07");
     await quiet(page);
     await run(page, () => { const g = window.__df().game; g.interact = [{ kind: "moai", x: g.px, z: g.pz, used: false, mode: 1 }]; });
     await page.waitForSelector("#use.show");
@@ -211,7 +250,7 @@ const checks = {
 
   async relay() {
     const { page, errors, snap, close } = await visit({ view: phone });
-    await deploy(page, "Blackout Yard");
+    await deploy(page, "Station 07");
     await quiet(page);
     await run(page, () => {
       const g = window.__df().game;
@@ -268,25 +307,106 @@ const checks = {
     const gap = await run(page, () => { const g = window.__df().game, b = g.enemies.find((e) => e.kind === "final"); return Math.hypot(b.x - g.px, b.z - g.pz); });
     assert.ok(gap > 4, `the final boss started ${gap.toFixed(1)} m away`);
     await until(page, () => /final boss/i.test(document.querySelector("#banner")?.innerText || ""));
-    await wait(280);
+    await wait(500);
+    await holdBanner(page);
     await snap("fog-final-phone");
-    const fogBanner = await run(page, () => {
-      const banner = document.querySelector("#banner").getBoundingClientRect();
-      const bar = document.querySelector("#boss").getBoundingClientRect();
-      return { top: banner.top, bottom: banner.bottom, bar: bar.bottom, h: innerHeight, text: document.querySelector("#banner").innerText };
-    });
+    const fogBanner = await bossPlate(page);
     assert.ok(fogBanner.top >= fogBanner.bar - 1, `the boss banner covered the bar: ${JSON.stringify(fogBanner)}`);
-    assert.ok(fogBanner.bottom < fogBanner.h * 0.34, `the boss banner covered The Broadcast: ${JSON.stringify(fogBanner)}`);
+    assert.deepEqual(fogBanner.hudHit, [], `the boss banner covered a control: ${JSON.stringify(fogBanner)}`);
+    assert.equal(fogBanner.playerHit, false, `the boss banner covered the operator: ${JSON.stringify(fogBanner)}`);
+    assert.equal(fogBanner.bossHit, false, `the boss banner covered The Broadcast: ${JSON.stringify(fogBanner)}`);
     assert.equal(await run(page, () => window.covered), 0, "a quest line covered a banner");
     assert.deepEqual(errors, []);
     await close();
     return next;
   },
 
+  /** Boss lines sit off the operator and the boss. A chest point missed the plate over the feet. */
+  async landscape() {
+    const seen = [];
+    const check = (box, width, height) => {
+      seen.push(box);
+      assert.ok(box.top >= box.bar - 1, `the boss banner covered the bar at ${width}x${height}: ${JSON.stringify(box)}`);
+      assert.deepEqual(box.hudHit, [], `the boss banner covered a control at ${width}x${height}: ${JSON.stringify(box)}`);
+      assert.equal(box.playerHit, false, `the boss banner covered the operator at ${width}x${height}: ${JSON.stringify(box)}`);
+      assert.equal(box.bossHit, false, `the boss banner covered the boss at ${width}x${height}: ${JSON.stringify(box)}`);
+    };
+    {
+      const { page, errors, snap, close } = await visit({ view: desk, save: explorer });
+      await deploy(page, "Station 07");
+      await quiet(page);
+      await run(page, () => {
+        const g = window.__df().game;
+        g.phase = "swarm";
+        g.interact = [{ kind: "portal", x: g.px, z: g.pz }];
+      });
+      await until(page, () => window.__df().game.phase === "bossmap" && window.__df().game.enemies.some((e) => e.kind === "final"));
+      await until(page, () => /final boss/i.test(document.querySelector("#banner")?.innerText || ""));
+      await wait(500);
+      await holdBanner(page);
+      await snap("boss-landscape-1280");
+      check(await bossPlate(page), 1280, 720);
+      assert.deepEqual(errors, []);
+      await close();
+    }
+    const { page, errors, snap, close } = await visit({ view: { width: 844, height: 390, isMobile: true, hasTouch: true }, save: explorer });
+    await deploy(page, "Station 07");
+    await quiet(page);
+    await run(page, () => {
+      const g = window.__df().game;
+      g.phase = "swarm";
+      g.interact = [{ kind: "portal", x: g.px, z: g.pz }];
+    });
+    await until(page, () => window.__df().game.phase === "bossmap" && window.__df().game.enemies.some((e) => e.kind === "final"));
+    await until(page, () => /final boss/i.test(document.querySelector("#banner")?.innerText || ""));
+    for (const [width, height] of [[844, 390], [736, 414], [667, 375], [568, 320]]) {
+      await page.setViewport({ width, height, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+      await wait(500);
+      await holdBanner(page);
+      await wait(280);
+      await snap(`boss-landscape-${width}`);
+      check(await bossPlate(page), width, height);
+    }
+    assert.deepEqual(errors, []);
+    await close();
+    return seen.map((box) => `${box.width}x${box.height}`).join(", ");
+  },
+
+  /** Short portrait has no shared under-operator gap, so each phone size keeps its own slot. */
+  async portrait() {
+    const seen = [];
+    const { page, errors, snap, close } = await visit({ view: phone });
+    await deploy(page, "Station 07");
+    await quiet(page);
+    await run(page, () => {
+      const g = window.__df().game;
+      g.phase = "swarm";
+      g.interact = [{ kind: "portal", x: g.px, z: g.pz }];
+    });
+    await until(page, () => window.__df().game.phase === "bossmap" && window.__df().game.enemies.some((e) => e.kind === "final"));
+    await until(page, () => /final boss/i.test(document.querySelector("#banner")?.innerText || ""));
+    for (const [width, height] of [[390, 844], [375, 667], [360, 640], [320, 568]]) {
+      await page.setViewport({ width, height, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+      await wait(500);
+      await holdBanner(page);
+      await wait(500);
+      await snap(`boss-portrait-${width}`);
+      const box = await bossPlate(page);
+      seen.push(box);
+      assert.ok(box.top >= box.bar - 1, `the boss banner covered the bar at ${width}x${height}: ${JSON.stringify(box)}`);
+      assert.deepEqual(box.hudHit, [], `the boss banner covered a control at ${width}x${height}: ${JSON.stringify(box)}`);
+      assert.equal(box.playerHit, false, `the boss banner covered the operator at ${width}x${height}: ${JSON.stringify(box)}`);
+      assert.equal(box.bossHit, false, `the boss banner covered the boss at ${width}x${height}: ${JSON.stringify(box)}`);
+    }
+    assert.deepEqual(errors, []);
+    await close();
+    return seen.map((box) => `${box.width}x${box.height}`).join(", ");
+  },
+
   /** How a run is won: the last portal, three phases, the way out, the report, and straight back in. */
   async finale() {
     const { page, errors, snap, close } = await visit({ view: phone });
-    await deploy(page, "Blackout Yard");
+    await deploy(page, "Station 07");
     await quiet(page);
     await run(page, () => {
       const g = window.__df().game;
@@ -296,7 +416,7 @@ const checks = {
     await until(page, () => window.__df().game.phase === "bossmap");
     const gap = await run(page, () => { const g = window.__df().game, b = g.enemies.find((e) => e.kind === "final"); return Math.hypot(b.x - g.px, b.z - g.pz); });
     assert.ok(gap > 10, `the final boss started ${gap.toFixed(1)} m away`);
-    await until(page, () => document.querySelector("#bossname").textContent === "Containment Chief");
+    await until(page, () => document.querySelector("#bossname").textContent.startsWith("Containment Chief"));
     assert.equal(await overlap(page, "#bossname", ".time"), false, "the boss bar covers the clock");
     for (const banner of ["Phase 2 of 3", "Phase 3 of 3", "Target down"]) {
       await run(page, () => { window.__df().game.enemies.find((e) => e.kind === "final" && e.hp > 0).hp = .001; });
@@ -305,6 +425,8 @@ const checks = {
     }
     assert.deepEqual(await run(page, () => window.banners.slice(-4)), ["Final boss", "Phase 2 of 3", "Phase 3 of 3", "Target down"]);
     await until(page, () => window.__df().game.interact.some((i) => i.kind === "portal"));
+    await until(page, () => document.querySelector("#wave")?.textContent === "Extraction");
+    assert.equal(await run(page, () => window.__df().game.zones.some((z) => z.kind === "hazard")), false, "a warning ring stayed after the last kill");
     await run(page, () => { const g = window.__df().game, { x, z } = g.interact.find((i) => i.kind === "portal"); Object.assign(g, { px: x, pz: z }); });
     await page.waitForSelector(".debrief");
     await wait(600);
@@ -320,7 +442,7 @@ const checks = {
   async phone() {
     const { page, errors, snap, close } = await visit({ view: phone });
     await snap("title-phone");
-    await deploy(page, "Blackout Yard");
+    await deploy(page, "Station 07");
     await until(page, () => /Drag the left side to move/.test(document.querySelector("#hint").textContent));
     await snap("opening-phone");
     await quiet(page);
@@ -374,7 +496,7 @@ const checks = {
     // A phone drops a page it has put away without another word. All that is left is what was stored by then.
     await page.reload({ waitUntil: "domcontentloaded" });
     await until(page, () => window.__df?.().ready);
-    assert.match(await page.$eval("#go", (b) => b.textContent), /Resume run.*Blackout Yard/);
+    assert.match(await page.$eval("#go", (b) => b.textContent), /Resume run.*Station 07/);
     await snap("resume-phone");
     await click(page, "#go");
     await until(page, () => window.__df().game?.overlay.kind === "pause");
@@ -423,7 +545,7 @@ const checks = {
   /** Every panel on the smallest screens it has to fit, with nothing cut off and no text under a picture. */
   async panels() {
     const { page, errors, snap, close } = await visit({ view: phone, save: { ...explorer, runs: 12 } });
-    await deploy(page, "Blackout Yard");
+    await deploy(page, "Station 07");
     await quiet(page);
     const panels = {
       level: { kind: "level", offers: [{ kind: "newWeapon", id: "sword", rarity: "common" }, { kind: "newTome", id: "damage", rarity: "epic" }, { kind: "newWeapon", id: "bow", rarity: "rare" }] },
@@ -467,6 +589,11 @@ const checks = {
               const row = box(sound);
               if (row.top < scroller.top - 1 || row.bottom > scroller.bottom + 1) found.push("Sound is cut off when pause opens");
             }
+            const sliced = [...root.querySelectorAll(".settings > *")].find((node) => {
+              const row = box(node);
+              return row.top < scroller.bottom - 1 && row.bottom > scroller.bottom + 1;
+            });
+            if (sliced) found.push(`"${sliced.textContent.trim().slice(0, 24)}" is cut off when pause opens`);
           }
           const last = [...root.querySelectorAll("button")].pop();
           last.scrollIntoView({ block: "nearest" });

@@ -1,11 +1,10 @@
-import { quarantine } from "./quarantine";
 import * as THREE from "three";
 import { weathered, Sculpt } from "./sculpt";
-import { townLots } from "./sim/town";
-import { yardHeight } from "./sim/yard";
+import { checkpointHeight, townLots } from "./sim/town";
+import { type Block, yardHeight } from "./sim/yard";
 
-const tar = 0x263037, iron = 0x425057, stone = 0xb6ac94, glass = 0x101c26;
-const amber = 0xffb156, plank = 0x805137;
+const iron = 0x333a40, tar = 0x171d24, rust = 0x9e5032, amber = 0xffb451;
+const concrete = [0x898886, 0x858487, 0x8e8d8a, 0x808183, 0x97938c];
 type Lot = typeof townLots[number];
 
 export function markTown(c: CanvasRenderingContext2D) {
@@ -36,144 +35,169 @@ export function markTown(c: CanvasRenderingContext2D) {
   c.restore();
 }
 
-function sign(name: string, width: number) {
+function facade(id: string, w: number, height: number, signX: number, name?: string) {
   const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 96;
+  canvas.width = 1024;
+  const scale = canvas.width / w;
+  canvas.height = Math.ceil(height * scale);
   const c = canvas.getContext("2d")!;
-  c.fillStyle = "#15242c";
-  c.fillRect(0, 0, 512, 96);
-  c.fillStyle = name === "CLINIC" || name === "SUPPLY" ? "#8de1d6" : "#ffd18a";
-  c.font = "900 78px sans-serif";
+  c.scale(scale, scale);
+  const size = Math.min(3.9, height * .64);
+  c.save();
+  c.translate(w / 2 + signX, id === "07" ? 1 : 0);
+  c.fillStyle = "#ebe6d9";
+  c.font = "900 " + size * scale * 1.08 + "px sans-serif";
   c.textAlign = "center";
-  c.fillText(name.split("").join(" "), 256, 76, 482);
+  c.scale(1 / scale, 1 / scale);
+  c.fillText(id, 0, size * scale * .9, size * scale);
+  for (const x of [-.23, .23]) c.clearRect((x - .006) * size * scale, 0, size * scale * .012, size * scale);
+  c.restore();
+
+  if (name) {
+    const x = w / 2 + signX - size / 2, y = size + .04;
+    c.fillStyle = "#182329";
+    c.fillRect(x,y,size,.57);
+    c.fillStyle = "#ed8b39";
+    c.fillRect(x,y,.12,.57);
+    c.fillStyle = "#efe9ce";
+    c.font = "900 0.39px sans-serif";
+    c.textAlign = "center";
+    c.fillText(name,x + size*.52,y+.43,size-.26);
+  }
+
+  let seed = Number(id);
+  const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
+  for (let i = 0; i < 1800; i++) {
+    c.clearRect(w / 2 + signX + (random() - .5) * size, random() * size, .01 + random() * .04, random() * .046);
+  }
+  for (let i = 0; i < 26; i++) {
+    const x = random() * w;
+    const y = i % 4 ? 0 : height;
+    const depth = (y ? -1 : 1) * (.27 + random() * 1.27);
+    const stain = c.createLinearGradient(0, y, 0, y + depth);
+    stain.addColorStop(0, i % 3 ? "#342d2177" : "#50551bc4");
+    stain.addColorStop(1, "#33271200");
+    c.fillStyle = stain;
+    for (let j = 0; j < 17; j++) {
+      c.fillRect(x + (random() - .5) * .78, y, .012 + random() * .069, depth * random() ** 2);
+    }
+  }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Mesh(new THREE.PlaneGeometry(width, .92), new THREE.MeshBasicMaterial({ map }));
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, height), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
 }
 
-let notice: THREE.Mesh | undefined;
-function sealedDoor() {
-  if (!notice) {
-    const canvas = document.createElement("canvas");
-    canvas.width=512;
-    canvas.height=160;
-    quarantine(canvas.getContext("2d")!,0,0,"SEALED");
-    const map = new THREE.CanvasTexture(canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    notice = new THREE.Mesh(new THREE.PlaneGeometry(2.07,.65), new THREE.MeshBasicMaterial({map}));
+function aerial(s: Sculpt, x: number, y: number, z: number) {
+  s.box(iron, x, y + .34, z, 1.15, .68, .84);
+  for (const dx of [-.19, .19]) s.tube(iron, x + dx, y + 2.45, z, .045, .07, 4.9);
+  for (let i = 0; i < 7; i++) {
+    s.bar(iron, [x - .19, y + .68 + i * .58, z], [x + .19, y + .68 + i * .58, z], .045);
   }
-  return notice.clone();
+  for (const d of [-1, 1]) {
+    const h = y + 3.65 + d * .61;
+    s.box(iron, x + d * .37, h, z, .47, .07, .08);
+    s.box(0x747579, x + d * .6, h, z, .16, 1.14, .26);
+  }
+  s.tube(iron, x, y + 5.2, z, .022, .057, 2.2);
+  s.tube(0xff3621, x, y + 6.32, z, .056, .056, .16, { glow: 3 });
 }
 
-function building(lot: Lot, index: number) {
-  const { name, floors, roof, paint, trim } = lot;
-  const w = Math.max(lot.width, lot.depth), d = Math.min(lot.width, lot.depth);
+function observationSlit(s: Sculpt, x: number, y: number, z: number, width: number, variant: number) {
+  s.box(tar, x, y, z, width, .97, .15);
+  const count = Math.ceil(width / .72), step = width / count;
+  for (let i = 0; i < count; i++) {
+    const lit = (i + variant) % 7 < 3;
+    s.box(lit ? 0xdf964a : 0x394550, x - width / 2 + (i + .5) * step, y - .08, z + Math.sign(z) * .08,
+      step - .055, .62, .035, { glow: lit ? 1.6 : 0 });
+  }
+  s.box(iron, x, y + .46, z + Math.sign(z) * .06, width + .13, .14, .39);
+  s.box(0x777573, x, y - .5, z, width + .14, .12, .39);
+}
+
+function bunker(w: number, d: number, roof: number, sector: string, checkpoint = false) {
   const s = new Sculpt();
-  s.box(paint, 0, (roof - 1.15) / 2, 0, w, roof + .85, d);
-  s.box(iron, 0, .1, 0, w + .08, .96, d + .08);
-  s.box(tar, 0, roof - .1, 0, w + .38, .2, d + .38);
-  s.box(stone, 0, roof - .28, 0, w + .22, .18, d + .22);
-  for (const side of [-1, 1]) {
-    s.box(trim, 0, 2.88, side * (d / 2 + .06), w, .46, .14);
-    for (const end of [-1, 1]) {
-      s.box(stone, end * (w / 2 - .18), roof / 2, side * d / 2, .36, roof - .25, .22);
-    }
-    for (let level = 0; level < floors; level++) {
-      const y = 1.59 + level * 2.85;
-      for (let i = -2; i <= 2; i++) {
-        const x = i * w / 5, z = side * d / 2;
-        const door = !level && !i;
-        const tint = (level * 5 + i + index + side) % 7 === 0 && !door ? amber : glass;
-        s.box(iron, x, door ? 1.22 : y, z, 1.71, door ? 2.44 : 1.68, .2);
-        s.box(tint, x, y, z + side * .11, 1.49, 1.41, .05, { glow: tint === amber ? 1.3 : 0 });
-        s.box(tar, x, y, z + side * .15, .08, 1.47, .06);
-        s.box(stone, x, y + .81, z + side * .13, 1.86, .14, .26);
-        if (door) {
-          s.box(tar,x,.45,z+side*.12,1.55,.88,.08);
-          for (const dir of [-1,1]) {
-            s.box(iron,x+dir*.59,1.19,z+side*.19,.095,2.32,.08);
-            s.box(plank,x,1.16,z+side*(.21+dir*.041),2.13,.22,.077,{roll:dir*.69});
-          }
-        }
-        if (!door && (i + index + level) % 3 === 0) {
-          s.box(plank, x, y, z + side * .2, 2, .26, .08, { roll: side * .48 });
-          s.box(0xa37e53, x, y - .2, z + side * .26, 1.98, .21, .08, { roll: -.27 });
-        }
-      }
-      for (const offset of [-2.4, 0, 2.4]) {
-        s.box(glass, side * w / 2, y, offset, .09, 1.34, 1.27);
-        s.box(stone, side * w / 2, y - .7, offset, .32, .14, 1.48);
-      }
-    }
-    s.tube(iron, side * (w / 2 + .09), roof / 2, -d / 2 + .48, .105, .105, roof);
-  }
   const front = d / 2;
-  for (const side of [-1,1]) {
-    const x = side*(w/2-.59);
-    s.tube(tar,x,roof/2,front+.18,.075,.075,roof,{},6);
-    for(let i=0;i<floors;i++) {
-      const y=1.6+i*2.85;
-      s.box(iron,x,y,front+.22,.31,.46,.14);
-      s.box(stone,x,y,front+.3,.23,.33,.06);
-      s.box(tar,side*(w/2+.1),y,.02,.22,1.3,1.68);
-      for (let j=-3;j<=3;j++) s.box(iron,side*(w/2+.23),y+j*.16,.02,.14,.075,1.51);
+  const variant = Number(sector);
+  const rows = Math.ceil(roof / 2.15), cols = Math.ceil(w / 2.6);
+  const row = (roof - .65) / rows, col = w / cols;
+  s.box(0x44474a, 0, (roof - 1.7) / 2, 0, w - .08, roof + .38, d - .08);
+  for (let i = 0; i < cols; i++) {
+    const x = (i + .5) * col - w / 2;
+    for (let j = 0; j < rows; j++) {
+      const color = concrete[(i * 3 + j * 2 + variant + i * j) % concrete.length];
+      s.box(color, x, (j + .5) * row, 0, col - .025, row - .023, d);
     }
-    for (let j=0;j<3;j++) {
-      const z=front+.23+j*.04;
-      s.box(j===1?0x623620:plank,side*w*.4,1.6+(j-1)*.39,z,2.16,.27,.055,{roll:side*(.14-j*.115)});
-    }
-    s.box(iron,side*w*.3,roof-.08,front+.18,.13,.95,.19);
-    s.box(tar,side*w*.3,roof+.37,front+.25,.82,.39,.45);
-    s.box(0xff4a22,side*w*.3,roof+.37,front+.5,.67,.2,.08,{glow:1.55});
   }
-  const marquee = name === "CINEMA" || name === "DINER";
-  const span = marquee ? w - .6 : 5.7;
-  s.box(tar, 0, 2.59, front + .6, span, .19, 1.3);
-  s.box(trim, 0, 2.62, front + 1.25, span, .35, .15);
-  s.box(amber, 0, 2.5, front + 1.34, span - .2, .05, .06, { glow: 2 });
-  s.box(trim, 0, 3.2, front + .25, 5.62, 1.08, .35);
-  if (marquee) {
-    for (let i = -9; i <= 9; i++) s.ball(amber, i * .58, 2.68, front + 1.34, .074, [1,1,1], { glow: 2 }, 5);
+  s.taper(0x99978f, 0, roof - .67, 0, [w + .14, d + .27], [w, d - .23], .67);
+  s.taper(0x626568, 0, -.55, 0, [w + .12, d + .44], [w, d + .05], 1.28);
+  const signX = checkpoint ? (sector === "07" ? 1 : -1) * (w / 2 - 2.38) : -w * .27;
+  const windowX = signX < 0 ? w * .171 : -w * .171;
+  if (checkpoint || roof > 4) observationSlit(s, windowX, roof - 1.69, front, w * .51, variant);
+  if (!checkpoint) {
+    observationSlit(s, 0, roof - 1.69, -front, w * .74, variant + 1);
   }
-  if (name === "HOTEL" || name === "MOTOR INN") {
-    const x = -w / 2 + 1.95;
-    for (const a of [-1, 1]) for (const b of [-1, 1]) s.box(iron, x + a, roof + .8, b - 1, .2, 1.6, .2);
-    s.tube(0x86513e, x, roof + 2.95, -1, 1.6, 1.6, 3);
-    for (const h of [1.5, 2.25, 3.6, 4.44]) s.tube(tar, x, roof + h, -1, 1.66, 1.66, .13);
-    s.tube(iron, x, roof + 4.92, -1, .1, 1.86, .97);
-  } else if (name === "CLINIC" || name === "CINEMA") {
-    const x = w / 2 - 1.75;
-    s.box(trim, x, roof + 1.72, front - .65, 3.18, 3.7, 1.31);
-    s.box(tar, x, roof + 3.64, front - .65, 3.47, .2, 1.56);
-    if (name === "CLINIC") {
-      for (const side of [front + .04, front - 1.34]) {
-        s.box(0xd0fff2, x, roof + 1.78, side, .7, 2.45, .1, { glow: 2 });
-        s.box(0xd0fff2, x, roof + 1.78, side, 2.45, .7, .11, { glow: 2 });
-      }
-    } else {
-      for (const i of [-1, 0, 1]) s.box(amber, x + i * .72, roof + 1.57, front + .1, .21, i ? 4.65 : 6, .28, { glow: 1.5 });
+  for (const side of [-1, 1]) {
+    const z = side * (front - .22);
+    for (let i = 0; i <= cols; i++) s.box(iron, (i / cols - .5) * (w - .32), roof + .42, z, .062, .89, .062);
+    for (const y of [.39, .87]) s.box(y > .5 ? rust : iron, 0, roof + y, z, w - .26, .059, .06);
+    const x = side * (w / 2 - .45);
+    s.tube(iron, x, (roof - .72) / 2, front + .09, .106, .106, roof - .72);
+    for (let j = 0; j < rows; j++) s.tube(0x6b6661, x, .42 + j * row, front + .09, .14, .14, .12);
+  }
+  if (!checkpoint) for (const side of [-1,1]) {
+    const x = side * w / 2;
+    const vent = roof - 1.66;
+    s.box(tar,x,vent,0,.14,1.3,d*.51);
+    for (let i=0; i<6; i++) s.box(iron,x+side*.1,vent-.5+i*.2,0,.17,.09,d*.49,{roll:side*.31});
+    s.box(rust,x,vent+.72,0,.56,.14,d*.56);
+    for (const z of [-d*.37,d*.37]) {
+      s.box(iron,x,roof*.45,z,.25,roof*.9,.27);
+      for (const y of [.8,roof-1]) s.box(0x95836e,x,y,z,.32,.13,.36);
     }
-  } else {
-    for (const x of [-3, 3]) {
-      s.box(iron, x, roof + .42, -2, 1.88, .84, 1.6);
-      s.tube(glass, x, roof + .86, -2, .65, .65, .08);
-      for (let i = -2; i <= 2; i++) s.box(iron, x + i * .23, roof + .91, -2, .08, .05, 1.27);
+  }
+  if (roof > 5.5) aerial(s, windowX, roof, -.15);
+  if (checkpoint && sector !== "07") {
+    s.box(tar, signX, 3.26, front, 2.34, 1.24, .12);
+    for (let i = 0; i < 7; i++) s.box(iron, signX, 2.75 + i * .17, front + .13, 2.21, .078, .14, { tilt: .4 });
+  }
+  if (!checkpoint) {
+    const door = w * .12;
+    s.box(tar, door, 1.47, front, 3.71, 3.04, .25);
+    for (const dir of [-1, 1]) {
+      const x = door + dir * .86;
+      s.box(0x5b4941, x, 1.39, front + .15, 1.67, 2.78, .09);
+      for (const y of [.45, 1.54, 2.58]) s.box(iron, x, y, front + .22, 1.67, .12, .1);
+      s.box(0xc8933c, door + dir * 1.48, 1.39, front + .2, .15, 2.54, .02);
     }
+    s.box(iron, door, 3.04, front + .2, 4.18, .18, .69);
+    s.box(amber, door, 2.93, front + .41, 1.56, .075, .11, { glow: 2 });
   }
   const mesh = new THREE.Mesh(s.build(), weathered());
-  const label = sign(name, 5.45);
-  label.position.set(0, 3.2, front + .44);
-  mesh.add(label);
-  const seal=sealedDoor();
-  seal.position.set(0,1.35,front+.34);
-  seal.rotation.z=index%2?.095:-.055;
-  mesh.add(seal);
+  const paint = facade(checkpoint && sector !== "07" ? "" : sector, w, roof - .65, signX, checkpoint ? undefined : townLots.find(lot => lot.sector === sector)?.name);
+  paint.position.set(0, (roof - .65) / 2, front + .018);
+  mesh.add(paint);
+  return mesh;
+}
+
+function building(lot: Lot) {
+  const mesh = bunker(Math.max(lot.width, lot.depth), Math.min(lot.width, lot.depth), lot.roof, lot.sector);
   mesh.rotation.y = lot.width > lot.depth ? (lot.z > 0 ? Math.PI : 0) : (lot.x < -78 ? 1 : -1) * Math.PI / 2;
   return mesh;
 }
 
-let buildings:THREE.Mesh[] | undefined;
+const checkpoints = new Map<number, THREE.Mesh>();
+export function checkpoint({ x, z, width, depth }: Block) {
+  let mesh = checkpoints.get(x);
+  if (!mesh) {
+    mesh = bunker(width, depth, checkpointHeight(x), x > 0 ? "07" : "06", true);
+    mesh.rotation.y = Math.PI;
+    mesh.position.set(x, 0, z);
+    checkpoints.set(x, mesh);
+  }
+  return mesh.clone();
+}
+
+let buildings: THREE.Mesh[] | undefined;
 export function createTown(seed: number) {
   buildings ??= townLots.map(building);
   const group = new THREE.Group();

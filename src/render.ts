@@ -1,8 +1,12 @@
+import { activeEvent } from "./sim/dead-air";
+import { stationVehicles } from "./vehicles";
+import { roadFinish } from "./yard-art";
+import { STACK_RIM, receiver, coolingStack, rupturedCoil, districtDress, searchlight, sirenBeacon } from "./station";
 import type { HatDef } from "./data/cosmetics";
 import { uniformMap } from "./uniform";
-import { lineHeight } from "./sim/expedition";
+import { hangHeight } from "./sim/expedition";
 import { createTown, markTown } from "./town";
-import { labMarkings, labWalls, cable, skybridge, underpass, carriage } from "./expedition-art";
+import { labMarkings, labWalls, labDress, cables, skybridge, underpass, carriage } from "./expedition-art";
 import { fitOperator, Operator } from "./operator";
 import { makeHat, outfit, updateGear } from "./equipment";
 import { containment } from "./containment";
@@ -11,7 +15,7 @@ import { Tracers } from "./tracers";
 import { supplyBatches, supplyCase } from "./supplies";
 import { BUILT, walker, wraith } from "./bodies";
 import { Armory } from "./armory";
-import { AnimatedCrowd, HUMANOID, swingPose, type Swing } from "./crowd";
+import { ACTOR_SHADOW_LAYER, MAX_ACTOR_SHADOWS, AnimatedCrowd, HUMANOID, swingPose, type Swing } from "./crowd";
 import { bodyOf, CORE, DISTANT_WALKER, GAITS, groundFile, isGhost, KIT, modelFile, VARIANTS, wraithLight } from "./assets";
 import { bossLook, BossRigs, expectedLooks } from "./bosses";
 import { Falls, remainsOf, risen, skinTint, stature } from "./enemies";
@@ -19,8 +23,13 @@ import { outfitOf } from "./outfits";
 import { cloneRig, playAnim } from "./rig";
 import { Strikes } from "./strikes";
 import { gradeWith } from "./tone";
+import { Smaa, TemporalUpscale } from "./antialiasing";
+import { localReflection, probeStrength } from "./local-light";
+import { graphics } from "./graphics";
+import { checkpointPuddle } from "./puddle";
+import { steamPlume } from "./steam";
 import { Zones } from "./zones";
-import { arenaRadius, stations, blocks, blocksFor, trees, type Block } from "./sim/yard";
+import { arenaRadius, stations, reactorFootprint, blocks, blocksFor, trees, type Block } from "./sim/yard";
 import { Atmosphere, LOOKS } from "./atmosphere";
 import { ChaseCamera } from "./camera";
 import { floorRadius, floorState, groundMaterial, GroundMesh, Marks, marksSpan, trailMap } from "./ground";
@@ -28,7 +37,8 @@ import { frogMesh, landmark, setUsed, Signals, stir } from "./landmarks";
 import { CONIFER_HEIGHT, conifer, GroundCover, lampPost, lamps, setPiece, vaultWalls, wires } from "./scenery";
 import { facility } from "./facility";
 import * as THREE from "three";
-import { WebGPURenderer, type MeshBasicNodeMaterial } from "three/webgpu";
+import { WebGPURenderer, type MeshBasicNodeMaterial, type Node } from "three/webgpu";
+import { Fn, If, float, normalWorld, positionWorld, shadow, smoothstep, uniform } from "three/tsl";
 import { edgeLight, glow, halo, HitEffects, radioMast, showThrough } from "./effects";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CHALLENGE_BY_ID } from "./data/challenges";
@@ -94,6 +104,15 @@ function standIn(): THREE.Object3D {
   return body;
 }
 
+function setActorShadow(actor: THREE.Object3D, enabled: boolean) {
+  actor.traverse(part => {
+    if (!(part instanceof THREE.Mesh)) return;
+    part.castShadow = enabled;
+    if (enabled) part.layers.enable(ACTOR_SHADOW_LAYER);
+    else part.layers.disable(ACTOR_SHADOW_LAYER);
+  });
+}
+
 export class View {
   renderer: WebGPURenderer;
   scene = new THREE.Scene();
@@ -111,6 +130,14 @@ export class View {
     550,
   );
   private shadowTransform = new THREE.Object3D();
+  private actorShade = uniform(0);
+  private checkpointReflection = uniform(0);
+  private labReflection = uniform(0);
+  private smaa?: Smaa;
+  private temporal?: TemporalUpscale;
+  private puddle = checkpointPuddle(floorState.rain, floorState.wetness);
+  private wetness = .24;
+  private aa: string | null;
   shamblerMat = new THREE.MeshStandardMaterial({
     color: 0x8aa35c,
     roughness: 0.75,
@@ -165,6 +192,7 @@ export class View {
   private kits = new Map<MapId, Promise<void>>();
   /** True while a run is on screen. Shaders are only built ahead of time when nobody is watching. */
   live = false;
+  private preparedMap?: GameState;
   private rehearsed = new Set<MapId>();
   private rehearsals: Promise<void> = Promise.resolve();
   private rehearsing = 0;
@@ -201,8 +229,12 @@ export class View {
   private struck = new WeakMap<GameState["enemies"][number], { hp: number; at: number }>();
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new WebGPURenderer({ canvas, forceWebGL: new URLSearchParams(location.search).get("renderer") === "webgl", antialias: !preferences.economy && window.devicePixelRatio < 1.5, powerPreference: "high-performance" });
+    const params = new URLSearchParams(location.search);
+    this.aa = params.get("aa");
+    this.renderer = new WebGPURenderer({ canvas, forceWebGL: params.get("renderer") === "webgl", antialias: !preferences.economy && window.devicePixelRatio < 1.5, powerPreference: "high-performance" });
     gradeWith(this.renderer, 1.44);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.player = new THREE.Group();
     this.scene.add(this.player, this.ride.trolley);
     this.playerShadow = new THREE.Mesh(
@@ -224,6 +256,13 @@ export class View {
     this.hemi = new THREE.HemisphereLight(0x9aa494, 0x2a241c, 0.88);
     this.sun = new THREE.DirectionalLight(0xd0d4c8, 1.28);
     this.sun.position.set(18, 28, 8);
+    const shadowCamera = this.sun.shadow.camera;
+    Object.assign(shadowCamera, { left: -9, right: 9, top: 9, bottom: -9, near: .5, far: 68 });
+    this.sun.shadow.mapSize.set(512, 512);
+    this.sun.shadow.camera.layers.set(ACTOR_SHADOW_LAYER);
+    this.sun.shadow.normalBias = .045;
+    this.sun.shadow.bias = -.00025;
+    this.sun.shadow.autoUpdate = false;
     this.lamp = new THREE.PointLight(0xffc878, 6.2, 22);
     this.fill = new THREE.DirectionalLight(0x91cfff, 1.12);
     this.fill.target = this.sun.target;
@@ -261,7 +300,7 @@ export class View {
    * Fetches what a map still needs, so it can be called again at no cost. Rejects if a file is lost after a retry.
    * `partial` goes ahead without whatever is missing.
    */
-  async prepare(map: MapId, partial = false): Promise<void> {
+  async prepare(map: MapId, partial = false, current = () => true, run?: GameState): Promise<void> {
     let kit = this.kits.get(map);
     if (!kit || partial) {
       kit = this.gather(map, partial);
@@ -269,37 +308,52 @@ export class View {
       kit.catch(() => this.kits.delete(map));
     }
     await kit;
-    await (this.rehearsals = this.rehearsals.then(() => this.rehearse(map)));
+    const job = this.rehearsals.then(async () => {
+      if (!current() || this.live || this.rehearsed.has(map)) return;
+      await this.prepareBodies(map,current);
+      await this.rehearse(map,current,run);
+    });
+    this.rehearsals = job.catch(() => {});
+    await job;
   }
 
-  /** Draws one of everything behind the menu, so nothing stalls on the first shot or the first boss. */
-  private async rehearse(map: MapId): Promise<void> {
-    if (this.live || this.rehearsed.has(map)) return;
+  /** Compile combat materials without submitting a throwaway frame to the GPU. */
+  private async rehearse(map: MapId, current: () => boolean, run?: GameState): Promise<void> {
+    if (!current() || this.live || this.rehearsed.has(map)) return;
     this.rehearsing++;
     try {
       for (const girth of Object.values(GIRTH)) {
         chart(map, girth);
         await pause(0);
+        if (!current()) return;
         if (map !== "fog") chart(map, girth, FINAL_RING);
       }
       const scenes = rehearsal(map, this.operatorId);
+      // Finish on the destination so its terrain and materials survive compilation.
+      if (run && !run.inVault) scenes.reverse();
       for (const [i, g] of scenes.entries()) {
-        this.buildMap(g);
+        if (!current()) return;
+        const destination = run && run.inVault === g.inVault ? run : undefined;
+        if (destination) {
+          g.stage = destination.stage;
+          g.seed = destination.seed;
+        }
+        this.buildMap(destination ?? g);
         this.pose(g);
         const compiled = this.renderer.compileAsync(this.scene, this.camera, null, ({ loaded, total }) => {
           this.built = (i + loaded / Math.max(1, total)) / scenes.length;
         });
         // A driver that never answers must not lock the player out.
         await Promise.race([compiled, pause(9000)]);
-        this.renderer.render(this.scene, this.camera);
-        await pause(0);
+        if (!current()) return;
+        this.preparedMap = destination;
       }
     } catch (error) {
       console.warn("Shaders will be built during play instead.", error);
     } finally {
       this.built = 0;
       this.rehearsing--;
-      this.rehearsed.add(map);
+      if (current()) this.rehearsed.add(map);
     }
   }
 
@@ -316,14 +370,19 @@ export class View {
     }));
     const lost = results.filter((r) => r.status === "rejected").length;
     if (lost && !partial) throw new Error(`${lost} file${lost > 1 ? "s" : ""} did not arrive.`);
+  }
+
+  private async prepareBodies(map: MapId, current: () => boolean) {
     this.mountOperator();
     for (const name of [...CORE, ...KIT[map].models]) {
       if (!GAITS[name] || this.crowds.has(name) || !this.models[name]) continue;
       // Baking poses takes a while on a phone. A pause between bodies keeps the menu alive.
       await pause(0);
+      if (!current()) return;
       await this.addCrowd(name);
     }
-    await this.addVariants(map);
+    await this.addVariants(map,current);
+    if (!current()) return;
     if (this.models.trooper) {
       this.bosses ??= new BossRigs(this.horde, () => cloneRig(this.models.trooper));
       this.bosses.warm(expectedLooks(map));
@@ -357,8 +416,13 @@ export class View {
     const map = await new THREE.TextureLoader().loadAsync(groundFile(name));
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 2;
+    map.anisotropy = this.groundAnisotropy();
     this.groundMaps[name] = map;
+  }
+
+  private groundAnisotropy() {
+    if (preferences.economy || graphics.resolution === "reduced") return 2;
+    return graphics.resolution === "full" ? 8 : 4;
   }
 
   private async addCrowd(name: string): Promise<void> {
@@ -370,13 +434,14 @@ export class View {
       : new AnimatedCrowd(this.horde, name, body, clip));
   }
 
-  private async addVariants(map: MapId): Promise<void> {
+  private async addVariants(map: MapId, current: () => boolean): Promise<void> {
     const body = this.models.zombie;
     const clip = body && THREE.AnimationClip.findByName(body.userData.clips, GAITS.zombie);
     if (!clip) return;
     for (const name of VARIANTS[map]) {
       if (this.crowds.has(name)) continue;
       await pause(0);
+      if (!current()) return;
       this.crowds.set(name, BUILT[name](this.horde, body, clip, this.walkerLod));
     }
   }
@@ -400,7 +465,9 @@ export class View {
     this.player.clear();
     this.rig = undefined;
     if (!this.models.trooper) {
-      this.player.add(standIn());
+      const body = standIn();
+      setActorShadow(body, true);
+      this.player.add(body);
       return;
     }
     const body = cloneRig(this.models.trooper);
@@ -410,6 +477,7 @@ export class View {
     outfit(body,false,this.operatorId,!!this.hat);
     this.player.add(body);
     this.dress(this.skinColor, this.hat);
+    setActorShadow(this.player, true);
     showThrough(body);
   }
 
@@ -418,7 +486,22 @@ export class View {
       if (part instanceof THREE.SkinnedMesh && part.material.map) {
         part.material.map = this.dyedMap ??= uniformMap(part.material.map, skin, this.operatorId);
       }
-      if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial) part.material = edgeLight(part.material);
+      if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial) {
+        const material = edgeLight(part.material);
+        if (part.name === "IssueHelmet") {
+          const base = material.emissiveNode as Node<"vec3">;
+          material.emissiveNode = Fn(() => {
+            const light = base.toVar();
+            If(this.checkpointReflection.greaterThan(0), () => {
+              light.addAssign(localReflection(false, normalWorld, 2.4).mul(this.checkpointReflection).mul(.094));
+            }).ElseIf(this.labReflection.greaterThan(0), () => {
+              light.addAssign(localReflection(true, normalWorld, 2.4).mul(.094));
+            });
+            return light;
+          })();
+        }
+        part.material = material;
+      }
     });
     if (!hat) return;
     const mesh = makeHat(hat);
@@ -429,19 +512,62 @@ export class View {
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const density = Math.min(preferences.economy ? 1 : 1.5, window.devicePixelRatio, Math.sqrt((preferences.economy ? 620000 : 1550000) / (w*h)));
+    const full = !preferences.economy && graphics.resolution === "full";
+    const density = full ? window.devicePixelRatio : Math.min(preferences.economy ? 1 : 1.5, window.devicePixelRatio,
+      Math.sqrt((preferences.economy ? 620000 : 1550000) / (w*h)));
     const floor = preferences.economy ? .72 : 1;
-    this.renderer.setPixelRatio(Math.min(density, Math.max(floor, density * this.resolution)));
+    const scale = this.renderScale();
+    const temporal = !preferences.economy && this.antialiasMode() === "temporal";
+    this.renderer.setPixelRatio(temporal ? density : Math.min(density, Math.max(graphics.resolution === "reduced" ? .62 : floor, density * scale)));
     this.renderer.setSize(w, h, false);
+    const anisotropy = this.groundAnisotropy();
+    for (const map of Object.values(this.groundMaps)) {
+      if (map.anisotropy === anisotropy) continue;
+      map.anisotropy = anisotropy;
+      map.needsUpdate = true;
+    }
     this.wiped = true;
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
   }
 
+  private antialiasMode() { return this.aa === "temporal" || this.aa === "smaa" || this.aa === "native" ? this.aa : graphics.aa; }
+
+  private renderScale() {
+    if (preferences.economy || graphics.resolution === "adaptive") return this.resolution;
+    return graphics.resolution === "reduced" ? .75 : 1;
+  }
+
+  enterMap(g: GameState): void {
+    if (this.preparedMap === g) this.resetRunVisuals(g);
+    else this.buildMap(g);
+    this.preparedMap = undefined;
+  }
+
+  private resetRunVisuals(g: GameState) {
+    this.temporal?.dispose();
+    this.temporal = undefined;
+    this.wetness = .24;
+    this.chase.snap();
+    this.falls.clear();
+    this.effects.clear();
+    this.lastHp = g.hp;
+    this.lastXp = g.xpGained;
+    this.lastSlam = g.impact?.at ?? 0;
+    while (this.loot.children.length) this.loot.remove(this.loot.children[0]);
+    for (const ring of this.relayRings.values()) for (const part of [ring, ...ring.children as typeof ring[]]) {
+      part.geometry.dispose();
+      part.material.dispose();
+    }
+    this.relayRings.clear();
+    this.interactMesh = new WeakMap();
+  }
+
   buildMap(g: GameState): void {
+    this.preparedMap = undefined;
     const height = (x: number, z: number) => g.inVault ? 0 : terrainY(g, x, z);
     const floorY = height(g.px, g.pz);
-    const look = this.atmosphere.set(g.inVault ? "crypt" : g.map, height, !!(g.challenge && CHALLENGE_BY_ID[g.challenge]?.blind));
+    const look = this.atmosphere.set(g.inVault ? "crypt" : g.map, height, !!(g.challenge && CHALLENGE_BY_ID[g.challenge]?.blind), g.inVault && g.map === "yard");
     this.hemi.color.setHex(look.sky);
     this.hemi.groundColor.setHex(look.earth);
     this.hemi.intensity = look.ambient;
@@ -453,25 +579,13 @@ export class View {
     this.lamp.intensity = look.lampPower;
     this.lamp.distance = look.lampReach;
     this.fill.position.set(g.px - 10, floorY + 16, g.pz - 14);
-    this.chase.snap();
+    this.resetRunVisuals(g);
     this.scenery.length = 0;
-    this.falls.clear();
-    this.effects.clear();
-    this.lastHp = g.hp;
-    this.lastXp = g.xpGained;
-    this.lastSlam = g.impact?.at ?? 0;
     this.ground?.geometry.dispose();
     this.ground?.material.dispose();
     for (const map of this.paint) map.dispose();
     this.paint.length = 0;
     while (this.world.children.length) this.world.remove(this.world.children[0]);
-    while (this.loot.children.length) this.loot.remove(this.loot.children[0]);
-    for (const ring of this.relayRings.values()) for (const part of [ring, ...ring.children as typeof ring[]]) {
-      part.geometry.dispose();
-      part.material.dispose();
-    }
-    this.relayRings.clear();
-    this.interactMesh = new WeakMap();
     this.vaultBuilt = g.inVault;
     this.builtStage = g.stage;
     const floor = this.floor = new GroundMesh(floorRadius(g.map, g.inVault, this.atmosphere.depth),
@@ -492,7 +606,7 @@ export class View {
       light.multiplyScalar(shade/Math.PI).toArray(colors,i*3);
     }
     floor.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    if (g.inVault) this.world.add(...(g.map==="yard" ? labWalls() : vaultWalls()));
+    if (g.inVault) this.world.add(...(g.map==="yard" ? [...labWalls(), labDress(), this.labSteam] : vaultWalls()));
     else this.raiseRim(g);
     const marks = new Marks(g.inVault && g.map==="yard" ? 32 : marksSpan(g.map));
     if(g.inVault && g.map==="yard") labMarkings(marks.c);
@@ -513,8 +627,20 @@ export class View {
     const trails = !g.inVault ? trailMap(g.map, g.seed, posts) : undefined;
     this.paint.push(stamp, ...trails ? [trails] : []);
     const photo = this.groundMaps[g.map === "yard" ? "asphalt" : g.map] ?? null;
+    const shadowMap = shadow(this.sun);
+    const center = uniform(this.sun.target.position);
+    const actorShadow = Fn(() => {
+      const factor = float(1).toVar();
+      If(this.actorShade.greaterThan(0), () => {
+        const distance = positionWorld.xz.sub(center.xz).length();
+        const fade = smoothstep(5.5, 8.5, distance).oneMinus();
+        factor.subAssign((shadowMap as unknown as Node<"vec3">).r.oneMinus().mul(this.actorShade).mul(fade));
+      });
+      return factor;
+    })();
     this.ground = new THREE.Mesh(floor.geometry, groundMaterial(g.map, g.inVault, photo,
-      { lamp: this.lamp, marks: stamp, trails, cover: this.groundMaps.yard, haze: new THREE.Color(look.haze) }));
+      { lamp: this.lamp, marks: stamp, trails, cover: this.groundMaps.yard, haze: new THREE.Color(look.haze), actorShadow }));
+    this.ground.material.addEventListener("dispose", () => shadowMap.dispose());
     this.ground.userData.camSkip = true;
     this.ground.frustumCulled = false;
     this.world.add(this.ground);
@@ -527,7 +653,14 @@ export class View {
     }
   }
 
+  private dish = receiver();
+  private stack = coolingStack();
+  private reactor = rupturedCoil();
   private mast = radioMast();
+  private steam = [steamPlume(77, STACK_RIM, -88, false), steamPlume(99, STACK_RIM, -88, false)];
+  private labSteam = steamPlume(-3.15, .55, 8.3, true);
+  private lamps = [searchlight(-9, 29), searchlight(9, 29), searchlight(-108, 24), searchlight(-108, -24)];
+  private sirens = [sirenBeacon(-6.2, 14.6), sirenBeacon(6.2, 14.6), sirenBeacon(-72.4, 4.8), sirenBeacon(-86.2, -18.6)];
 
   /** The wall around an open map. Each segment is stretched to meet the next. */
   private raiseRim(g: GameState): void {
@@ -700,16 +833,45 @@ export class View {
     for(const {x,z,color} of stations) {
       for(const s of [-1,1]) pool(x+s*9,z-3,6,color+"99");
     }
-    this.world.add(...containment());
-    this.world.add(...createTown(g.seed).children, skybridge(), ...underpass(g.seed), cable(z=>terrainY(g,0,z)));
+    const core=reactorFootprint;
+    this.reactor.housing.position.set(core.x,terrainY(g,core.x,core.z),core.z);
+    this.world.add(this.reactor.housing);
+    pool(core.x,core.z,9,"#cd301890");
+    this.dish.scale.setScalar(.78);
+    this.dish.position.set(11,terrainY(g,11,124),124);
+    this.world.add(this.dish, this.puddle, ...containment());
+    const districts = districtDress((x,z)=>terrainY(g,x,z));
+    this.paint.push(...districts.map(mesh => mesh.geometry));
+    this.world.add(...[...createTown(g.seed).children, skybridge(), ...underpass(g.seed), ...cables((x,z)=>terrainY(g,x,z)), ...districts, ...stationVehicles((x,z)=>terrainY(g,x,z),marks)].filter(Boolean));
+    for (const plume of this.steam) {
+      plume.position.y = terrainY(g, plume.position.x, plume.position.z) + STACK_RIM * (plume.position.x===99 ? 1.08 : 1);
+      this.world.add(plume);
+    }
+    for (const lamp of this.lamps) {
+      lamp.position.y = terrainY(g, lamp.position.x, lamp.position.z) + (Math.abs(lamp.position.x) > 20 ? 8.1 : 7.4);
+      this.world.add(lamp);
+    }
+    for (const siren of this.sirens) {
+      siren.position.y = terrainY(g, siren.position.x, siren.position.z);
+      this.world.add(siren);
+    }
     markTown(c);
+    roadFinish(c);
     c.fillStyle="#040e1ba8";
     c.fillRect(48,-5.4,14,10.8);
     for (const block of blocks) {
-      if (block.roof != null) continue;
+      if (block.kind==="prop" && block.roof != null) continue;
       const {x,z,width,depth,kind} = block;
-      if (kind === "wall" || (kind === "prop" && Math.abs(z) > 12)) {
-        this.world.add(...facility(block));
+      if ((kind==="radar" && x===11 && z===124) || (kind==="radar" && z===88 && x===-99)) {
+        for (const crossing of facility(block).slice(1)) this.world.add(crossing);
+      } else if (kind==="silo" && z===-88 && x>0) {
+        const landmark=this.stack.clone();
+        landmark.position.set(x,terrainY(g,x,z),z);
+        if(x===99) landmark.scale.set(1.04,1.08,1.04);
+        this.world.add(landmark,...facility(block).slice(1).filter(Boolean));
+        pool(x,z,7,"#061c28be");
+      } else if (kind === "wall" || (kind === "prop" && Math.abs(z) > 12)) {
+        this.world.add(...facility(block).filter(Boolean));
         if (z === -34) pool(x,z-1,4,x < 0 ? "#a0131cbc" : "#119d99bc");
         if (z === -27) pool(x,z-1,3,"#6dc8cf8f");
       } else if (kind === "prop") {
@@ -834,12 +996,30 @@ export class View {
     const swinging = e.strikeT > 0;
     if (gait.swinging && !swinging && e.stunT <= 0) gait.swungAt = t;
     gait.swinging = swinging;
-    return swingPose(e.strikeT, STRIKE_WINDUP, t - gait.swungAt);
+    const style = e.boss || e.elite || e.kind === "tank" || e.kind === "bloater" ? "heavy"
+      : e.kind === "runner" || e.kind === "ghoul" ? "quick" : "standard";
+    return swingPose(e.strikeT, STRIKE_WINDUP, t - gait.swungAt, style);
   }
 
   sync(g: GameState): void {
     this.pose(g);
-    this.renderer.render(this.scene, this.camera);
+    const mode = this.antialiasMode();
+    if (!preferences.economy && mode === "temporal") {
+      this.temporal ??= new TemporalUpscale(this.renderer, this.scene, this.camera);
+      this.temporal.render(Math.min(.78, this.renderScale() * .87));
+      this.wiped = false;
+      return;
+    }
+    if (this.temporal) {
+      this.temporal.dispose();
+      this.temporal = undefined;
+    }
+    if (!preferences.economy && (mode === "smaa" || mode === "adaptive" && this.renderScale() > .86)) {
+      this.smaa ??= new Smaa(this.renderer);
+      this.smaa.render(this.scene, this.camera);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     this.wiped = false;
   }
 
@@ -858,7 +1038,7 @@ export class View {
     if ((this.slowFrames >= 8 && this.resolution > 0.62) || (this.quickFrames >= 150 && this.resolution < 1)) {
       this.resolution = THREE.MathUtils.clamp(this.resolution + (this.slowFrames ? -0.15 : 0.1), 0.62, 1);
       this.slowFrames = this.quickFrames = 0;
-      this.resize();
+      if (preferences.economy || graphics.resolution === "adaptive") this.resize();
     }
     const dt = Math.min(0.08, Math.max(0.001, frameMs / 1000)) * this.slowed;
     this.animClock = now;
@@ -867,9 +1047,23 @@ export class View {
     const {trolley,tether}=this.ride;
     trolley.visible=!!g.riding;
     if(g.riding) {
-      const rail=lineHeight(z=>terrainY(g,0,z),g.pz);
-      trolley.position.set(0,rail,g.pz);
+      const rail=hangHeight((x,z)=>terrainY(g,x,z),g.px,g.pz);
+      trolley.position.set(g.px,rail,g.pz);
       tether.scale.y=rail-g.py-1.28;
+    }
+    const spin = performance.now() / 1000;
+    if (this.reactor.housing.visible && g.map === "yard" && !g.inVault) {
+      this.reactor.impeller.rotation.z = g.stageT * .75;
+      this.reactor.impeller.updateMatrix();
+    }
+    for (const lamp of this.lamps) lamp.rotation.y = spin * .35 + lamp.position.x * .02;
+    const alarm = g.map === "yard" && (activeEvent(g) === "blackout" || g.stageT >= 180 || g.interact.some((it) => it.kind === "device" && it.system === "breach" && it.used));
+    for (const siren of this.sirens) {
+      const pulse = alarm ? .72 + .28 * Math.sin(spin * 8.4 + siren.position.x) : .16;
+      const halo = siren.userData.halo as THREE.Mesh;
+      const lamp = siren.userData.lamp as THREE.Mesh;
+      (halo.material as THREE.MeshBasicMaterial).opacity = pulse * .62;
+      lamp.scale.setScalar(alarm ? 1 + pulse * .28 : .72);
     }
     this.player.rotation.y = g.yaw;
     this.player.scale.setScalar(1);
@@ -883,6 +1077,8 @@ export class View {
     const ground = terrainY(g, g.px, g.pz);
     const surface = floorY(g,g.px,g.pz);
     const air = Math.max(0, g.py - surface);
+    const castShadows = !preferences.economy && graphics.shadows === "directional" && this.renderScale() >= .72;
+    (this.playerShadow.material as THREE.MeshBasicMaterial).opacity = castShadows ? .08 : .52;
     this.playerShadow.position.set(g.px, surface + 0.07, g.pz);
     this.playerShadow.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), new THREE.Vector3(
       terrainY(g, g.px-.5, g.pz) - terrainY(g, g.px+.5, g.pz), 1,
@@ -895,6 +1091,11 @@ export class View {
     this.sun.position.set(g.px + sx, ground + sy, g.pz + sz);
     this.sun.target.position.set(g.px, ground, g.pz);
     this.sun.target.updateMatrixWorld();
+    this.sun.shadow.needsUpdate = castShadows;
+    probeStrength.value = graphics.reflections === "off" ? 0 : 1;
+    this.checkpointReflection.value = g.map === "yard" && !g.inVault
+      ? 1 - THREE.MathUtils.smoothstep(Math.hypot(g.px, g.pz - 12), 9, 21) : 0;
+    this.labReflection.value = g.map === "yard" && g.inVault ? 1 : 0;
     if (g.hp < this.lastHp) this.chase.knock(.42 + Math.min(.5, (this.lastHp - g.hp) / Math.max(1, finalStat("maxHp", g.stats.maxHp)) * 3));
     this.lastHp = g.hp;
     if (g.impact && g.impact.at !== this.lastSlam) {
@@ -903,14 +1104,23 @@ export class View {
       this.chase.land(.75);
     }
     const boss = g.enemies.some(e => e.boss && e.hp > 0 && (e.x - g.px) ** 2 + (e.z - g.pz) ** 2 < 34 ** 2);
-    this.chase.update(this.camera, g, (x, z) => terrainY(g, x, z), dt, { shake: preferences.shake, sliding: g.sliding, boss, now, over: g.over });
+    this.chase.update(this.camera, g, (x, z) => terrainY(g, x, z), dt, { yard:g.map==="yard" && !g.inVault, vault:g.map==="yard" && g.inVault, pressure:Math.min(1,g.enemies.length/90), shake: preferences.shake, sliding: g.sliding, boss, now, over: g.over });
+    const effects = preferences.effects && !preferences.economy;
+    const yard = g.map === "yard" && !g.inVault;
+    this.puddle.visible = yard && !preferences.economy && graphics.reflections === "planar" && this.puddle.position.distanceToSquared(this.camera.position) < 33 ** 2;
+    for (const plume of this.steam) plume.visible = yard && effects && plume.position.distanceToSquared(this.camera.position) < 69 ** 2;
+    this.labSteam.visible = g.map === "yard" && g.inVault && effects && this.labSteam.position.distanceToSquared(this.camera.position) < 30 ** 2;
     const from = new THREE.Vector3(g.px, g.py + 1.35, g.pz);
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse), this.camera.coordinateSystem);
     if (g.map === "yard" && !g.inVault) this.atmosphere.yard(g, this, floorState.yardLight.value);
     if (g.map === "dune") this.atmosphere.dune(g, this);
+    this.actorShade.value = castShadows ? Math.min(.51, .25 + this.sun.intensity * .078) : 0;
     this.floor?.cull(this.frustum, this.camera.position, this.camera.getWorldDirection(this.forward), this.atmosphere.depth);
-    this.atmosphere.update(this.camera, g.px, ground, g.pz, g.phase === "bossmap" && !g.inVault, preferences.effects && !preferences.economy);
+    this.atmosphere.update(this.camera, g.px, ground, g.pz, g.phase === "bossmap" && !g.inVault, effects, !preferences.economy && graphics.fog === "on");
     this.cover.update(g.px, ground, g.pz, preferences.effects && !g.inVault);
+    floorState.rain.value = this.atmosphere.weather;
+    this.wetness += (Math.max(.24, this.atmosphere.weather) - this.wetness) * (1 - Math.exp(-dt * (this.atmosphere.weather > this.wetness ? .75 : .09)));
+    floorState.wetness.value = this.wetness;
     floorState.ring.value = g.phase === "bossmap" && !g.inVault ? 1 : 0;
     // The Burn Grid floor glows for a second before it burns.
     const beat = g.stageT % 8;
@@ -933,6 +1143,10 @@ export class View {
       return da - db;
     });
     type LiveEnemy = (typeof live)[number];
+    const eligible = castShadows ? live.filter(enemy => !enemy.ally && !isGhost(enemy.kind) && enemy.kind !== "frog"
+      && (enemy.x - g.px) ** 2 + (enemy.z - g.pz) ** 2 < 5.5 ** 2) : [];
+    eligible.sort((a, b) => (a.x - g.px) ** 2 + (a.z - g.pz) ** 2 - (b.x - g.px) ** 2 - (b.z - g.pz) ** 2);
+    const casters = new Set(eligible.slice(0, MAX_ACTOR_SHADOWS));
     /** How brightly a hit still shows, from 1 to 0. Steady damage makes a body flicker. It never leaves one white. */
     const flashing = (e: LiveEnemy) => {
       let hit = this.struck.get(e);
@@ -1002,7 +1216,12 @@ export class View {
       if (this.bosses && (e.boss || e.miniboss)) this.bosses.mark(e.x, floor + .09, e.z, slope(e.x, e.z), e.boss ? 2.1 : 1.45, g.realT);
       if (this.bosses && costume) {
         const boss = this.bosses.take(costume);
-        shadow(e,0);
+        const casts = casters.has(e);
+        if (casts !== !!boss.userData.castsShadow) {
+          setActorShadow(boss, casts);
+          boss.userData.castsShadow = casts;
+        }
+        if (!casts) shadow(e,0);
         const gait = this.pace(e, dt);
         const swing = this.swing(e, g.realT);
         boss.position.set(e.x + Math.sin(yaw) * swing.reach, e.y - buried, e.z + Math.cos(yaw) * swing.reach);
@@ -1018,7 +1237,7 @@ export class View {
       const hover = ghost ? .18 + .12*Math.sin(g.realT*7 + e.id) : 0;
       if (crowd) {
         const detailed = !preferences.economy && (elite || (g.px-e.x)**2 + (g.pz-e.z)**2 < 2.2**2);
-        const feet = model === "scorpion" || model === "zribcage" ? floor : e.y;
+        const feet = !e.airborne && (model === "scorpion" || model === "zribcage") ? floor : e.y;
         const build = e.kind === "bloater" || e.kind === "tank" ? 1.32 : e.kind === "runner" ? .86 : 1.08;
         this.pace(e, dt);
         const { distance } = this.gait.get(e)!;
@@ -1031,16 +1250,25 @@ export class View {
         const attacking = humanoid && swing.clip !== undefined;
         const run = humanoid && (e.kind === "runner" || e.kind === "ghoul");
         const cycle = distance / (scale * (model === "roller" ? Math.PI : run ? 3.4 : 2.45));
+        const posture = humanoid && detailed;
+        const asymmetry = e.id % 2 ? 1 : -1;
+        const shoulders = posture ? (build - 1) * .55 + scatter(e.id, 188) * .22 - .045 : 0;
+        const recoil = preferences.effects ? flash * (.10 + scatter(e.id, 261) * .15) : 0;
+        const roll = posture ? asymmetry * ((attacking ? swing.lean * .42 : .032 + Math.sin(cycle * Math.PI * 2) * .044) - recoil) : 0;
+        const brace = posture && attacking ? 1 + swing.glow * (run ? -.13 : .18) : 1;
         crowd.add(e.x + Math.sin(yaw) * swing.reach, feet+hover-buried, e.z + Math.cos(yaw) * swing.reach, yaw,scale,light,ghost ? g.realT : cycle*crowd.duration,
-          e.id,detailed,obscures(e),tilt,build * (1 + .24 * swell),attacking ? 2 : run ? 1 : 0, attacking ? swing.clip : undefined, outfitOf(e.kind, g.map, e.id));
+          e.id,detailed,obscures(e),tilt,build * (1 + .24 * swell),attacking ? 2 : run ? 1 : 0, attacking ? swing.clip : undefined, outfitOf(e.kind, g.map, e.id),casters.has(e), shoulders * brace, roll);
       } else if (fallbackCount < this.fallbackEnemies.length) {
         const mesh = this.fallbackEnemies[fallbackCount++];
         mesh.visible = true;
         mesh.material = elite || e.boss ? this.eliteMat : this.shamblerMat;
         mesh.position.set(e.x,e.y+.75,e.z);
         mesh.scale.setScalar(scale);
+        mesh.castShadow = casters.has(e);
+        if (mesh.castShadow) mesh.layers.enable(ACTOR_SHADOW_LAYER);
+        else mesh.layers.disable(ACTOR_SHADOW_LAYER);
       }
-      shadow(e,hover);
+      if (!casters.has(e)) shadow(e,hover);
     }
     const floor = (x: number, z: number) => terrainY(g, x, z);
     this.armory.begin();
@@ -1132,7 +1360,7 @@ export class View {
   }
 
   private makeLoot(it: Interact, yard: boolean): THREE.Object3D {
-    if (it.kind === "chest") return supplyCase();
+    if (it.kind === "chest") return supplyCase(it.vault ? (it.x < 0 ? 1 : 2) : it.free ? 2 : 0);
     const mark = landmark(it, yard);
     if (mark) return mark;
     // Only a relay gets this far. Its model is loaded with the map.

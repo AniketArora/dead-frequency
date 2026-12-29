@@ -1,8 +1,10 @@
+import { activeEvent } from "./sim/dead-air";
+import { alpineSkyline } from "./alpine";
 import * as THREE from "three";
 import { MeshBasicNodeMaterial, SpriteNodeMaterial } from "three/webgpu";
 import {
-  Fn, atan, cameraPosition, fog, hash, instanceIndex, mix, mx_noise_float, positionLocal, positionWorld, rangeFogFactor,
-  sin, smoothstep, texture, time, uniform, uv, varying, vec2, vec3,
+  Fn, If, output, float, atan, cameraPosition, hash, instanceIndex, mix, mx_noise_float, positionLocal, positionWorld, rangeFogFactor,
+  sin, smoothstep, texture, time, uniform, uv, varying, vec2, vec3, vec4,
 } from "three/tsl";
 import { MAP_BY_ID } from "./data/maps";
 import type { GameState } from "./sim/types";
@@ -22,9 +24,9 @@ export type Look = {
 
 export const LOOKS: Record<"yard" | "dune" | "fog" | "crypt", Look> = {
   yard: {
-    haze: 0x364b54, top: 0x131d25, near: 23, far: 72,
+    haze: 0xb6afb5, top: 0x6e829e, near: 22, far: 118,
     sky: 0xa6c8ed, earth: 0x35283b, ambient: 1.16,
-    sun: 0xffce98, sunPower: 2.9, sunFrom: [16, 24, 8],
+    sun: 0xffce98, sunPower: 2.9, sunFrom: [11, 16, 24],
     fill: 0x91cfff, fillPower: 1.12,
     lamp: 0xffdfac, lampPower: 23, lampReach: 22,
     motes: { color: 0xff8a45, size: .075, wind: [.7, .5, -.3], count: 34 },
@@ -57,18 +59,18 @@ export const LOOKS: Record<"yard" | "dune" | "fog" | "crypt", Look> = {
 
 /** What the extra particles do when a front passes: rain over the Yard, sand across the dunes. */
 const WEATHER: Record<"yard" | "dune", { move: Dir; color: Dir; size: [number, number]; lean: number; count: number }> = {
-  yard: { move: [-2.6, -13, -1.5], color: [.28, .51, .71], size: [.038, .49], lean: .17, count: 360 },
+  yard: { move: [-2.6, -13, -1.5], color: [.42, .62, .82], size: [.055, .92], lean: .17, count: 540 },
   dune: { move: [21, -.7, 8], color: [.62, .37, .16], size: [1.15, .036], lean: .05, count: 560 },
 };
 const sand = new THREE.Color(0xa06e3a);
 
 const daylight = {
-  haze: new THREE.Color(0x57777f), top: new THREE.Color(0x426681),
-  sun: new THREE.Color(0xffebc6), sky: new THREE.Color(0xc5deff),
+  haze: new THREE.Color(0xd99884), top: new THREE.Color(0x637397),
+  sun: new THREE.Color(0xffd0a6), sky: new THREE.Color(0xc5deff),
   floor: new THREE.Vector3(1.09, 1.17, 1.22),
 };
 const sunset = {
-  haze: new THREE.Color(0xb36444), top: new THREE.Color(0x5c4766),
+  haze: new THREE.Color(0x927c86), top: new THREE.Color(0x5c4766),
   sun: new THREE.Color(0xff9859), sky: new THREE.Color(0xdac0ed),
   floor: new THREE.Vector3(1.28, .81, .69),
 };
@@ -89,7 +91,8 @@ export const far = uniform(48);
 const clear = uniform(1);
 
 /** Haze by view angle, shared by the fog and the sky so the floor can end without a seam. */
-const hazeAt = (slope: any) => mix(haze, top, smoothstep(-.17, -.02, slope));
+const alpine=uniform(0), dawn=uniform(0);
+const hazeAt = (slope: any) => mix(haze, top, smoothstep(alpine.mul(.18).sub(.17), alpine.mul(.44).sub(.02), slope));
 
 // Far silhouettes. They sit behind the haze, just below the horizon, where a tall phone screen can see them.
 function skyline(kind: string) {
@@ -178,22 +181,55 @@ export class Atmosphere {
   /** How hard the rain or the sand comes down, from 0 to 1. */
   weather = 0;
   private blind = false;
+  private localFog = uniform(0);
+  private fogCenter = uniform(new THREE.Vector3());
+  private fogRadius = uniform(new THREE.Vector3(1, 1, 1));
+  private fogColor = uniform(new THREE.Color());
+  private fogDensity = 0;
   private wall: THREE.Mesh<THREE.CylinderGeometry, MeshBasicNodeMaterial>;
 
   constructor(private scene: THREE.Scene, spark: THREE.Texture) {
-    const slope = positionWorld.sub(cameraPosition).normalize().y;
-    (scene as THREE.Scene & { fogNode: unknown }).fogNode = fog(hazeAt(slope), rangeFogFactor(near, far));
+    const ray = positionWorld.sub(cameraPosition);
+    const slope = ray.normalize().y;
+    const distanceFog = rangeFogFactor(near, far).mul(alpine.mul(smoothstep(.00,.18,slope)).mul(.86).oneMinus());
+    (scene as THREE.Scene & { fogNode: unknown }).fogNode = Fn(() => {
+      const color = mix(output.rgb, hazeAt(slope), distanceFog).toVar();
+      If(this.localFog.greaterThan(0), () => {
+        // Intersect only the visible part of the ray. Walls and actors stop the fog at their own depth.
+        const start = cameraPosition.sub(this.fogCenter).div(this.fogRadius).toVar();
+        const direction = ray.div(this.fogRadius).toVar();
+        const a = direction.dot(direction).max(.00001).toVar();
+        const b = start.dot(direction).toVar();
+        const discriminant = b.mul(b).sub(a.mul(start.dot(start).sub(1))).toVar();
+        If(discriminant.greaterThan(0), () => {
+          const root = discriminant.sqrt();
+          const enter = b.negate().sub(root).div(a).max(0);
+          const exit = b.negate().add(root).div(a).min(1);
+          const depth = ray.length().mul(exit.sub(enter).max(0));
+          const falloff = discriminant.div(a).saturate();
+          const scatter = depth.mul(falloff).mul(this.localFog).negate().exp().oneMinus().min(.26);
+          color.assign(mix(color, this.fogColor, scatter));
+        });
+      });
+      return vec4(color, output.a);
+    })();
 
     const sky = new MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
     sky.colorNode = Fn(() => {
       const dir = positionLocal.normalize();
       const air = hazeAt(dir.y);
-      const row = dir.y.add(.2).div(.2);
-      const shape = this.horizon.sample(vec2(atan(dir.x, dir.z).div(Math.PI * 2).add(.5), row.clamp(.01, .99)));
+      const row = mix(dir.y.add(.2).div(.2),dir.y.add(.12).div(.48),alpine);
+      const shape = this.horizon.sample(vec2(atan(dir.x, dir.z).div(Math.PI * 2).add(.5), row.clamp(.01, .99))).level(float(0));
       const beat = smoothstep(.72, .95, sin(time.mul(1.9).add(dir.x.mul(9))));
       // The foot of the skyline sinks into the haze, so it never shows an edge against the end of the ground.
       const stands = smoothstep(-.19, -.06, dir.y).mul(clear);
-      return air.mul(shape.g.mul(.42).mul(stands).oneMinus()).add(vec3(1.2, .12, .04).mul(shape.r).mul(beat).mul(clear));
+      const radius=dir.sub(vec3(.19,.17,.967)).length();
+      const cloud=mx_noise_float(vec3(dir.x.mul(6),dir.y.mul(19),dir.z.mul(6))).mul(.5).add(.5);
+      const streak=smoothstep(.42,.77,cloud).mul(smoothstep(.02,.23,dir.y));
+      const sunrise=air.add(vec3(1,.55,.29).mul(dawn).mul(streak.mul(.42).add(smoothstep(.47,0,radius)).add(smoothstep(.04,.036,radius).mul(4))));
+      const mountains=mix(sunrise,shape.rgb.mul(dawn.mul(.76).add(.24)),shape.a.mul(clear).mul(smoothstep(-.07,.04,dir.y)));
+      const original=air.mul(shape.g.mul(.42).mul(stands).oneMinus()).add(vec3(1.2, .12, .04).mul(shape.r).mul(beat).mul(clear));
+      return mix(original,mountains,alpine);
     })();
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(200, 32, 16), sky);
     // Drawn after the solid scene, so only the pixels nothing else covered pay for it.
@@ -236,10 +272,22 @@ export class Atmosphere {
   }
 
   /** Switches to a map's air. Uniforms only, so no material has to compile again. */
-  set(kind: keyof typeof LOOKS, floor: (x: number, z: number) => number, blind: boolean) {
+  set(kind: keyof typeof LOOKS, floor: (x: number, z: number) => number, blind: boolean, laboratory = false) {
     const look = LOOKS[kind];
     this.blind = blind;
     this.weather = 0;
+    this.fogDensity = 0;
+    if (kind === "yard") {
+      this.fogCenter.value.set(0, floor(0, 12) + .66, 12.2);
+      this.fogRadius.value.set(6.7, 1.05, 6);
+      this.fogColor.value.setHex(0x9d8f81);
+      this.fogDensity = .081;
+    } else if (kind === "crypt") {
+      this.fogCenter.value.set(0, .56, laboratory ? 9 : 0);
+      this.fogRadius.value.set(laboratory ? 7 : 10, .82, laboratory ? 7.1 : 11);
+      this.fogColor.value.setHex(laboratory ? 0x57aba4 : 0x77968b);
+      this.fogDensity = .074;
+    }
     if (kind === "yard" || kind === "dune") {
       const { move, size, lean } = WEATHER[kind];
       this.gust.value.set(...move);
@@ -253,7 +301,8 @@ export class Atmosphere {
     far.value = blind ? 34 : look.far;
     this.scene.background = new THREE.Color(look.haze);
     let map = this.skylines.get(kind);
-    if (!map) this.skylines.set(kind, map = skyline(kind));
+    alpine.value=kind==="yard"?1:0;
+    if (!map) this.skylines.set(kind, map = kind==="yard"?alpineSkyline():skyline(kind));
     this.horizon.value = map;
     this.sky.visible = kind !== "crypt";
     this.wind.value.set(...look.motes.wind);
@@ -292,13 +341,14 @@ export class Atmosphere {
   yard(g: GameState, lights: Lights, floor: THREE.Vector3) {
     const timers = MAP_BY_ID.yard.timers;
     const final = g.phase === "bossmap";
-    const progress = final ? 1 : g.stageT / timers[g.stage - 1];
+    const event = activeEvent(g);
+    const progress = final || event === "blackout" || event === "blood" ? 1 : g.stageT / timers[g.stage - 1];
     const smooth = THREE.MathUtils.smoothstep;
-    const evening = smooth(progress, .14, .49);
-    const night = smooth(progress, .53, .84);
-    // Two passing fronts, with a clear horizon at sunset and for the final fight.
-    const clouds = final ? 0 : smooth(progress, .04, .1) - smooth(progress, .18, .27)
-      + smooth(progress, .61, .69) - smooth(progress, .78, .9);
+    const evening = smooth(progress, .26, .55);
+    const night = smooth(progress, .63, .94);
+    const clouds = final ? 0 : smooth(progress,.46,.61) - smooth(progress,.76,.93);
+    dawn.value=(1-night)*(1-clouds*.84);
+    if(!this.blind) clear.value=1-clouds*.54;
     this.blow("yard", smooth(clouds, .25, 1));
     this.tint.value.setFromColor(ember).multiplyScalar(1 - this.weather);
     const blend = (out: THREE.Color, key: "haze" | "top" | "sun" | "sky") =>
@@ -307,22 +357,42 @@ export class Atmosphere {
     blend(top.value, "top").multiplyScalar(1 - clouds * .45);
     if (!this.blind) {
       near.value = LOOKS.yard.near - clouds * 2;
-      far.value = LOOKS.yard.far - clouds * 8;
+      far.value = LOOKS.yard.far - clouds * 28;
     }
     blend(lights.sun.color, "sun");
     blend(lights.hemi.color, "sky");
     lights.sun.intensity = (3.15 - night * 1.45) * (1 - clouds * .46);
     lights.lamp.intensity = 14 + night * 17 + clouds * 6;
     floor.lerpVectors(daylight.floor, sunset.floor, evening).lerp(moonlight.floor, night).multiplyScalar(1 - clouds * .27);
+    if (event === "blackout") {
+      clear.value = 0;
+      near.value = 7;
+      far.value = 25;
+      haze.value.setHex(0x070d17);
+      top.value.setHex(0x040609);
+      lights.hemi.color.multiplyScalar(.24);
+      lights.sun.intensity = .18;
+      lights.lamp.intensity = 36;
+      floor.multiplyScalar(.36);
+    } else if (event === "blood") {
+      haze.value.setHex(0x842a25);
+      top.value.setHex(0x420f24);
+      lights.sun.color.setHex(0xff5634);
+      lights.hemi.color.setHex(0xd78880);
+      floor.y *= .55;
+      floor.z *= .55;
+    }
   }
 
   /** How far down the view anything can still be seen. */
   get depth() { return far.value; }
 
-  update(camera: THREE.Camera, x: number, y: number, z: number, closed: boolean, effects: boolean) {
+  update(camera: THREE.Camera, x: number, y: number, z: number, closed: boolean, effects: boolean, localFog: boolean) {
     this.sky.position.copy(camera.position);
     this.anchor.value.set(x, y, z);
     this.motes.visible = effects;
     this.wall.visible = closed;
+    const distance = this.fogCenter.value.distanceTo(camera.position);
+    this.localFog.value = localFog ? this.fogDensity * (1 - THREE.MathUtils.smoothstep(distance, 23, 35)) : 0;
   }
 }

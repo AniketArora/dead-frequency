@@ -65,9 +65,9 @@ export function tradeCards(g: GameState, up: StatId, down: StatId): string {
 
 /** Everything carried, as labelled pictures. */
 export function loadout(g: Pick<GameState, "weapons" | "tomes">): string {
-  const row = (id: string, level: number, weapon: boolean) => {
+  const row = (id: string, level: number, weapon: boolean, amp = 0) => {
     const boost = weapon ? overdrive(g,level).damage : 1;
-    return `<div><i class="badge">${illustration(id, weapon)}</i><b>${(weapon ? WEAPON_BY_ID : TOME_BY_ID)[id].name}</b><span>LV ${level}${boost>1?` · ×${boost} DMG`:""}</span></div>`;
+    return `<div><i class="badge">${illustration(id, weapon)}</i><b>${(weapon ? WEAPON_BY_ID : TOME_BY_ID)[id].name}</b><span>LV ${level}${amp ? ` · AMP ${amp}` : ""}${boost>1?` · ×${boost} DMG`:""}</span></div>`;
   };
-  return `<div class="gear">${g.weapons.map((w) => row(w.id, w.level, true)).join("")}${g.tomes.map((t) => row(t.id, t.level, false)).join("")}</div>`;
+  return `<div class="gear">${g.weapons.map((w) => row(w.id, w.level, true, w.amp)).join("")}${g.tomes.map((t) => row(t.id, t.level, false)).join("")}</div>`;
 }

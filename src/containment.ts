@@ -3,7 +3,7 @@ import { blocks } from "./sim/yard";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const iron = 0x182634, steel = 0x607583, enamel = 0xd5cfaf, rubber = 0x080f19;
-const amber = 0xffb039, alarm = 0xff4121, blood = 0x71141a;
+const alarm = 0xff4121, blood = 0x71141a;
 let cached: THREE.BufferGeometry[] | undefined;
 const material = new THREE.MeshBasicMaterial({vertexColors:true, toneMapped:false});
 
@@ -51,37 +51,32 @@ function buildContainment() {
     bake(new THREE.TubeGeometry(curve,path.length*4,radius,5),tint);
   }
 
-  for (const x of [6.75,8.6]) {
-    const sealed = x > 8;
-    drum(iron,x,.18,10.5,.78,.36);
-    drum(steel,x,.42,10.5,.7,.13);
-    drum(rubber,x,.515,10.5,.63,.07);
-    box(iron,x,1.53,10.99,.92,2.4,.34);
-    box(sealed ? 0x338b8d : 0x631e24,x,1.58,10.8,.74,2.02,.08);
-    for (const side of [-1,1]) {
-      box(steel,x+.57*side,1.6,10.61,.14,2.27,.28);
-      box(sealed ? 0x9fe5da : alarm,x+.57*side,1.63,10.46,.06,1.78,.04);
-      box(enamel,x+side*.47,sealed ? 1.53 : .81,10.12,.105,sealed ? 2.15 : .74,.15,0,sealed ? 0 : -.42*side);
-      box(iron,x+side*.46,1.57,10.36,.34,.23,.31,0,sealed ? 0 : side*.8);
+  for (const [x, y, radius] of [[6.7, 3.12, .22], [7.64, 2.16, .31], [8.6, 1.34, .18]]) {
+    const oxide = 0x98472e;
+    const z = 10.44;
+    drum(oxide, x, (y - .45) / 2, z, radius, y - .45);
+    bake(new THREE.TorusGeometry(.45, radius, 10, 10, Math.PI / 2)
+      .rotateZ(Math.PI / 2).translate(x + .45, y - .45, z), oxide);
+    const end = 9.56;
+    bake(new THREE.CylinderGeometry(radius, radius, end - x - .45, 10)
+      .rotateZ(Math.PI / 2).translate((end + x + .45) / 2, y, z), oxide);
+    bake(new THREE.TorusGeometry(.45, radius, 10, 10, Math.PI / 2)
+      .rotateX(-Math.PI / 2).translate(end, y, z + .45), oxide);
+    bake(new THREE.CylinderGeometry(radius, radius, .7, 10)
+      .rotateX(Math.PI / 2).translate(end + .45, y, z + .8), oxide);
+    for (const h of [.16, y - .56]) {
+      drum(iron, x, h, z, radius + .072, .16);
+      drum(steel, x, h + .07, z, radius + .083, .037);
     }
-    if (sealed) {
-      drum(0x686f61,x,2.04,10.45,.223,.43);
-      box(0x293f47,x,1.52,10.49,.62,.68,.44);
-      for (const side of [-1,1]) box(iron,x+side*.16,.91,10.5,.24,.77,.31);
-      for (const y of [1.01,1.69]) box(steel,x,y,10.04,1.03,.13,.09);
-      box(rubber,x,2,10.239,.34,.15,.08);
-    } else {
-      hose(rubber,.047,[[x,2.57,10.43],[x-.2,2.12,10.22],[x+.04,1.91,10.11],[x+.29,2.17,10.21]]);
-      box(blood,x-.14,.557,10.35,.54,.016,.54,.32);
-      for (let i=0;i<4;i++) box(blood,x-.22+i*.099,1.5+i*.08,10.747,.04,.5,.04,0,-.34);
+    for (const dx of [.56, end - x - .1]) {
+      bake(new THREE.CylinderGeometry(radius + .058, radius + .058, .12, 10)
+        .rotateZ(Math.PI / 2).translate(x + dx, y, z), iron);
     }
-    drum(iron,x,2.65,10.5,.73,.26);
-    drum(enamel,x,2.85,10.5,.71,.18);
-    drum(steel,x,2.99,10.5,.55,.12);
-    drum(alarm,x,3.11,10.5,.19,.15);
-    box(rubber,x,2.83,9.816,.63,.13,.04);
-    for (const dx of [-.2,0,.2]) box(amber,x+dx,2.83,9.789,.085,.12,.02,0,-.42);
+    box(iron, x, .14, z, radius * 2 + .34, .31, radius * 2 + .34);
   }
+  box(iron, 6.7, 1.09, 10.1, .12, .12, .56);
+  bake(new THREE.TorusGeometry(.31, .038, 6, 14).translate(6.7, 1.09, 9.8), alarm);
+  for (const tilt of [0, Math.PI / 3, -Math.PI / 3]) box(0xa93320, 6.7, 1.09, 9.8, .61, .042, .056, 0, tilt);
 
   groups.push(mergeGeometries(pieces));
   pieces.length = 0;

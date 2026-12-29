@@ -1,3 +1,4 @@
+import { activeEvent } from "./sim/dead-air";
 import { KEY_SIGNAL } from "./hints";
 import { signalColor } from "./palette";
 import { FINAL_RING } from "./sim/game";
@@ -20,6 +21,7 @@ export function onRadar(dx: number, dz: number, camYaw: number): [number, number
 
 /** Things worth pointing at from any distance: the way on, the arch once it has been seen, and the key once it is near. */
 export function leads(it: Interact, away: number): boolean {
+  if (it.kind === "station") return typeof it.service === "string";
   if (it.kind === "portal" || it.kind === "crypt" || it.kind === "cryptexit") return true;
   if (it.kind === "bossportal") return it.discovered && !it.used;
   return it.kind === "cryptkey" && away < KEY_SIGNAL;
@@ -40,6 +42,15 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, RADAR_SIZE, RADAR_SIZE);
+  if (activeEvent(g) === "lost") {
+    ctx.save();
+    ctx.fillStyle = "#ff956e";
+    ctx.font = "bold 30px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("OFFLINE", MID, MID+10);
+    ctx.restore();
+    return;
+  }
   ctx.strokeStyle = "#88c9bc4d";
   ctx.lineWidth = 2;
   for (const r of [RIM / 3, RIM * 2 / 3, RIM]) {
@@ -111,7 +122,7 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
   for (const it of g.interact) {
     const away = Math.hypot(it.x - g.px, it.z - g.pz);
     if (it.kind==="device" && !it.used && g.phase==="stage" &&
-        (it.system==="fuse" || (it.system==="lift" && !g.interact.some(k=>k.kind==="device" && k.system==="fuse" && !k.used)))) {
+        (it.system==="fuse" || ((it.system==="lift" || it.system==="tunnel") && !g.interact.some(k=>k.kind==="device" && k.system==="fuse" && !k.used)))) {
       waysOn.push(it);
       continue;
     }
@@ -146,7 +157,7 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
   for (const e of g.enemies) {
     if (e.hp <= 0 || e.ally) continue;
     const [x, y] = place(e.x, e.z);
-    if (e.boss || e.miniboss) { bosses.push([x, y]); continue; }
+    if (e.boss || e.miniboss || (g.air?.pending === 0 && g.enemies.length <= 3)) { bosses.push([x, y]); continue; }
     if ((x - MID) ** 2 + (y - MID) ** 2 > RIM * RIM) continue;
     ctx.moveTo(x + 4, y);
     ctx.arc(x, y, 4, 0, Math.PI * 2);
@@ -165,7 +176,7 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
 
   for (const it of waysOn) {
     const [x, y] = place(it.x, it.z), edge = held(x, y);
-    ctx.fillStyle = it.kind==="device" ? "#ffc241" : it.kind === "bossportal" ? "#ff3b3b" : "#ffffff";
+    ctx.fillStyle = it.kind === "station" ? css(signalColor(it)!) : it.kind==="device" ? "#ffc241" : it.kind === "bossportal" ? "#ff3b3b" : "#ffffff";
     if (edge) { arrow(...edge, 15); continue; }
     diamond(x, y, 12);
     ctx.fill();

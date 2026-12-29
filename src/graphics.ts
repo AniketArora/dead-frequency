@@ -1,0 +1,38 @@
+import { readStored, writeStored } from "./storage";
+
+export const graphicsControls = {
+  resolution: { label: "Render resolution", values: { adaptive: "Adaptive", full: "Full", reduced: "75%" } },
+  aa: { label: "Antialiasing", values: { adaptive: "Adaptive", native: "Native", smaa: "SMAA", temporal: "Temporal upscale" } },
+  shadows: { label: "Actor shadows", values: { contact: "Contact", directional: "Directional" } },
+  fog: { label: "Local fog", values: { off: "Off", on: "On" } },
+  reflections: { label: "Reflections", values: { off: "Off", probe: "Probe", planar: "Live puddle" } },
+} as const;
+export type GraphicsControl = keyof typeof graphicsControls;
+type Graphics = { [K in GraphicsControl]: keyof typeof graphicsControls[K]["values"] };
+export const graphicsKeys = Object.keys(graphicsControls) as GraphicsControl[];
+export const presets = {
+  performance: { resolution: "reduced", aa: "native", shadows: "contact", fog: "off", reflections: "off" },
+  balanced: { resolution: "adaptive", aa: "adaptive", shadows: "directional", fog: "on", reflections: "probe" },
+  high: { resolution: "full", aa: "smaa", shadows: "directional", fog: "on", reflections: "planar" },
+} satisfies Record<string, Graphics>;
+export type GraphicsPreset = keyof typeof presets;
+export const graphics: Graphics = { ...presets.balanced };
+
+function readControl<K extends GraphicsControl>(key: K, value: string | null) {
+  if (value !== null && Object.hasOwn(graphicsControls[key].values, value)) graphics[key] = value as Graphics[K];
+}
+for (const key of graphicsKeys) readControl(key, readStored("df-graphics-" + key));
+
+export function setGraphicsControl(key: GraphicsControl, value: string) {
+  readControl(key, value);
+  writeStored("df-graphics-" + key, graphics[key]);
+}
+
+export function setGraphicsPreset(preset: string) {
+  if (!Object.hasOwn(presets, preset)) return;
+  for (const key of graphicsKeys) setGraphicsControl(key, presets[preset as GraphicsPreset][key]);
+}
+
+export function graphicsPreset() {
+  return (Object.keys(presets) as GraphicsPreset[]).find(preset => graphicsKeys.every(key => graphics[key] === presets[preset][key])) ?? "custom";
+}
