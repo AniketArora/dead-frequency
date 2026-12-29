@@ -35,6 +35,7 @@ import { Atmosphere, LOOKS } from "./atmosphere";
 import { ChaseCamera } from "./camera";
 import { floorRadius, floorState, groundMaterial, GroundMesh, Marks, marksSpan, trailMap } from "./ground";
 import { frogMesh, landmark, setUsed, Signals, stir } from "./landmarks";
+import { StaticProps } from "./static-props";
 import { CONIFER_HEIGHT, conifer, GroundCover, lampPost, lamps, setPiece, vaultWalls, wires } from "./scenery";
 import { facility } from "./facility";
 import * as THREE from "three";
@@ -202,6 +203,7 @@ export class View {
   animClock = performance.now();
   readonly chase = new ChaseCamera();
   private ride = carriage();
+  private props = new StaticProps();
   private scenery: { object: THREE.Object3D; box: THREE.Box3 }[] = [];
   private sight = new THREE.Ray();
   private frustum = new THREE.Frustum();
@@ -576,6 +578,7 @@ export class View {
     this.lamp.distance = look.lampReach;
     this.fill.position.set(g.px - 10, floorY + 16, g.pz - 14);
     this.resetRunVisuals(g);
+    this.props.clear();
     this.scenery.length = 0;
     this.ground?.geometry.dispose();
     this.ground?.material.dispose();
@@ -614,7 +617,7 @@ export class View {
     const stamp = marks.texture();
     const posts = g.inVault ? [] : lamps(g.map).filter(({ x, z }) => g.interact.every((it) => Math.hypot(it.x - x, it.z - z) > 2.4));
     for (const lamp of posts) {
-      this.world.add(lampPost(g.map, lamp, height(lamp.x, lamp.z) - .06));
+      this.world.add(this.props.add(lampPost(g.map, lamp, height(lamp.x, lamp.z) - .06)));
       if (!lamp.from || !posts.includes(lamp.from)) continue;
       const line = wires(lamp.from, lamp, height);
       this.paint.push(line.geometry);
@@ -649,6 +652,7 @@ export class View {
       object.traverse(node => { node.matrixAutoUpdate = false; });
       this.scenery.push({ object, box: new THREE.Box3().setFromObject(object) });
     }
+    this.props.build(this.world);
   }
 
   private dish = receiver();
@@ -898,7 +902,7 @@ export class View {
       pool(x,z,4,"#00030cef");
     }
     for (const [i, { x, z, height }] of trees.entries()) {
-      const tree = conifer(i);
+      const tree = this.props.add(conifer(i));
       tree.scale.setScalar(height / CONIFER_HEIGHT);
       tree.rotation.y = x * 7 + z;
       tree.position.set(x, terrainY(g, x, z) - .06, z);
@@ -1129,6 +1133,7 @@ export class View {
     this.sight.origin.copy(this.camera.position);
     this.sight.direction.subVectors(from, this.camera.position).normalize();
     for (const {object, box} of this.scenery) this.updateVisibility(object, box, from);
+    this.props.update();
     this.fill.position.set(g.px - 10, ground + 16, g.pz - 14);
 
     const live = g.enemies.filter(e => {

@@ -5,7 +5,7 @@ type Target = Pick<GameState, "map" | "px" | "pz">;
 type Point = { x: number; z: number };
 /** `over` means no way round is left, and the straight line leads over the cover. */
 type Way = Point & { over?: boolean };
-type Corner = Point & { links: { to: Corner; length: number }[]; cost: number; visited: boolean };
+type Corner = Point & { links: { to: Corner; length: number }[]; cost: number; order: number; slot: number };
 
 const distance = (a: Point, b: Point) => Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
 
@@ -28,7 +28,7 @@ class Routes {
         const z = b.z + sz * (b.depth/2 + radius + .1);
         // A corner past the rim leads nowhere. The body would lean on the edge of the arena for good.
         if (x * x + z * z > rim * rim || obstructed(x,z,radius,map)) continue;
-        const corner: Corner = { x, z, links: [], cost: Infinity, visited: false };
+        const corner: Corner = { x, z, links: [], cost: Infinity, order: this.corners.length, slot: -1 };
         for (const other of this.corners) {
           if (blockedShot(x,z,other.x,other.z,map,this.clearance)) continue;
           const length = distance(corner, other);
@@ -40,29 +40,63 @@ class Routes {
     }
   }
 
+  // Dijkstra's frontier. Break equal costs in map order, as in the original linear scan.
+  private queue: Corner[] = [];
+
+  private earlier(a: Corner, b: Corner) {
+    return a.cost < b.cost || (a.cost === b.cost && a.order < b.order);
+  }
+
+  private offer(c: Corner, cost: number) {
+    const q = this.queue;
+    c.cost = cost;
+    let i = c.slot < 0 ? q.length : c.slot;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (!this.earlier(c, q[parent])) break;
+      q[i] = q[parent];
+      q[i].slot = i;
+      i = parent;
+    }
+    q[i] = c;
+    c.slot = i;
+  }
+
+  private take() {
+    const q = this.queue;
+    const best = q[0], last = q.pop()!;
+    best.slot = -1;
+    if (!q.length) return best;
+    let i = 0;
+    while (2 * i + 1 < q.length) {
+      let child = 2 * i + 1;
+      if (child + 1 < q.length && this.earlier(q[child + 1], q[child])) child++;
+      if (!this.earlier(q[child], last)) break;
+      q[i] = q[child];
+      q[i].slot = i;
+      i = child;
+    }
+    q[i] = last;
+    last.slot = i;
+    return best;
+  }
+
   update(g: Target, radius: number) {
     if (Math.abs(g.px - this.goal.x) + Math.abs(g.pz - this.goal.z) < .6) return;
     this.goal = { x: g.px, z: g.pz };
     const end = { ...this.goal };
     resolveBlocks(end,radius,this.map);
     for (const c of this.corners) {
-      c.visited = false;
-      c.cost = blockedShot(c.x,c.z,end.x,end.z,this.map,this.clearance) ? Infinity : distance(c,end);
+      c.cost = Infinity;
+      if (!blockedShot(c.x,c.z,end.x,end.z,this.map,this.clearance)) this.offer(c, distance(c,end));
     }
     this.ranked.length = 0;
-    for (;;) {
-      let best: Corner | undefined;
-      let least = Infinity;
-      for (const c of this.corners) {
-        if (c.visited || c.cost >= least) continue;
-        best = c;
-        least = c.cost;
-      }
-      if (!best) return;
-      best.visited = true;
+    while (this.queue.length) {
+      const best = this.take();
       this.ranked.push(best);
       for (const { to, length } of best.links) {
-        if (least + length < to.cost) to.cost = least + length;
+        const cost = best.cost + length;
+        if (cost < to.cost) this.offer(to, cost);
       }
     }
   }
