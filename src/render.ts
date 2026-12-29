@@ -23,6 +23,9 @@ import { outfitOf } from "./outfits";
 import { cloneRig, playAnim } from "./rig";
 import { Strikes } from "./strikes";
 import { gradeWith } from "./tone";
+import { Visibility } from "./visibility";
+import { SpatialPipeline, FrameTimer } from "./upscale";
+import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { NativeAA, Smaa, TemporalUpscale } from "./antialiasing";
 import { localReflection, probeStrength } from "./local-light";
 import { AdaptiveResolution, pixelRatio } from "./resolution";
@@ -137,6 +140,9 @@ export class View {
   private labReflection = uniform(0);
   private multisample?: NativeAA;
   private smaa?: Smaa;
+  private spatial?: SpatialPipeline;
+  private gpuTimer: FrameTimer;
+  private compressed?: KTX2Loader;
   private temporal?: TemporalUpscale;
   private puddle = checkpointPuddle(floorState.rain, floorState.wetness);
   private wetness = .24;
@@ -203,6 +209,8 @@ export class View {
   animClock = performance.now();
   readonly chase = new ChaseCamera();
   private ride = carriage();
+  private visibility?: Visibility;
+  private coverBoxes: THREE.Box3[] = [];
   private props = new StaticProps();
   private scenery: { object: THREE.Object3D; box: THREE.Box3 }[] = [];
   private sight = new THREE.Ray();
@@ -217,6 +225,8 @@ export class View {
   private wiped = false;
   hemi: THREE.HemisphereLight;
   sun: THREE.DirectionalLight;
+  private outerSun = new THREE.DirectionalLight();
+  private outerShade = uniform(0);
   private lastHp = 0;
   private lastXp = 0;
   private lastSlam = 0;
@@ -234,6 +244,7 @@ export class View {
     const params = new URLSearchParams(location.search);
     this.aa = params.get("aa");
     this.renderer = new WebGPURenderer({ canvas, forceWebGL: params.get("renderer") === "webgl", powerPreference: "high-performance" });
+    this.gpuTimer = new FrameTimer(this.renderer);
     gradeWith(this.renderer, 1.44);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -265,6 +276,14 @@ export class View {
     this.sun.shadow.normalBias = .045;
     this.sun.shadow.bias = -.00025;
     this.sun.shadow.autoUpdate = false;
+    this.outerSun.target = this.sun.target;
+    const outer = this.outerSun.shadow;
+    Object.assign(outer.camera, { left: -21, right: 21, top: 21, bottom: -21, near: .5, far: 94 });
+    outer.camera.layers.set(ACTOR_SHADOW_LAYER);
+    outer.mapSize.set(512, 512);
+    outer.normalBias = .09;
+    outer.bias = -.0004;
+    outer.autoUpdate = false;
     this.lamp = new THREE.PointLight(0xffc878, 6.2, 22);
     this.fill = new THREE.DirectionalLight(0x91cfff, 1.12);
     this.fill.target = this.sun.target;
@@ -415,7 +434,17 @@ export class View {
   }
 
   private async fetchGround(name: string): Promise<void> {
-    const map = await new THREE.TextureLoader().loadAsync(groundFile(name));
+    const file = groundFile(name);
+    let map: THREE.Texture | undefined;
+    if (["bc", "astc", "etc2", "s3tc"].some(format => this.renderer.hasFeature("texture-compression-" + format))) {
+      this.compressed ??= new KTX2Loader().setWorkerLimit(2).detectSupport(this.renderer);
+      try {
+        map = await this.compressed.loadAsync(file.replace(".webp", ".ktx2"));
+      } catch {
+        // A blocked worker or WASM module should not prevent map loading.
+      }
+    }
+    map ??= await new THREE.TextureLoader().loadAsync(file);
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = this.groundAnisotropy();
@@ -516,7 +545,7 @@ export class View {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const ratio = pixelRatio(w, h, window.devicePixelRatio, graphics.resolution, this.adaptive.scale,
-      preferences.economy, this.antialiasMode() === "temporal");
+      preferences.economy, ["temporal","fsr"].includes(this.antialiasMode()));
     this.renderer.setDrawingBufferSize(w, h, ratio);
     const anisotropy = this.groundAnisotropy();
     for (const map of Object.values(this.groundMaps)) {
@@ -578,6 +607,8 @@ export class View {
     this.lamp.distance = look.lampReach;
     this.fill.position.set(g.px - 10, floorY + 16, g.pz - 14);
     this.resetRunVisuals(g);
+    this.visibility?.dispose();
+    this.visibility = undefined;
     this.props.clear();
     this.scenery.length = 0;
     this.ground?.geometry.dispose();
@@ -604,6 +635,7 @@ export class View {
       light.add(contribution.copy(this.fill.color).multiplyScalar(Math.max(0,n.dot(fill))*this.fill.intensity));
       light.multiplyScalar(shade/Math.PI).toArray(colors,i*3);
     }
+    if (!g.inVault) floor.bakeOcclusion(blocksFor(g.map), colors);
     floor.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     if (g.inVault) this.world.add(...(g.map==="yard" ? [...labWalls(), labDress(), this.labSteam] : vaultWalls()));
     else this.raiseRim(g);
@@ -627,6 +659,7 @@ export class View {
     this.paint.push(stamp, ...trails ? [trails] : []);
     const photo = this.groundMaps[g.map === "yard" ? "asphalt" : g.map] ?? null;
     const shadowMap = shadow(this.sun);
+    const outerMap = shadow(this.outerSun);
     const center = uniform(this.sun.target.position);
     const actorShadow = Fn(() => {
       const factor = float(1).toVar();
@@ -635,11 +668,15 @@ export class View {
         const fade = smoothstep(5.5, 8.5, distance).oneMinus();
         factor.subAssign((shadowMap as unknown as Node<"vec3">).r.oneMinus().mul(this.actorShade).mul(fade));
       });
+      If(this.outerShade.greaterThan(0).and(distance.greaterThan(5.5)).and(distance.lessThan(19)), () => {
+        const fade = smoothstep(5.5, 8.5, distance).mul(smoothstep(15, 19, distance).oneMinus());
+        factor.subAssign((outerMap as unknown as Node<"vec3">).r.oneMinus().mul(this.outerShade).mul(fade));
+      });
       return factor;
     })();
     this.ground = new THREE.Mesh(floor.geometry, groundMaterial(g.map, g.inVault, photo,
       { lamp: this.lamp, marks: stamp, trails, cover: this.groundMaps.yard, haze: new THREE.Color(look.haze), actorShadow }));
-    this.ground.material.addEventListener("dispose", () => shadowMap.dispose());
+    this.ground.material.addEventListener("dispose", () => { shadowMap.dispose(); outerMap.dispose(); });
     this.ground.userData.camSkip = true;
     // Let opaque scenery occlude the expensive terrain shader before drawing the sky.
     this.ground.renderOrder = .5;
@@ -947,6 +984,11 @@ export class View {
     }
     object.visible = this.frustum.intersectsBox(box) && box.distanceToPoint(origin) <= this.atmosphere.depth;
     if (!object.visible) return;
+    if (object instanceof THREE.Mesh && object.geometry.userData.distantCount) {
+      const geometry = object.geometry;
+      const threshold = geometry.drawRange.count === Infinity ? 36 : 32;
+      geometry.setDrawRange(0, box.distanceToPoint(this.camera.position) > threshold ? geometry.userData.distantCount : Infinity);
+    }
     this.occlusionBox.copy(box).expandByScalar(.55);
     this.occlusionBox.min.z = box.min.z;
     const hit = this.sight.intersectBox(this.occlusionBox, this.hitPoint);
@@ -1005,9 +1047,23 @@ export class View {
 
   sync(g: GameState, frameMs?: number): void {
     if (frameMs !== undefined && (preferences.economy || graphics.resolution === "adaptive") &&
-        this.adaptive.sample(frameMs, preferences.economy)) this.resize();
+        this.adaptive.sample(frameMs, preferences.economy, this.gpuTimer.ms)) this.resize();
     this.pose(g);
-    const mode = this.antialiasMode();
+    const timed = frameMs !== undefined && graphics.resolution === "adaptive" && this.gpuTimer.begin();
+    try {
+      this.drawScene();
+      this.wiped = false;
+    } finally {
+      if (timed) this.gpuTimer.end();
+    }
+  }
+
+  private drawScene() {
+    const mode = preferences.economy ? "adaptive" : this.antialiasMode();
+    if (this.spatial && this.spatial.mode !== mode) {
+      this.spatial.dispose();
+      this.spatial = undefined;
+    }
     const multisample = !preferences.economy && mode === "native" && window.devicePixelRatio < 1.5;
     if (this.multisample && !multisample) {
       this.multisample.dispose();
@@ -1015,15 +1071,17 @@ export class View {
     }
     if (!preferences.economy && mode === "temporal") {
       this.temporal ??= new TemporalUpscale(this.renderer, this.scene, this.camera);
-      this.temporal.render(Math.min(.78, this.renderScale() * .87));
-      this.wiped = false;
+      this.temporal.render(THREE.MathUtils.clamp(this.renderScale() * .87, .62, .78));
       return;
     }
     if (this.temporal) {
       this.temporal.dispose();
       this.temporal = undefined;
     }
-    if (!preferences.economy && (mode === "smaa" || mode === "adaptive" && this.renderScale() > .86)) {
+    if (mode === "fxaa" || mode === "fsr" || mode === "cinematic") {
+      this.spatial ??= new SpatialPipeline(this.renderer, this.scene, this.camera, mode);
+      this.spatial.render(mode === "fsr" ? Math.min(.77, this.renderScale()) : 1);
+    } else if (!preferences.economy && (mode === "smaa" || mode === "adaptive" && this.renderScale() > .86)) {
       this.smaa ??= new Smaa(this.renderer);
       this.smaa.render(this.scene, this.camera);
     } else if (multisample) {
@@ -1032,7 +1090,6 @@ export class View {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
-    this.wiped = false;
   }
 
   /** Resizing wipes the canvas. Behind a panel nothing else would draw it again. */
@@ -1082,7 +1139,7 @@ export class View {
     const ground = terrainY(g, g.px, g.pz);
     const surface = floorY(g,g.px,g.pz);
     const air = Math.max(0, g.py - surface);
-    const castShadows = !preferences.economy && graphics.shadows === "directional" && this.renderScale() >= .72;
+    const castShadows = !preferences.economy && graphics.shadows !== "contact" && this.renderScale() >= .72;
     (this.playerShadow.material as THREE.MeshBasicMaterial).opacity = castShadows ? .08 : .52;
     this.playerShadow.position.set(g.px, surface + 0.07, g.pz);
     this.playerShadow.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), new THREE.Vector3(
@@ -1097,6 +1154,12 @@ export class View {
     this.sun.target.position.set(g.px, ground, g.pz);
     this.sun.target.updateMatrixWorld();
     this.sun.shadow.needsUpdate = castShadows;
+    const cascaded = castShadows && graphics.shadows === "cascaded";
+    if (cascaded) {
+      this.outerSun.position.set(sx,sy,sz).setLength(44).add(this.sun.target.position);
+      this.outerSun.updateMatrixWorld();
+    }
+    this.outerSun.shadow.needsUpdate = cascaded;
     probeStrength.value = graphics.reflections === "off" ? 0 : 1;
     this.checkpointReflection.value = g.map === "yard" && !g.inVault
       ? 1 - THREE.MathUtils.smoothstep(Math.hypot(g.px, g.pz - 12), 9, 21) : 0;
@@ -1120,6 +1183,7 @@ export class View {
     if (g.map === "yard" && !g.inVault) this.atmosphere.yard(g, this, floorState.yardLight.value);
     if (g.map === "dune") this.atmosphere.dune(g, this);
     this.actorShade.value = castShadows ? Math.min(.51, .25 + this.sun.intensity * .078) : 0;
+    this.outerShade.value = cascaded ? this.actorShade.value : 0;
     this.floor?.cull(this.frustum, this.camera.position, this.camera.getWorldDirection(this.forward), this.atmosphere.depth);
     this.atmosphere.update(this.camera, g.px, ground, g.pz, g.phase === "bossmap" && !g.inVault, effects, !preferences.economy && graphics.fog === "on");
     this.cover.update(g.px, ground, g.pz, preferences.effects && !g.inVault);
@@ -1132,8 +1196,25 @@ export class View {
     floorState.heat.value = lavaHot(g) ? 1 : g.challenge && CHALLENGE_BY_ID[g.challenge]?.lava && beat > 4 ? (beat - 4) * .55 : 0;
     this.sight.origin.copy(this.camera.position);
     this.sight.direction.subVectors(from, this.camera.position).normalize();
-    for (const {object, box} of this.scenery) this.updateVisibility(object, box, from);
-    this.props.update();
+    const backend = this.renderer.backend as typeof this.renderer.backend & { device?: GPUDevice };
+    const device = graphics.visibility === "gpu" && yard && !preferences.economy && this.antialiasMode() !== "temporal" ? backend.device : undefined;
+    if (device && this.scenery.length) {
+      this.visibility ??= new Visibility(device, this.scenery.map(item => item.box));
+      this.coverBoxes.length = 0;
+      for (const {object, box} of this.scenery) {
+        if (!(object instanceof THREE.Mesh) || !object.geometry.userData.cover?.length) continue;
+        this.updateVisibility(object, box, from);
+        if (object.visible && !object.userData.obscures) this.coverBoxes.push(...object.geometry.userData.cover);
+      }
+    }
+    const mask = device && this.visibility?.update(this.projection, this.camera.position, this.coverBoxes);
+    for (let i=0; i<this.scenery.length; i++) {
+      const {object, box} = this.scenery[i];
+      if (device && object instanceof THREE.Mesh && object.geometry.userData.cover?.length) continue;
+      if (mask && !mask[i] && !object.userData.wall) object.visible = false;
+      else this.updateVisibility(object, box, from);
+    }
+    this.props.update(this.camera.position);
     this.fill.position.set(g.px - 10, ground + 16, g.pz - 14);
 
     const live = g.enemies.filter(e => {
@@ -1150,9 +1231,9 @@ export class View {
     });
     type LiveEnemy = (typeof live)[number];
     const eligible = castShadows ? live.filter(enemy => !enemy.ally && !isGhost(enemy.kind) && enemy.kind !== "frog"
-      && (enemy.x - g.px) ** 2 + (enemy.z - g.pz) ** 2 < 5.5 ** 2) : [];
+      && (enemy.x - g.px) ** 2 + (enemy.z - g.pz) ** 2 < (cascaded ? 17 : 5.5) ** 2) : [];
     eligible.sort((a, b) => (a.x - g.px) ** 2 + (a.z - g.pz) ** 2 - (b.x - g.px) ** 2 - (b.z - g.pz) ** 2);
-    const casters = new Set(eligible.slice(0, MAX_ACTOR_SHADOWS));
+    const casters = new Set(eligible.slice(0, MAX_ACTOR_SHADOWS * (cascaded ? 2 : 1)));
     /** How brightly a hit still shows, from 1 to 0. Steady damage makes a body flicker. It never leaves one white. */
     const flashing = (e: LiveEnemy) => {
       let hit = this.struck.get(e);

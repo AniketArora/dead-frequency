@@ -203,7 +203,7 @@ function oak(b: Block) {
 }
 
 /** A ragged conifer, about 5.8 m tall. The boughs hang out of step, so no two sides match. */
-function pine(kind: number) {
+function pine(kind: number, distant = false) {
   const roll = mulberry32(kind * 97 + 5);
   const s = new Sculpt().tube(0x48352a,0,2.52,0,.045,.24,5.6,{},8);
   const needles = kind % 2 ? [0x142331,0x233541,0x334850,0x495954] : [0x192932,0x293f3c,0x394943,0x5c664f];
@@ -216,14 +216,15 @@ function pine(kind: number) {
     const x = Math.sin(angle) * spread, z = Math.cos(angle) * spread;
     const tip = y + (roll() - .55) * .67;
     s.bar(0x483730, [0,y,0], [x,tip,z], .075);
-    if (bare && i % 3) {
+    if (!distant && bare && i % 3) {
       s.bar(0x68534a, [x,tip,z], [x * 1.41,tip + .36,z * 1.41], .039);
       s.bar(0x5a4940, [x,tip,z], [x * .91,tip + .21,z * 1.31], .035);
     }
   }
   if (bare) return s;
-  for(let i=0;i<48;i++){
-    const up=i/48, angle=i*2.4+roll()*.35;
+  const boughs = distant ? 20 : 48;
+  for(let i=0;i<boughs;i++){
+    const up=i/boughs, angle=i*2.4+roll()*.35;
     const spread=(radius*(1-up)+.17)*(.69+roll()*.46);
     const y=crown+up*(5.56-crown), tip=y-spread*(.27+roll()*.35);
     const width = spread * (.32 + roll() * .16);
@@ -336,9 +337,12 @@ export function wires(a: Lamp, b: Lamp, ground: (x: number, z: number) => number
 const pineMaterial = lit.clone();
 pineMaterial.side = THREE.DoubleSide;
 const pines: THREE.BufferGeometry[] = [];
+const farPines: THREE.BufferGeometry[] = [];
 export function conifer(i: number): THREE.Mesh {
   const kind = i % 8;
-  return new THREE.Mesh(pines[kind] ??= pine(kind).build(1.6), pineMaterial);
+  const tree = new THREE.Mesh(pines[kind] ??= pine(kind).build(1.6), pineMaterial);
+  tree.userData.distant = farPines[kind] ??= pine(kind, true).build(1.6);
+  return tree;
 }
 export const CONIFER_HEIGHT = 5.8;
 

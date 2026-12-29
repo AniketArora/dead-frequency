@@ -13,7 +13,8 @@ export class AdaptiveResolution {
   private slow = 0;
   private quick = 0;
 
-  sample(ms: number, economy: boolean) {
+  sample(ms: number, economy: boolean, gpuMs = 0) {
+    if (gpuMs > 0) ms = Math.max(ms, gpuMs * 1.25);
     if (ms > (economy ? 42 : 22)) this.slow++;
     if (ms < (economy ? 35 : 18)) this.quick++;
     if (++this.frames % 8) return false;

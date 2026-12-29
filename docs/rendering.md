@@ -52,11 +52,27 @@ Compare `?aa=native` and `?aa=smaa` from the same camera at the same internal re
 | Asphalt holds rain on flat ground as runoff travels down slopes. Local ripple normals bend wet highlights. | Look up the station ramp as a storm starts and clears. |
 | GPU steam sprites sample scene depth and fade where they intersect geometry. | Look at the breached vat and the two cooling stacks with Combat effects on. |
 | High adds a live, low-resolution reflection in one puddle on the checkpoint approach. | Compare **Probe** and **Live puddle** under **Settings → Graphics**. |
-| Temporal upscale uses jittered low-resolution frames and motion vectors. Animated crowd instances, steam, and bright flashes favor the current frame to reduce trails. | Select **Temporal upscale** and pan across the dish, then turn through a wave. |
+| Temporal upscale uses jittered low-resolution frames and motion vectors. Animated crowd instances, steam, and bright flashes favor the current frame to reduce trails. | Select **Temporal + sharpen** and pan across the dish, then turn through a wave. |
 
 **Settings → Graphics** saves the preset and individual controls. Balanced is the default. High uses full render resolution, SMAA, and the live puddle. Performance uses 75% resolution, contact shadows and adaptive antialiasing so it skips multisampling at that scale. Battery saver overrides the extra rendering passes for the duration of the setting. The presets and temporal mode need sustained frame-pacing and trail checks on physical phones.
 
 Full resolution matches the display pixel density. The Adaptive and 75% settings use a lower pixel budget, and Battery saver applies its own limit. Temporal upscale still draws the scene at a lower internal resolution and reconstructs it at the output size. SMAA and Native draw the scene at the selected output size. Anisotropic filtering retains more terrain detail at shallow viewing angles, with the highest setting in Full. At minimum Adaptive resolution, terrain uses standard filtering to reduce texture sampling cost. Distant haze and the low-resolution puddle reflection retain their softer appearance.
+
+### Desktop rendering options
+
+Keep **Balanced** as a baseline. To compare the following modes, keep the same map, camera path and render resolution. Watch fence wires during a turn, the flash around a hit, and silhouettes against the sky.
+
+| Setting | What to expect |
+| --- | --- |
+| FXAA | A single edge smoothing pass. Fine texture detail may soften. |
+| FSR 1 + FXAA | FXAA smooths the smaller scene before FSR 1 reconstructs edges and sharpens the image. Try this when GPU shading time limits performance. The extra passes cost time on their own. |
+| Temporal + sharpen | Reconstructs from motion and history, then limits sharpening to the surrounding color range. Look for trails on fast-moving enemies. |
+| Ultra | Uses adaptive resolution, FXAA, half-resolution ambient occlusion, bloom, color grading and the live puddle. Two overlapping shadow maps follow the operator and cover up to 24 nearby enemies while the render scale allows directional shadows. |
+| WebGPU Hi-Z | Tests stationary Station 07 scenery against a two-level depth hierarchy built from solid cover. Until a matching result arrives, the renderer uses CPU frustum checks. WebGL, temporal jitter, other maps and battery saver use the CPU path. |
+
+Adaptive resolution samples GPU time asynchronously when the device supports it and always monitors frame intervals. Static contact shading is baked into terrain vertices during map loading. Distant trees and facility details use simpler geometry. The swarm keeps its shared vertex animation textures and instanced batches.
+
+Terrain loads mipmapped KTX2 on compatible hardware. WebP remains available if compression, workers or the transcoder are unavailable. After changing a runtime terrain WebP, regenerate the compressed files with [pack-terrain.sh](../scripts/pack-terrain.sh).
 
 ### Sustained phone check
 

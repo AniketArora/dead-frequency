@@ -2,8 +2,9 @@ import { readStored, writeStored } from "./storage";
 
 export const graphicsControls = {
   resolution: { label: "Render resolution", values: { adaptive: "Adaptive", full: "Full", reduced: "75%" } },
-  aa: { label: "Antialiasing", values: { adaptive: "Adaptive", native: "Native", smaa: "SMAA", temporal: "Temporal upscale" } },
-  shadows: { label: "Actor shadows", values: { contact: "Contact", directional: "Directional" } },
+  aa: { label: "Antialiasing", values: { adaptive: "Adaptive", native: "Native", smaa: "SMAA", temporal: "Temporal + sharpen", fsr: "FSR 1 + FXAA", fxaa: "FXAA", cinematic: "FXAA + AO + bloom" } },
+  shadows: { label: "Actor shadows", values: { contact: "Contact", directional: "Directional", cascaded: "Cascaded" } },
+  visibility: { label: "Scenery culling", values: { cpu: "Standard", gpu: "WebGPU Hi-Z" } },
   fog: { label: "Local fog", values: { off: "Off", on: "On" } },
   reflections: { label: "Reflections", values: { off: "Off", probe: "Probe", planar: "Live puddle" } },
 } as const;
@@ -11,9 +12,10 @@ export type GraphicsControl = keyof typeof graphicsControls;
 type Graphics = { [K in GraphicsControl]: keyof typeof graphicsControls[K]["values"] };
 export const graphicsKeys = Object.keys(graphicsControls) as GraphicsControl[];
 export const presets = {
-  performance: { resolution: "reduced", aa: "adaptive", shadows: "contact", fog: "off", reflections: "off" },
-  balanced: { resolution: "adaptive", aa: "adaptive", shadows: "directional", fog: "on", reflections: "probe" },
-  high: { resolution: "full", aa: "smaa", shadows: "directional", fog: "on", reflections: "planar" },
+  performance: { visibility: "cpu", resolution: "reduced", aa: "adaptive", shadows: "contact", fog: "off", reflections: "off" },
+  balanced: { visibility: "cpu", resolution: "adaptive", aa: "adaptive", shadows: "directional", fog: "on", reflections: "probe" },
+  ultra: { visibility: "gpu", resolution: "adaptive", aa: "cinematic", shadows: "cascaded", fog: "on", reflections: "planar" },
+  high: { visibility: "cpu", resolution: "full", aa: "smaa", shadows: "directional", fog: "on", reflections: "planar" },
 } satisfies Record<string, Graphics>;
 export type GraphicsPreset = keyof typeof presets;
 export const graphics: Graphics = { ...presets.balanced };

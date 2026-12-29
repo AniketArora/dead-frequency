@@ -15,7 +15,7 @@ const dialRow = (key: Dial) => {
 export const settingsRows = () => `<div class="settings">${dialKeys.map(dialRow).join("")}
   ${optionKeys.map((key) => `<button data-option="${key}">${options[key]}<b></b></button>`).join("")}</div>
   <details class="graphics"><summary>Graphics</summary><div class="settings">
-    <label>Quality preset <select data-graphics-preset><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High</option><option value="custom" disabled>Custom</option></select></label>
+    <label>Quality preset <select data-graphics-preset><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High</option><option value="ultra">Ultra</option><option value="custom" disabled>Custom</option></select></label>
     ${graphicsKeys.map(key => `<label>${graphicsControls[key].label}<select data-graphics="${key}">
       ${Object.entries(graphicsControls[key].values).map(([id, name]) => `<option value="${id}">${name}</option>`).join("")}
     </select></label>`).join("")}

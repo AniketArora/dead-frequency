@@ -49,7 +49,7 @@ export function shipped(read: (file: string) => Uint8Array): Set<string> {
     return images.flatMap(({ uri }) => (uri ? [`/models/${uri}`] : []));
   });
   const ground = kits.flatMap((kit) => kit.ground).map(groundFile);
-  return new Set([TITLE_ART, THEME, DISTANT_WALKER, ...models, ...pictures, ...ground, ...PORTRAITS.map(portraitFile)]);
+  return new Set([TITLE_ART, THEME, DISTANT_WALKER, ...models, ...pictures, ...ground, ...ground.map(file => file.replace(".webp", ".ktx2")), ...PORTRAITS.map(portraitFile)]);
 }
 
 /** The clip each kind of body walks with. */

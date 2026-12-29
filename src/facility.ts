@@ -150,12 +150,28 @@ function buildFacility(b: Block) {
         uv.setXY(i,.01+.9*uv.getX(i),.77+.22*uv.getY(i));
       }
     }
+    // Only the interior shared by all four terrain-adjusted corners can occlude.
+    if (g instanceof THREE.BoxGeometry && g.userData.axisAligned && (b.kind === "wall" || b.kind === "cargo" || b.kind === "freight")) {
+      g.computeBoundingBox();
+      const bounds = g.boundingBox!.clone();
+      let top = Infinity, bottom = -Infinity;
+      for (let i=0; i<p.count; i++) {
+        if (n.getY(i) > .99) top = Math.min(top,p.getY(i));
+        if (n.getY(i) < -.99) bottom = Math.max(bottom,p.getY(i));
+      }
+      bounds.min.y = bottom;
+      bounds.max.y = top;
+      const size = bounds.getSize(new THREE.Vector3());
+      if (size.y > 1 && Math.min(size.x,size.z) > .5 && Math.max(size.x,size.z) > 2) g.userData.cover = bounds;
+    }
     g.setAttribute("trim", trim);
     g.setAttribute("color",rgb);
     parts.push(g);
   }
   function box(tint:number,x:number,y:number,z:number,w:number,h:number,d:number,angle=0) {
-    put(new THREE.BoxGeometry(w,h,d).rotateZ(angle).translate(x,y,z),tint);
+    const box = new THREE.BoxGeometry(w,h,d).rotateZ(angle).translate(x,y,z);
+    box.userData.axisAligned = !angle;
+    put(box,tint);
   }
   function cylinder(tint:number,x:number,y:number,z:number,r:number,h:number,horizontal=false) {
     put(new THREE.CylinderGeometry(r,r,h,12).rotateZ(horizontal ? Math.PI/2 : 0).translate(x,y,z),tint);
@@ -462,7 +478,7 @@ function buildFacility(b: Block) {
   if (b.kind === "wall" && b.z === 12) {
     if (b.x < 0) return [];
     gate(-b.x);
-    return [mergeGeometries(parts)];
+    return [mergeFacility(parts)];
   }
   if (b.kind==="cargo" || b.kind==="freight") freight();
   else if (b.kind==="wall") wall();
@@ -478,17 +494,33 @@ function buildFacility(b: Block) {
       box(gold,s*.85,1.33,-1.32,.78,.08,.08);
     }
   }
-  const result = [mergeGeometries(parts)];
+  const result = [mergeFacility(parts)];
   if (b.kind === "wall" && b.x > 0 && b.z === -12) {
     parts.length = 0;
     gate(-b.x);
-    result.push(mergeGeometries(parts));
+    result.push(mergeFacility(parts));
   }
   const crossingIndex = stations.findIndex(s=>s.x+11===b.x && s.z===b.z);
   if (crossingIndex >= 0 && b.z!==-124) {
     parts.length=0;
     crossing(6+crossingIndex);
-    result.push(mergeGeometries(parts));
+    result.push(mergeFacility(parts));
   }
   return result;
+}
+
+// Keep whole fittings together so distant walls never lose individual faces.
+function mergeFacility(parts: THREE.BufferGeometry[]) {
+  const solid: THREE.BufferGeometry[] = [], detail: THREE.BufferGeometry[] = [];
+  for (const part of parts) {
+    part.computeBoundingSphere();
+    (part.boundingSphere!.radius < .33 ? detail : solid).push(part);
+  }
+  const geometry = mergeGeometries([...solid, ...detail]);
+  geometry.userData.cover = solid.flatMap(part => part.userData.cover ?? []);
+  if (solid.length && detail.length) {
+    geometry.userData.distantCount = solid.reduce((count, part) =>
+      count + (part.index?.count ?? part.attributes.position.count), 0);
+  }
+  return geometry;
 }

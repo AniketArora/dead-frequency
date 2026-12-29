@@ -29,3 +29,11 @@ test("large displays scale below the pixel budget without double-scaling tempora
   assert.equal(pixelRatio(1920, 1080, 2, "full", .62, false, false), 2);
   assert.equal(pixelRatio(1280, 720, 1, "reduced", .62, false, false), .75);
 });
+
+test("adaptive rendering responds to GPU pressure when presentation still looks smooth", () => {
+  const scale = new AdaptiveResolution();
+  for (let i=0; i<8; i++) scale.sample(16, false, 20);
+  assert.equal(scale.scale, .85);
+  for (let i=0; i<152; i++) scale.sample(16, false, 12);
+  assert.ok(scale.scale > .85);
+});

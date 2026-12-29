@@ -261,7 +261,7 @@ export class AnimatedCrowd {
     this.far = indices ? batch(geometry,material,indices) : this.near;
     this.faded = batch(geometry,crowdMaterial(map,poses,.36,rim,wears));
     this.faded.mesh.renderOrder = .5;
-    this.caster = batch(geometry,material,indices,MAX_ACTOR_SHADOWS);
+    this.caster = batch(geometry,material,indices,MAX_ACTOR_SHADOWS * 2);
     this.caster.mesh.castShadow = true;
     this.caster.mesh.layers.set(ACTOR_SHADOW_LAYER);
     this.batches = indices ? [this.near,this.far,this.faded,this.caster] : [this.near,this.faded,this.caster];
@@ -300,7 +300,7 @@ export class AnimatedCrowd {
     const frame = wear*WEAR + action*frames + (progress === undefined ? phase*frames : Math.min(1,Math.max(0,progress))*(frames-1));
     silhouette.setXY(mesh.count, shoulders, this.fit / 1.82);
     walk.setXYZW(mesh.count++, light.r,light.g,light.b,frame);
-    if (casts && this.caster.mesh.count < MAX_ACTOR_SHADOWS) {
+    if (casts && this.caster.mesh.count < this.caster.mesh.instanceMatrix.count) {
       const index = this.caster.mesh.count++;
       this.caster.mesh.setMatrixAt(index, t.matrix);
       this.caster.walk.setXYZW(index, 0, 0, 0, frame);

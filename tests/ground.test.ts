@@ -138,3 +138,17 @@ test("the Burn Grid floor burns out to the rim", () => {
   assert.ok(wait(5.2) > 3, "standing at the rim was safe while the floor burned");
   assert.ok(wait(1) <= 0, "the floor should be cool between burns");
 });
+
+test("baked contact shade stays local and overlapping cover cannot black out the floor", () => {
+  const floor = new GroundMesh(20,()=>0);
+  const positions = floor.geometry.attributes.position;
+  const colors = new Float32Array(positions.count*3).fill(1);
+  const wall = {kind:"wall" as const, x:0, z:0, width:4, depth:1};
+  floor.bakeOcclusion([wall,wall],colors);
+  for (let i=0; i<positions.count; i++) {
+    const r = Math.hypot(positions.getX(i),positions.getZ(i));
+    if (r===0) assert.ok(Math.abs(colors[3*i]-.76)<1e-5);
+    if (r>7) assert.equal(colors[3*i],1);
+  }
+  floor.geometry.dispose();
+});

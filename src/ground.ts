@@ -12,7 +12,7 @@ import { far, LOOKS } from "./atmosphere";
 import { FINAL_RING } from "./sim/game";
 import { trails } from "./sim/trails";
 import { yardTrails } from "./sim/yard-trails";
-import { GROUND_CELL, arenaRadius, serviceRoad, stations } from "./sim/yard";
+import { type Block, GROUND_CELL, arenaRadius, serviceRoad, stations } from "./sim/yard";
 
 /** Side of one culling chunk, in metres. */
 export const CHUNK = 16;
@@ -28,6 +28,7 @@ type Chunk = { box: THREE.Box3; start: number };
 export class GroundMesh {
   readonly geometry = new THREE.BufferGeometry();
   readonly chunks: Chunk[] = [];
+  private vertices: (i: number, j: number) => number;
   private rows: Uint16Array | Uint32Array;
   private seen: number[] = [];
   private next: number[] = [];
@@ -44,6 +45,10 @@ export class GroundMesh {
     for (let i = 0; i < wide; i++) for (let j = 0; j < wide; j++) heights[i * wide + j] = height(at(i - 1), at(j - 1));
 
     const ids = new Int32Array(side * side).fill(-1);
+    this.vertices = (i, j) => {
+      const a = i + reach * STEPS, b = j + reach * STEPS;
+      return a < 0 || a >= side || b < 0 || b >= side ? -1 : ids[a * side + b];
+    };
     const position: number[] = [], normal: number[] = [], uv: number[] = [], index: number[] = [];
     const n = new THREE.Vector3();
     const vertex = (i: number, j: number) => {
@@ -80,6 +85,27 @@ export class GroundMesh {
     geometry.index!.setUsage(THREE.DynamicDrawUsage);
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius * 2);
     this.seen = this.chunks.map((_, i) => i);
+  }
+
+  /** Bake soft contact darkening around solid cover into the vertex lighting once per map. */
+  bakeOcclusion(blocks: readonly Block[], colors: Float32Array) {
+    const shade = new Float32Array(colors.length / 3);
+    for (const { x, z, width, depth, kind } of blocks) {
+      if (kind === "arch" || kind === "fence") continue;
+      const w = width / 2, d = depth / 2;
+      for (let i = Math.ceil((x-w-3)/CELL); i <= (x+w+3)/CELL; i++) {
+        for (let j = Math.ceil((z-d-3)/CELL); j <= (z+d+3)/CELL; j++) {
+          const id = this.vertices(i, j);
+          if (id < 0) continue;
+          const dx = Math.max(0, Math.abs(i*CELL-x)-w), dz = Math.max(0, Math.abs(j*CELL-z)-d);
+          shade[id] = Math.max(shade[id], .24 * Math.exp(-.6 * (dx*dx + dz*dz)));
+        }
+      }
+    }
+    for (let i = 0; i < shade.length; i++) {
+      if (!shade[i]) continue;
+      for (let c = 0; c < 3; c++) colors[i*3+c] *= 1-shade[i];
+    }
   }
 
   /**
