@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as THREE from "three";
 import { bodyOf, bulkOf, CORE, GAITS, KIT, VARIANTS, wraithLight } from "../src/assets.ts";
 import { BUILT, walker, wraith } from "../src/bodies.ts";
-import { WEAR } from "../src/crowd.ts";
+import { samplePoses, WEAR } from "../src/crowd.ts";
 import { MAPS, STAGE_EVENTS, SWARM_GHOSTS } from "../src/data/maps.ts";
 import { GEAR, outfitOf, OUTFITS, type OutfitId } from "../src/outfits.ts";
 
@@ -128,4 +128,68 @@ test("walker mutations change the silhouette and shed small fittings at distance
   crowd.end();
   assert.ok(widths.size>=8 && heights.size>=8);
   assert.ok(far.geometry.index!.count<near.geometry.index!.count*.8);
+});
+
+test("walker batches submit only the gear worn in that pass and reuse unchanged indices", () => {
+  const parent = new THREE.Group();
+  const crowd = walker(parent, rig(), new THREE.AnimationClip("still", 1, []), new Uint16Array([0,1,2]));
+  const [near, far, faded, shadow] = parent.children as THREE.InstancedMesh[];
+  function gear(mesh: THREE.InstancedMesh) {
+    const {index, attributes, drawRange} = mesh.geometry;
+    const pieces = new Set<number>();
+    assert.ok(drawRange.count > 0 && drawRange.count <= index!.count);
+    for (let i=0; i<drawRange.count; i++) {
+      const id = -1-attributes.uv.getX(index!.getX(i));
+      if (id > 0) pieces.add(id);
+    }
+    return pieces;
+  }
+  function add(name: OutfitId, detailed = true, fades = false, casts = false) {
+    crowd.add(0,0,0,0,1,new THREE.Color(),0,1,detailed,fades,0,1,0,0,names.indexOf(name),casts);
+  }
+  crowd.begin();
+  add("infantry", true, false, true);
+  add("docker");
+  add("runner", false);
+  add("ghoul", true, true);
+  crowd.end();
+  assert.deepEqual(gear(near), new Set([GEAR.helmet, GEAR.hardhat]));
+  assert.deepEqual(gear(far), new Set([GEAR.hood]));
+  assert.deepEqual(gear(faded), new Set([GEAR.ribs]));
+  assert.deepEqual(gear(shadow), new Set([GEAR.helmet]));
+  const version = near.geometry.index!.version;
+  crowd.begin();
+  add("docker");
+  add("infantry");
+  crowd.end();
+  assert.equal(near.geometry.index!.version, version);
+  assert.equal(shadow.visible, false);
+  crowd.begin();
+  add("runner");
+  crowd.end();
+  assert.deepEqual(gear(near), new Set([GEAR.hood]));
+  assert.ok(near.geometry.index!.version > version);
+});
+
+test("the filtered animation atlas wraps each clip independently and keeps the feet grounded", () => {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1,2,1));
+  const clips = [0,5].map(x => new THREE.AnimationClip(String(x), 1, [
+    new THREE.NumberKeyframeTrack(".position[x]", [0,1], [x,x+1]),
+  ]));
+  const poses = samplePoses(mesh,[mesh],clips);
+  assert.equal(poses.type, THREE.HalfFloatType);
+  assert.equal(poses.minFilter, THREE.LinearFilter);
+  assert.equal(poses.magFilter, THREE.LinearFilter);
+  const {width,height,data} = poses.image;
+  assert.equal(height,100);
+  const row = (n: number) => data.slice(n*width*4,(n+1)*width*4);
+  for (const first of [0,25,50,75]) assert.deepEqual(row(first),row(first+24));
+  const read = THREE.DataUtils.fromHalfFloat;
+  assert.equal(read(row(25)[0])-read(row(0)[0]),5);
+  assert.equal(read(row(12)[0])-read(row(0)[0]),.5);
+  const feet = Array.from({length:width},(_,i) => read(row(0)[4*i+1]));
+  assert.equal(Math.min(...feet),0);
+  assert.equal(Math.max(...feet),2);
+  assert.equal(read(row(50)[0]),1);
+  poses.dispose();
 });

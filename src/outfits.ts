@@ -53,6 +53,7 @@ const proportions:Partial<Record<OutfitId,number[]>> = {
   mourner:[.85,1.09,.94,.025], sexton:[1.12,.95,1.1,-.068], sleeper:[.93,.97,.95,.05],
 };
 export const walkerShapes=ids.map(id=>proportions[id] ?? [1,1,1,0]);
+export const walkerGear = Object.values<Outfit>(OUTFITS).map(o => GEAR[o.gear ?? "none"]);
 const STREET: OutfitId[] = ["infantry", "docker", "lodger", "infantry", "orderly", "drifter"];
 const BURIED: OutfitId[] = ["mourner", "sexton", "sleeper", "mourner"];
 const KINDS: Record<string, OutfitId> = {
@@ -77,11 +78,22 @@ const wardrobe = () => uniformArray(Object.values(OUTFITS as Record<string, Outf
 
 const WAIST = .945, COLLAR = 1.505;
 
-/** Smooth noise from 0 to 1, one roll per unit square. */
+// Filter the cloth grain at distance so subpixel threads fade instead of sparkling.
+const grainSize = 256;
+const grain = new Uint8Array(grainSize * grainSize);
+for (let i=0; i<grain.length; i++) {
+  const roll = Math.sin((i % grainSize)*12.9898 + Math.floor(i/grainSize)*78.233)*43758.5453;
+  grain[i] = Math.floor((roll-Math.floor(roll))*256);
+}
+const clothGrain = new THREE.DataTexture(grain,grainSize,grainSize,THREE.RedFormat);
+clothGrain.wrapS = clothGrain.wrapT = THREE.RepeatWrapping;
+clothGrain.magFilter = THREE.LinearFilter;
+clothGrain.minFilter = THREE.LinearMipmapLinearFilter;
+clothGrain.generateMipmaps = true;
+clothGrain.needsUpdate = true;
+
 function blot(at: Node<"vec2">) {
-  const cell = at.floor(), f = at.fract(), ease = f.mul(f).mul(f.mul(-2).add(3));
-  const roll = (x: number, y: number) => cell.add(vec2(x, y)).dot(vec2(12.9898, 78.233)).sin().mul(43758.5453).fract();
-  return mix(mix(roll(0, 0), roll(1, 0), ease.x), mix(roll(0, 1), roll(1, 1), ease.x), ease.y);
+  return texture(clothGrain, at.add(.5).div(grainSize)).r;
 }
 
 /**

@@ -1,19 +1,24 @@
 import * as THREE from "three";
 import { MeshLambertNodeMaterial, type NodeBuilder } from "three/webgpu";
-import { texture, uv, vec2, vec3, vec4, abs, attribute, diffuseColor, ivec2, luminance, mix, mrt, normalLocal, normalView, positionLocal, positionViewDirection, select, smoothstep, step, textureLoad, uniform, varying, vertexIndex } from "three/tsl";
+import { float, texture, uv, vec2, vec3, vec4, abs, attribute, diffuseColor, luminance, mix, mrt, normalLocal, normalView, positionLocal, positionViewDirection, select, smoothstep, step, uniform, varying, vertexIndex } from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { GEAR, outfit, walkerShapes } from "./outfits";
+import { GEAR, outfit, walkerGear, walkerShapes } from "./outfits";
 
 const frames = 24;
 const capacity = 640;
 /** One number carries both the pose and the outfit. Poses stay below this. */
 export const WEAR = 256;
 
-// Two rows per pose, one for positions and one for normals. A shared walk
-// cycle lets the vertex shader interpolate different phases in a single draw.
-function samplePoses(body: THREE.Object3D, parts: THREE.Mesh[], clips: THREE.AnimationClip[]) {
+// Position rows occupy the top half, normals the bottom. Repeat the first
+// pose after each clip so linear filtering wraps within that animation.
+const rowsPerClip = frames + 1;
+export function samplePoses(body: THREE.Object3D, parts: THREE.Mesh[], clips: THREE.AnimationClip[]) {
   const count = parts.reduce((n, part) => n + part.geometry.attributes.position.count, 0);
-  const pixels = new Float32Array(count * frames * 8 * clips.length);
+  const rows = rowsPerClip * clips.length;
+  const stride = count * 4;
+  const pixels = new Uint16Array(stride * rows * 2);
+  const heights = new Float32Array(count);
+  const half = THREE.DataUtils.toHalfFloat;
   const point = new THREE.Vector3();
   const normal = new THREE.Vector4();
   const normalMatrix = new THREE.Matrix3();
@@ -24,7 +29,7 @@ function samplePoses(body: THREE.Object3D, parts: THREE.Mesh[], clips: THREE.Ani
     for (let frame = 0; frame < frames; frame++) {
       mixer.setTime(clip.duration * frame / frames);
       body.updateMatrixWorld(true);
-      const start = (frame + index*frames) * count * 8;
+      const start = (frame + index * rowsPerClip) * stride;
       let floor = Infinity;
       let offset = start;
       for (const part of parts) {
@@ -32,19 +37,29 @@ function samplePoses(body: THREE.Object3D, parts: THREE.Mesh[], clips: THREE.Ani
         normalMatrix.getNormalMatrix(part.matrixWorld);
         for (let i = 0; i < normals.count; i++) {
           part.getVertexPosition(i,point).applyMatrix4(part.matrixWorld);
-          point.toArray(pixels,offset);
+          pixels[offset] = half(point.x);
+          heights[(offset-start)/4] = point.y;
+          pixels[offset+2] = half(point.z);
           floor = Math.min(floor,point.y);
           normal.set(normals.getX(i),normals.getY(i),normals.getZ(i),0);
           if (part instanceof THREE.SkinnedMesh) part.applyBoneTransform(i,normal);
-          direction.set(normal.x,normal.y,normal.z).applyNormalMatrix(normalMatrix).toArray(pixels,offset + count*4);
+          direction.set(normal.x,normal.y,normal.z).applyNormalMatrix(normalMatrix);
+          const row = offset + rows * stride;
+          pixels[row] = half(direction.x);
+          pixels[row+1] = half(direction.y);
+          pixels[row+2] = half(direction.z);
           offset += 4;
         }
       }
-      for (let i = 0; i < count; i++) pixels[start + 4*i + 1] -= floor;
+      for (let i = 0; i < count; i++) pixels[start + 4*i + 1] = half(heights[i] - floor);
+    }
+    for (const first of [index * rowsPerClip, index * rowsPerClip + rows]) {
+      pixels.copyWithin((first + frames) * stride, first * stride, (first + 1) * stride);
     }
     mixer.stopAllAction();
   }
-  const poses = new THREE.DataTexture(pixels,count,frames*2*clips.length,THREE.RGBAFormat,THREE.FloatType);
+  const poses = new THREE.DataTexture(pixels,count,rows*2,THREE.RGBAFormat,THREE.HalfFloatType);
+  poses.minFilter = poses.magFilter = THREE.LinearFilter;
   poses.needsUpdate = true;
   return poses;
 }
@@ -84,13 +99,12 @@ function crowdGeometry(parts: THREE.Mesh[], name: string) {
 
 function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opacity: number, rim: THREE.Vector3, wears: boolean) {
   const walk = attribute("walk", "vec4");
-  const worn = walk.w.div(WEAR).floor(), frame = walk.w.floor().sub(worn.mul(WEAR));
-  const pose = (row: number) => {
-    const current = frame.mul(2).add(row);
-    const next = frame.add(1).mod(frames).add(frame.div(frames).floor().mul(frames)).mul(2).add(row);
-    return mix(textureLoad(poses, ivec2(vertexIndex.toInt(), current.toInt())).xyz,
-      textureLoad(poses, ivec2(vertexIndex.toInt(), next.toInt())).xyz, walk.w.fract());
-  };
+  const worn = walk.w.div(WEAR).floor();
+  const frame = walk.w.sub(worn.mul(WEAR));
+  const row = frame.add(frame.div(frames).floor()).add(.5);
+  const x = vertexIndex.toFloat().add(.5).div(poses.image.width);
+  const y = row.div(poses.image.height);
+  const pose = (offset: number) => texture(poses, vec2(x, y.add(offset))).level(float(0)).xyz;
   const clothes = map && wears ? outfit(map, varying(worn)) : null;
   // Fittings carry a texture coordinate below zero: -1 is always on, and each step below that is one piece of headgear.
   const piece = uv().x.negate().sub(1);
@@ -103,7 +117,7 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
       const shoulders = smoothstep(.48, .74, height).mul(smoothstep(.83, 1.03, height).oneMinus());
       body.x.mulAssign(shoulders.mul(look.x).add(1));
       positionLocal.assign(clothes ? select(piece.lessThan(.5).or(abs(piece.sub(clothes.gear)).lessThan(.5)), body, vec3(0)) : body);
-      normalLocal.assign(pose(1));
+      normalLocal.assign(pose(.5));
       return super.setupPosition(builder);
     }
   }
@@ -120,7 +134,7 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
   // An elite's colour gathers at its outline, so the body keeps its detail. A hit or a tell is bright enough to reach the
   // rest of it, and even that brightens its own colours instead of painting over them.
   const fill = smoothstep(.12, .5, luminance(walk.rgb)).mul(diffuseColor.rgb.mul(.8).add(.04)).add(.09);
-  const light = walk.rgb.mul(edge.mul(edge).mul(1.7).add(fill)).add(uniform(rim).mul(wears ? skin.mul(.7).add(.3) : 1).mul(edge.pow(3).add(step(.43,edge).mul(.045))));
+  const light = walk.rgb.mul(edge.mul(edge).mul(1.7).add(fill)).add(uniform(rim).mul(wears ? skin.mul(.7).add(.3) : 1).mul(edge.pow(3).add(smoothstep(.36,.5,edge).mul(.045))));
   material.emissiveNode = clothes ? light.add(clothes.glow.mul(skin)) : light;
   return material;
 }
@@ -128,7 +142,34 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
 export const ACTOR_SHADOW_LAYER = 1;
 export const MAX_ACTOR_SHADOWS = 12;
 
-function batch(source: THREE.BufferGeometry, material: THREE.Material, indices?: Uint16Array, limit = capacity) {
+// Keep the shared pose atlas intact. Only the triangle list changes when an
+// outfit enters or leaves this batch, including independent fade and shadow passes.
+function gearFilter(geometry: THREE.BufferGeometry) {
+  const index = geometry.index!.clone().setUsage(THREE.DynamicDrawUsage);
+  const uv = geometry.attributes.uv;
+  const groups = Array.from({length: Object.keys(GEAR).length}, () => [] as number[]);
+  for (let i=0; i<index.count; i+=3) {
+    const gear = Math.max(0, -1-uv.getX(index.getX(i)));
+    groups[gear].push(index.getX(i),index.getX(i+1),index.getX(i+2));
+  }
+  geometry.setIndex(index);
+  index.array.set(groups[0]);
+  let previous = -1;
+  return (mask: number) => {
+    if (mask === previous) return;
+    previous = mask;
+    let count = groups[0].length;
+    for (let gear=1; gear<groups.length; gear++) {
+      if (!(mask & (1 << gear))) continue;
+      index.array.set(groups[gear], count);
+      count += groups[gear].length;
+    }
+    geometry.setDrawRange(0, count);
+    index.needsUpdate = true;
+  };
+}
+
+function batch(source: THREE.BufferGeometry, material: THREE.Material, filterGear: boolean, indices?: Uint16Array, limit = capacity) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position",source.attributes.position);
   geo.setAttribute("normal",source.attributes.normal);
@@ -143,7 +184,7 @@ function batch(source: THREE.BufferGeometry, material: THREE.Material, indices?:
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
   mesh.count = 0;
-  return { mesh, walk, silhouette };
+  return { mesh, walk, silhouette, gear: 0, filter: filterGear ? gearFilter(geo) : undefined };
 }
 
 export type Plate = (joint: string, geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, glow?: number, gear?: keyof typeof GEAR) => void;
@@ -229,6 +270,7 @@ export class AnimatedCrowd {
     const fitted = CLOTHED.has(name) && parts.length > 1;
     if (indices && fitted) parts.sort((a,b)=>Number(b instanceof THREE.SkinnedMesh)-Number(a instanceof THREE.SkinnedMesh));
     const geometry = crowdGeometry(parts,name);
+    const filterGear = this.walker && fitted;
     if (indices && fitted) {
       // Keep silhouette pieces at range. Tiny fittings like teeth and fingers disappear first.
       const equipment:number[]=[];
@@ -257,11 +299,11 @@ export class AnimatedCrowd {
     // Each wraith brings a light of its own.
     const rim = name === "ghost" ? new THREE.Vector3() : new THREE.Vector3(.58,.095,.028), wears = CLOTHED.has(name);
     const material = crowdMaterial(map,poses,1,rim,wears);
-    this.near = batch(geometry,material);
-    this.far = indices ? batch(geometry,material,indices) : this.near;
-    this.faded = batch(geometry,crowdMaterial(map,poses,.36,rim,wears));
+    this.near = batch(geometry,material,filterGear);
+    this.far = indices ? batch(geometry,material,filterGear,indices) : this.near;
+    this.faded = batch(geometry,crowdMaterial(map,poses,.36,rim,wears),filterGear);
     this.faded.mesh.renderOrder = .5;
-    this.caster = batch(geometry,material,indices,MAX_ACTOR_SHADOWS * 2);
+    this.caster = batch(geometry,material,filterGear,indices,MAX_ACTOR_SHADOWS * 2);
     this.caster.mesh.castShadow = true;
     this.caster.mesh.layers.set(ACTOR_SHADOW_LAYER);
     this.batches = indices ? [this.near,this.far,this.faded,this.caster] : [this.near,this.faded,this.caster];
@@ -276,14 +318,19 @@ export class AnimatedCrowd {
   }
 
   begin() {
-    for (const {mesh} of this.batches) mesh.count = 0;
+    for (const batch of this.batches) {
+      batch.mesh.count = 0;
+      batch.gear = 0;
+    }
   }
 
   /** `wear` is an outfit from `outfitOf`. Bodies without clothes ignore it. */
   add(x: number, y: number, z: number, yaw: number, scale: number, light: THREE.Color,
       seconds: number, id: number, detailed: boolean, fades: boolean, tilt = 0, build = 1, action = 0, progress?: number, wear = 0, casts = false, shoulders = 0, roll = 0) {
-    const {mesh,walk,silhouette} = fades ? this.faded : detailed ? this.near : this.far;
+    const batch = fades ? this.faded : detailed ? this.near : this.far;
+    const {mesh,walk,silhouette} = batch;
     if (mesh.count === capacity) return;
+    if (batch.filter) batch.gear |= 1 << walkerGear[wear];
     const t = this.transform;
     t.position.set(x,y,z);
     t.rotation.set(tilt,yaw,roll,"YXZ");
@@ -301,6 +348,7 @@ export class AnimatedCrowd {
     silhouette.setXY(mesh.count, shoulders, this.fit / 1.82);
     walk.setXYZW(mesh.count++, light.r,light.g,light.b,frame);
     if (casts && this.caster.mesh.count < this.caster.mesh.instanceMatrix.count) {
+      if (this.caster.filter) this.caster.gear |= 1 << walkerGear[wear];
       const index = this.caster.mesh.count++;
       this.caster.mesh.setMatrixAt(index, t.matrix);
       this.caster.walk.setXYZW(index, 0, 0, 0, frame);
@@ -309,9 +357,10 @@ export class AnimatedCrowd {
   }
 
   end() {
-    for (const {mesh,walk,silhouette} of this.batches) {
+    for (const {mesh,walk,silhouette,filter,gear} of this.batches) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
+      filter?.(gear);
       for (const attr of [mesh.instanceMatrix,walk,silhouette]) {
         attr.clearUpdateRanges();
         attr.addUpdateRange(0,mesh.count*attr.itemSize);
