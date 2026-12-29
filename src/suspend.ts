@@ -4,6 +4,7 @@ import { TOME_BY_ID } from "./data/tomes";
 import { WEAPON_BY_ID } from "./data/weapons";
 import { defaultSave } from "./save";
 import { capSavedBossHealth, startRun } from "./sim/game";
+import type { Ride } from "./sim/expedition";
 import type { GameState } from "./sim/types";
 import { dropStored, readStored, writeStored } from "./storage";
 
@@ -28,11 +29,21 @@ export function takeOut(): Kept | null {
   try {
     const kept = JSON.parse(readStored(KEY) ?? "null") as Kept | null;
     if (!kept || !playable(kept.run)) return null;
+    if (kept.run.riding) kept.run.riding = restoreRide(kept.run.riding);
     capSavedBossHealth(kept.run);
     return kept;
   } catch {
     return null;
   }
+}
+
+// The original north cable stored only the two Z coordinates.
+function restoreRide(ride: Ride | { from: number; to: number; elapsed: number }): Ride | undefined {
+  const current = "from" in ride
+    ? { fromX: 0, fromZ: ride.from, toX: 0, toZ: ride.to, elapsed: ride.elapsed }
+    : ride;
+  const { fromX, fromZ, toX, toZ, elapsed } = current;
+  return [fromX, fromZ, toX, toZ, elapsed].every(Number.isFinite) ? current : undefined;
 }
 
 const type = (value: unknown) => (Array.isArray(value) ? "list" : typeof value);

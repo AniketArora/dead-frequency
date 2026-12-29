@@ -57,3 +57,9 @@ Compare `?aa=native` and `?aa=smaa` from the same camera at the same internal re
 **Settings → Graphics** saves the preset and individual controls. Balanced is the default. High uses full render resolution, SMAA, and the live puddle. Performance uses lower resolution and contact shadows. Battery saver overrides the extra rendering passes for the duration of the setting. The presets and temporal mode need sustained frame-pacing and trail checks on physical phones.
 
 Full resolution matches the display pixel density. The Adaptive and 75% settings use a lower pixel budget, and Battery saver applies its own limit. Temporal upscale still draws the scene at a lower internal resolution and reconstructs it at the output size. SMAA and Native draw the scene at the selected output size. Anisotropic filtering retains more terrain detail at shallow viewing angles, with the highest setting in Full. Distant haze and the low-resolution puddle reflection retain their softer appearance.
+
+### Sustained phone check
+
+Deploy into Station 07 on the production build. In the phone's remote browser console, paste [frame-times.js](../scripts/frame-times.js) and play through a busy wave. The script counts frames with renderer activity and skips menus. It reports average FPS, the 95th percentile frame interval, peak enemy count and the output size at the end of each 30-second window for three minutes. Keep the game in the foreground.
+
+Record the phone, browser, preset and battery saver setting. Compare the first and last windows at similar crowd sizes for heat-related slowdown. Repeat with battery saver and the other presets. Watch for trails while panning in Temporal upscale mode. Software rendering on a desktop can check the script but cannot establish phone performance.

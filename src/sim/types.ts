@@ -1,3 +1,4 @@
+import type { Ride } from "./expedition";
 import type { OfferRarity, StatId, Bracket } from "../math";
 import type { UpgradeLine } from "../data/weapons";
 import type { MapId } from "../data/maps";
@@ -264,7 +265,7 @@ export type GameState = {
   slideRest: number;
   airDash?: boolean;
   launched?: boolean;
-  riding?: { fromX: number; fromZ: number; toX: number; toZ: number; elapsed: number };
+  riding?: Ride;
   grounded: boolean;
   slamDive: boolean;
   diving: boolean;

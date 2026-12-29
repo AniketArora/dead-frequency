@@ -145,3 +145,21 @@ test("old two-million HP minibosses are repaired even outside the crypt", () => 
     assert.equal(e.hp,e.maxHp/4);
   }
 });
+
+for (const [from, to] of [[34, 114], [114, 34]]) {
+  test(`legacy zip line from ${from} resumes mid-ride and reaches ${to}`, () => {
+    const save = defaultSave();
+    const run = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+    const riding = { from, to, elapsed: 1.41 };
+    rows.set("dead-frequency-run-v1", JSON.stringify({ run: { ...run, px: 0, pz: 74, riding }, earned: 0, quests: 0 }));
+    const g = takeOut()!.run;
+    assert.deepEqual(g.riding, { fromX: 0, fromZ: from, toX: 0, toZ: to, elapsed: 1.41 });
+    const idle = { mx: 0, mz: 0, jump: false, slam: false, flex: false };
+    for (let i = 0; i < 24 && g.riding; i++) {
+      step(g, idle, .05, save);
+      assert.ok([g.px, g.py, g.pz].every(Number.isFinite));
+    }
+    assert.equal(g.riding, undefined);
+    assert.equal(g.pz, to);
+  });
+}
