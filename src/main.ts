@@ -1,3 +1,5 @@
+import {track,observe} from "./run-metrics";
+import {choices,finished,measure,toggleStats} from "./metrics";
 import { eventInfo, ampPrices, ampEffects, arsenal, buyStation, grades, perks, roundSize } from "./sim/dead-air";
 import { takeRoll } from "./sim/game";
 import { actionFor, labelFor, movementLabel } from "./bindings";
@@ -17,7 +19,7 @@ import { describeItem, describeItemOffer } from "./item-details";
 import { claimsShortcut, digit, held, input, keyName, worldMovement, pressKey, releaseActions, releaseAll, releaseKey } from "./controls";
 import { countdown, fieldHint, swarmIn } from "./hints";
 import { cues, listen, type Cue, type Heard } from "./cues";
-import { onStorageRefused } from "./storage";
+import { onStorageRefused, readStored } from "./storage";
 import { breathe, chestSound, questSound, playTrack, stopTrack, combatSound, clickSound, pulseSound, enableSound, soundOff, toggleSound } from "./sound";
 import { ArrowLeft, ChevronLeft, ChevronRight, ChevronsRight, Swords, BookOpen, Check, ClipboardList, LockKeyhole, Volume2, VolumeX, ChevronsUp, Coins, ChevronsDown, HeartPulse, Pause, RadioTower, Skull } from "lucide-static";
 import { illustration, kitRow } from "./kit";
@@ -164,6 +166,7 @@ function prefetch() {
 function menu(): void {
   cancelAnimationFrame(frame);
   game = null;
+  track();
   relock = false;
   if (view) view.live = false;
   loading++;
@@ -178,6 +181,7 @@ function menu(): void {
   const map = MAPS.find(m => m.id === mapId)!;
   const left = kept && (kept.run.air ? `Dead Air · Round ${kept.run.air.round}` : `${MAP_BY_ID[kept.run.map].name} · LV ${kept.run.level} · ${format(kept.run.realT)}`);
   hud.innerHTML = titleScreen(operator.name, map.name, mapId === "fog" ? 3 : tier, save.silver, showcase(save,charId), CHALLENGES.find(c => c.id === challengeId)?.name, left ?? undefined, deadAir);
+  document.querySelector("#account")?.addEventListener("click",openAccount);
   hud.querySelector("#go")!.addEventListener("click", () => void (kept ? resume() : deploy()));
   const sound = hud.querySelector<HTMLButtonElement>("#sound")!;
   const updateSound = () => {
@@ -768,6 +772,7 @@ function enter(view: View, run: GameState, since: typeof before): void {
   syncTouchUi();
   view.live = true;
   game = run;
+  if(choices.gameplay)track(run);
   frame = requestAnimationFrame(loop);
   before = since;
   kept = null;
@@ -1026,6 +1031,7 @@ function conclude(g: GameState): void {
   if (curtain) return;
   curtain = performance.now() + (g.overlay.kind === "won" ? 1500 : 1200);
   endRun(g, save);
+  finished(g,save.silver-before.silver);
   bank();
   stopTrack();
 }
@@ -1500,6 +1506,8 @@ window.addEventListener("focus", () => {
   if (game && !game.over && game.overlay.kind !== "pause") playTrack(save.music);
 });
 window.addEventListener("keydown", (e) => {
+  if(document.querySelector("dialog[open]")) return;
+  if(e.key==="F3"){e.preventDefault();if(!e.repeat)toggleStats();return;}
   if (e.target instanceof HTMLSelectElement) return;
   if (!game) {
     const actions = [...hud.querySelectorAll<HTMLButtonElement>("nav .action")];
@@ -1588,6 +1596,7 @@ function loop(now: number): void {
   last = now;
   if (game && !game.over && game.overlay.kind !== "pause" && document.hasFocus()) breathe(game.inVault ? "inside" : game.map, view.weather);
   if (game && game.overlay.kind === "none") {
+    const updateStart=performance.now();
     const look = consumeLook();
     turn(game, look.dx, look.dy);
     const {mx,mz} = worldMovement(game.camYaw);
@@ -1630,7 +1639,10 @@ function loop(now: number): void {
     // Time drags while a boss goes down, and for a beat between his phases.
     const fell = preferences.effects && game.fallen.find((f) => f.boss);
     if (fell) slowUntil = now + (fell.again ? 420 : 900);
+    if(choices.gameplay)observe(game,elapsed);
+    const updateMs=performance.now()-updateStart;
     view.sync(game, frameMs);
+    measure(game,view,frameMs,updateMs);
     hudTick += elapsed / slowed;
     if (landed || hudTick > 0.09 || (game.overlay !== painted && game.overlay.kind !== "none")) {
       hudTick = 0;
@@ -1676,5 +1688,26 @@ function notice(text: string): void {
 }
 onStorageRefused(() => notice("This browser is blocking saves. You can keep playing, but progress ends with this tab."));
 
-menu();
-prefetch();
+if(new URLSearchParams(location.search).get("benchmark")==="1"){
+  Promise.all([startEngine(),import("./benchmark")]).then(([engine,module])=>module.benchmark(engine,hud)).catch(()=>notice("Benchmark interrupted.")).finally(menu);
+}else{menu();prefetch();}
+
+async function openAccount(){
+  try{
+    const account=await import("./account");
+    if(game||!document.querySelector("#account"))return;
+    await account.open(save,()=>{
+      save=loadSave();
+      kept=takeOut();
+      deadAir=!!kept?.run.air;
+      mapId=kept?.run.map??"yard";
+      tier=kept?.run.tier??1;
+      charId=kept?.run.charId??"scout";
+      challengeId=kept?.run.challenge??null;
+      menu();
+    },notice);
+  }catch{notice("Account service unavailable. Local play is still available.");}
+}
+try{
+ if(new URLSearchParams(location.search).has("account")||readStored("df-cloud-menu")==="yes") void openAccount();
+}catch{}

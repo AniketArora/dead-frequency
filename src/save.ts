@@ -4,7 +4,7 @@ import { ITEMS } from "./data/items";
 import { TOMES } from "./data/tomes";
 import { WEAPONS } from "./data/weapons";
 import { QUESTS, SHOP } from "./data/quests";
-import { readStored, writeStored } from "./storage";
+import { readProfile, writeProfile } from "./profile-store";
 
 const KEY = "dead-frequency-save-v1";
 
@@ -59,7 +59,7 @@ export function defaultSave(): SaveData {
 
 export function loadSave(): SaveData {
   try {
-    const raw = readStored(KEY);
+    const raw = readProfile(KEY);
     if (!raw) return defaultSave();
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return defaultSave();
@@ -80,7 +80,7 @@ export function loadSave(): SaveData {
 
 /** False when the browser refused the write. The run and this save object carry on in memory either way. */
 export function writeSave(save: SaveData): boolean {
-  return writeStored(KEY, JSON.stringify(save));
+  return writeProfile(KEY, JSON.stringify(save));
 }
 
 export function hasUnlock(save: SaveData, id: string): boolean {

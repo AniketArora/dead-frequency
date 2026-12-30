@@ -1,3 +1,4 @@
+import {hit} from "../run-metrics";
 import { activeEvent, initAir, visitStation, roundSize, improveRoll } from "./dead-air";
 import { bridgeY, expedition, remainingFuses, hangHeight, hiddenArmory, rideFrom, ridePoint, zips } from "./expedition";
 import { overdrive } from "./overdrive";
@@ -1425,6 +1426,7 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
     g.zones.push({ x: e.x, z: e.z, r: BURST_RADIUS, life: BURST_FUSE + 0.25, dmg: e.dmg, kind: "hazard", weapon: "burst", proc: 0, arm: BURST_FUSE, warning: BURST_FUSE, once: true, from: e.kind });
   }
   g.kills++;
+  hit(g,weapon,0);
   if (weapon !== "pulse") g.signal = Math.min(100, g.signal + (e.elite ? 25 : 5) * (g.air?.perks.includes(4) ? 2 : 1));
   save.kills++;
   save.counters[`k:${weapon}`] = (save.counters[`k:${weapon}`] ?? 0) + 1;
@@ -1839,6 +1841,7 @@ function deal(
   }
   if (g.powerT.rage) dmg *= 1.5 * S(g, "powerupBoost");
   if (g.powerT.speedboi) dmg *= 2;
+  if(dmg>0&&e.hp>0)hit(g,weaponId,Math.min(e.hp,dmg));
   e.hp -= dmg;
   if (g.impacts.length < 36 && dmg > 0) {
     g.impacts.push({ id: e.id, weapon: weaponId, x: e.x, y: e.y, z: e.z, damage: dmg, crit, lethal: e.hp <= 0 });

@@ -3,3 +3,8 @@ dist
 .audit
 *.log
 .DS_Store
+
+.env*
+!.env.example
+.clerk/
+.convex/

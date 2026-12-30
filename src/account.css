@@ -1,0 +1,51 @@
+dialog.account {
+  background: #0b1c20;
+  color: #fff9e6;
+  border: 1px solid #536963;
+  padding: 24px;
+  width: min(92vw, 480px);
+  max-height: 85dvh;
+  margin: auto;
+  overflow: auto;
+  pointer-events: auto;
+  font:
+    17px/1.35 "Barlow Condensed",
+    sans-serif;
+}
+.account::backdrop {
+  background: #020a0bcb;
+}
+.account h2 {
+  font: 26px Anton;
+  text-transform: uppercase;
+  margin: 0 0 12px;
+}
+.account button,
+.account label {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  gap: 12px;
+  background: #162d31;
+  border: 1px solid #3b5050;
+  margin: 6px 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.account p {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.account button:hover,
+.account button:focus-visible {
+  color: #7ff3de;
+  border-color: currentColor;
+}
+.account input {
+  accent-color: #7ff3de;
+  width: 18px;
+  height: 18px;
+}

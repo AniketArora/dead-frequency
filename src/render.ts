@@ -296,6 +296,8 @@ export class View {
   }
 
   /** How hard it is raining, or how thick the sand is, from 0 to 1. */
+  get qualityScale(){return this.renderScale();}
+  get gpuMilliseconds() { return this.gpuTimer.ms ?? 0; }
   get weather() { return this.atmosphere.weather; }
 
   /** False while any map is still using the scene to build its shaders. */

@@ -6,7 +6,7 @@ import { defaultSave } from "./save";
 import { capSavedBossHealth, startRun } from "./sim/game";
 import type { Ride } from "./sim/expedition";
 import type { GameState } from "./sim/types";
-import { dropStored, readStored, writeStored } from "./storage";
+import { dropProfile, readProfile, writeProfile } from "./profile-store";
 
 const KEY = "dead-frequency-run-v1";
 
@@ -17,17 +17,17 @@ export type Kept = { run: GameState; earned: number; quests: number };
  *  False when the browser refused. */
 export function putAway(run: GameState, since: Omit<Kept, "run">): boolean {
   // These only tell the view what to draw this frame.
-  return writeStored(KEY, JSON.stringify({ ...since, run: { ...run, impacts: [], fallen: [], strikes: [] } }));
+  return writeProfile(KEY, JSON.stringify({ ...since, run: { ...run, impacts: [], fallen: [], strikes: [] } }));
 }
 
 export function dropRun(): void {
-  dropStored(KEY);
+  dropProfile(KEY);
 }
 
 /** The stored run, or null if there is none that this build can play. */
 export function takeOut(): Kept | null {
   try {
-    const kept = JSON.parse(readStored(KEY) ?? "null") as Kept | null;
+    const kept = JSON.parse(readProfile(KEY) ?? "null") as Kept | null;
     if (!kept || !playable(kept.run)) return null;
     if (kept.run.riding) kept.run.riding = restoreRide(kept.run.riding);
     const { run } = kept;

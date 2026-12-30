@@ -1,5 +1,5 @@
 import { labelFor, movementLabel } from "./bindings";
-import { Backpack, ChevronsRight, CircleHelp, ClipboardList, Coins, Crosshair, Expand, RadioTower, Settings, Shield, Swords } from "lucide-static";
+import { UserRound, Backpack, ChevronsRight, CircleHelp, ClipboardList, Coins, Crosshair, Expand, RadioTower, Settings, Shield, Swords } from "lucide-static";
 
 /** `kept` is a line about the run that was left in the middle. Picking it up is then the first thing on offer. */
 const actions = (kept?: string) => [
@@ -24,6 +24,7 @@ export function titleScreen(operator: string, map: string, tier: number, silver:
   return `<main class="title-screen">
     <div class="utilities">
       <span title="Silver">${Coins} ${Math.floor(silver).toLocaleString()} <small>Silver</small></span>
+      <button id="account" title="Account and privacy" aria-label="Account and privacy">${UserRound}</button>
       <button id="sound"></button>
       <button id="settings" aria-label="Settings" title="Settings">${Settings}</button>
       <button id="help" aria-label="How to play" title="How to play">${CircleHelp}</button>
