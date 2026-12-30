@@ -1,4 +1,5 @@
 import { activeEvent } from "./sim/dead-air";
+import { cloudMask } from "./clouds";
 import { alpineSkyline } from "./alpine";
 import * as THREE from "three";
 import { MeshBasicNodeMaterial, SpriteNodeMaterial } from "three/webgpu";
@@ -200,8 +201,10 @@ export class Atmosphere {
         const direction = ray.div(this.fogRadius).toVar();
         const a = direction.dot(direction).max(.00001).toVar();
         const b = start.dot(direction).toVar();
-        const discriminant = b.mul(b).sub(a.mul(start.dot(start).sub(1))).toVar();
-        If(discriminant.greaterThan(0), () => {
+        const c = start.dot(start).sub(1).toVar();
+        const discriminant = b.mul(b).sub(a.mul(c)).toVar();
+        // An outside camera looking away from the volume cannot see any of its fog.
+        If(discriminant.greaterThan(0).and(b.lessThan(0).or(c.lessThan(0))), () => {
           const root = discriminant.sqrt();
           const enter = b.negate().sub(root).div(a).max(0);
           const exit = b.negate().add(root).div(a).min(1);
@@ -215,17 +218,24 @@ export class Atmosphere {
     })();
 
     const sky = new MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
+    const clouds = cloudMask();
     sky.colorNode = Fn(() => {
       const dir = positionLocal.normalize();
       const air = hazeAt(dir.y);
       const row = mix(dir.y.add(.2).div(.2),dir.y.add(.12).div(.48),alpine);
-      const shape = this.horizon.sample(vec2(atan(dir.x, dir.z).div(Math.PI * 2).add(.5), row.clamp(.01, .99))).level(float(0));
+      const azimuth = atan(dir.x, dir.z).div(Math.PI * 2).add(.5);
+      const coords = vec2(azimuth, row.clamp(.01, .99));
+      // A quad crossing the panorama seam spans a few texels, not the whole map.
+      const dx = coords.dFdx(), dy = coords.dFdy();
+      const shape = this.horizon.sample(coords).grad(
+        vec2(dx.x.sub(dx.x.round()), dx.y), vec2(dy.x.sub(dy.x.round()), dy.y)
+      );
       const beat = smoothstep(.72, .95, sin(time.mul(1.9).add(dir.x.mul(9))));
       // The foot of the skyline sinks into the haze, so it never shows an edge against the end of the ground.
       const stands = smoothstep(-.19, -.06, dir.y).mul(clear);
       const radius=dir.sub(vec3(.19,.17,.967)).length();
-      const cloud=mx_noise_float(vec3(dir.x.mul(6),dir.y.mul(19),dir.z.mul(6))).mul(.5).add(.5);
-      const streak=smoothstep(.42,.77,cloud).mul(smoothstep(.02,.23,dir.y));
+      const elevation = dir.y.mul(clouds.image.height - 1).add(.5).div(clouds.image.height);
+      const streak = texture(clouds, vec2(azimuth, elevation)).level(float(0)).r;
       const sunrise=air.add(vec3(1,.55,.29).mul(dawn).mul(streak.mul(.42).add(smoothstep(.47,0,radius)).add(smoothstep(.04,.036,radius).mul(4))));
       const mountains=mix(sunrise,shape.rgb.mul(dawn.mul(.76).add(.24)),shape.a.mul(clear).mul(smoothstep(-.07,.04,dir.y)));
       const original=air.mul(shape.g.mul(.42).mul(stands).oneMinus()).add(vec3(1.2, .12, .04).mul(shape.r).mul(beat).mul(clear));
