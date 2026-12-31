@@ -1,0 +1,57 @@
+# Dead Frequency art direction
+
+Original military horror at night: a failed research station still lit by the few fixtures that remained on after the evacuation. The look should feel grounded and atmospheric, closer to a night combat photograph than a cartoon, while the auto-firing bullet-heaven play stays readable at phone size. No proprietary names, logos, machines or models from other games.
+
+## Principles
+
+1. **Night, with motivated light.** Station 07 is always fought at night, and the stage clock only makes it darker. Moonlight is dim and close to neutral. Every bright area on the ground needs a visible source: a sodium wall pack, a gate flood, a searchlight or an alarm. Don't light the whole scene evenly.
+2. **Warm against cold.** Sodium amber and fire are the warm accents. Moon and sky shadows lean blue-green, but only slightly, so the frame doesn't turn into a blue wash. Red marks emergency equipment or failed equipment. Cyan is only for interaction and live instruments.
+3. **Dark, wet ground.** Asphalt is near-black and catches lamp highlights in its puddles. Puddles reflect a night probe and never a bright sky. Slab staining stays subtle, because broad pale patches read as snow.
+4. **Threat reads first.** Zombies are dark silhouettes with glowing eyes. They pick up warm light only where they walk through a pool. The operator keeps a lamp just behind them, towards the camera, so the side the player sees is always lit.
+5. **Belongs in the facility.** Station 07 enemies are people who worked or served there: infantry, orderlies, dock crew, suited containment crew and riot units. Skeletons and mummies belong to the other maps.
+6. **Restraint.** Keep bloom, emission and supernatural colour for actual events: hits, anomalies and bosses. A gentle lens falloff keeps attention in the middle of the frame.
+
+## References
+
+The three concept frames supplied with the brief set the target: a night compound, a lit horde, sodium and floodlight pools, wet asphalt, and a compact military HUD. They are direction only and are not evidence of what has been built. Real night photographs of industrial yards under sodium light are the reference for pool size and falloff (about 7–9 m from a wall pack at around 2.2 m).
+
+## Implementation decisions
+
+| Decision | Why | Where |
+| --- | --- | --- |
+| Keep Three.js with WebGPU and the WebGL 2 fallback | The renderer, crowd vertex animation and instancing already work. No measurement justifies migrating engines. | `src/render.ts` |
+| Bake the lamp pools into one 512² world-space lightmap covering 136 m of the site, at load | 74 fixtures as real lights would cost per pixel on every material. The baked map is one texture read. | `src/local-light.ts` (`stationLamps`, `bakeSiteLightmap`) |
+| The same lightmap lights the ground, facility walls, the crowd and the operator | Pools stay consistent across surfaces. Actors sample it in the shader at their world position, so it costs nothing on the CPU. | `ground.ts`, `facility.ts`, `crowd.ts` (`actorPools`) |
+| All fixtures go into 3 merged draws: housing, lens and halo | 74 visible sources for 3–4 extra draw calls | `src/wall-lamps.ts` |
+| A night grade in the tone mapper: a luminance-keyed "pools" curve, a filmic toe, split toning and a vignette | Many surfaces are unlit, baked materials, so changing scene lights alone can't darken them. Grading the whole frame covers every material. | `src/tone.ts` |
+| Fix the yard's day-to-night cycle at night | The brief and the references call for night. The stage clock still deepens the dark. | `atmosphere.ts` (`yard`) |
+| Show Station 07 bonewalkers as suited lab crew on the shared walker body | Removes the white skeletons from the facility and drops one model download from the yard | `outfits.ts` (`hazmat`), `assets.ts` |
+| Run the research lab on emergency power: lower ambient, sun and fill | The vats and alarm lamps carry the room | `render.ts` (`buildMap`) |
+
+## Visual test scenarios
+
+`window.__GAME_DEBUG__` (dev builds only) loads deterministic scenes: `exploration`, `camera`, `animation`, `early`, `breach`, `horde100`, `horde250`, `horde500`, `boss`, `upgrade`, `touch`, `stress` and `lab`. All take a seed, and the default is 42. `camera(yaw, pitch)` fixes the view. `step`, `fastForward` and `benchmark` advance the actual simulation with real inputs. `inspect()` reports player, camera, animation, AI, wave, loadout, draw calls, triangles and memory.
+
+```bash
+npx vite --port 5191 --strictPort            # dev server
+node scripts/visual-capture.mjs <label> [scenes]  # captures/<label>/*.png + metrics.json; VIEWPORTS=desktop,phone
+node scripts/horde-bench.mjs 60                # 100 / 250 / 500 enemies -> captures/horde-bench.json
+```
+
+Compare labels at the same seed, yaw and viewport. `captures/` is not tracked by git.
+
+## Measurements (this machine: 4 cores, no GPU, SwiftShader WebGL, 1280×720)
+
+| Scene | Enemies | Simulation ms per frame | Draw calls | Triangles | JS heap |
+| --- | --- | --- | --- | --- | --- |
+| horde100 | 100 | 1.35 | 163 | 0.70 M | 182 MB |
+| horde250 | 250 | 1.66 | 164 | 0.78 M | 210 MB |
+| horde500 | 500 | 3.73 | 164 | 0.83 M | 197 MB |
+
+Software rasterisation runs at about 1.4 FPS, so frame-rate figures from this machine say nothing about phones or gaming PCs. Simulation cost and draw calls are valid. Draw calls stay flat as the horde grows. The night pass added 4 draw calls and about 3 k triangles. GPU frame times still need measuring on real hardware with `scripts/frame-times.js`.
+
+## Known gaps against the target
+
+- **Characters.** The operator and the infected share stylized CC0 low-poly bodies. To reach realistic anatomy and tactical clothing, a new rigged character source is needed: a licensed pack, a Mixamo account, or Blender sculpts made for this project. That decision belongs to the project owner.
+- **Exterior detail.** Distant facility blocks are still simple kit geometry. Doors, roofs and signage need modelling to the same standard as the gate.
+- **Effects and HUD.** Muzzle and hit effects and the HUD are unchanged in this pass.
