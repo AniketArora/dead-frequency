@@ -14,6 +14,7 @@ class FakeContext {
   createDynamicsCompressor = this.node;
   createGain = this.node;
   createMediaElementSource = this.node;
+  createBiquadFilter = () => ({ ...this.node(), type: "", frequency: { value: 0 } });
   createBuffer = () => ({ getChannelData: () => new Float32Array(8) });
   resume = () => {
     this.asked++;
