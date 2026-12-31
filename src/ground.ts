@@ -6,7 +6,7 @@ import {
   smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
 } from "three/tsl";
 import { concreteMap } from "./yard-art";
-import { localLight, localReflection, probeStrength } from "./local-light";
+import { localLight, localReflection, probeStrength, siteLit, siteReflection } from "./local-light";
 import { rippleSlope } from "./puddle";
 import { bakeYardShade } from "./yard-shade";
 import { far, LOOKS } from "./atmosphere";
@@ -408,6 +408,11 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   base.addAssign(vec3(.55,.35,.21).mul(glint).mul(puddle.add(.25)));
   const specular = vec3(0).toVar();
   const checkpoint = xy.sub(vec2(0, 12)).length();
+  const standing = puddle.add(wet.mul(.28)).add(runoffMask.mul(.4)).saturate();
+  If(siteLit.greaterThan(0).and(standing.greaterThan(.01)), () => {
+    const blur = mix(.4, 3.2, grit.mul(4).add(ripples.length().mul(6)).saturate());
+    specular.addAssign(siteReflection(waterNormal, blur).mul(standing).mul(grazing.mul(1.6).add(.35)).mul(wetness.add(.5)));
+  });
   If(probeStrength.greaterThan(0).and(puddle.greaterThan(0)).and(checkpoint.lessThan(24)), () => {
     const region = smoothstep(13, 24, checkpoint).oneMinus();
     const probe = localReflection(false, waterNormal, mix(1.3, 3.8, grit.mul(5).saturate()));

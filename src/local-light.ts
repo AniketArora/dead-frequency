@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { cameraPosition, cubeTexture, float, normalize, positionWorld, reflect, texture, uniform, vec2, vec4 } from "three/tsl";
+import { cameraPosition, cubeTexture, float, normalize, positionWorld, reflect, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
 import { blocksFor } from "./sim/yard";
 import type { Node } from "three/webgpu";
 
@@ -151,6 +151,60 @@ function bakeSiteLightmap() {
   map.needsUpdate = true;
   return map;
 }
+/** The lamp lenses themselves, seen from below: small soft blobs at each fixture. Wet ground reflects these. */
+function bakeLensMap() {
+  const size = 512, scale = size / SITE_SPAN;
+  const glow = new Float32Array(size * size * 4);
+  for (const lamp of stationLamps()) {
+    const radius = lamp.y > 5 ? 1.5 : .9;
+    const c0 = Math.max(0, Math.floor((lamp.x - radius) * scale + size / 2)), c1 = Math.min(size - 1, Math.ceil((lamp.x + radius) * scale + size / 2));
+    const r0 = Math.max(0, Math.floor((lamp.z - radius) * scale + size / 2)), r1 = Math.min(size - 1, Math.ceil((lamp.z + radius) * scale + size / 2));
+    for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
+      const x = (col + .5) / scale - SITE_SPAN / 2, z = (row + .5) / scale - SITE_SPAN / 2;
+      const d2 = ((x - lamp.x) ** 2 + (z - lamp.z) ** 2) / radius ** 2;
+      if (d2 >= 1) continue;
+      const t = Math.exp(-d2 * 4.5) * (1 - d2);
+      const i = (row * size + col) * 4;
+      // Wall packs keep their colour in rgb. The two searchlights, far higher up, go in alpha.
+      if (lamp.y > 5) glow[i + 3] = Math.max(glow[i + 3], t);
+      else for (let k = 0; k < 3; k++) glow[i + k] = Math.max(glow[i + k], lamp.color[k] * 1.6 * t);
+    }
+  }
+  const pixels = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    for (let k = 0; k < 4; k++) pixels[i * 4 + k] = 255 * Math.min(1, glow[i * 4 + k]);
+  }
+  const map = new THREE.DataTexture(pixels, size, size);
+  map.name = "Station 07 lamp lenses";
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
+let lensMap: THREE.DataTexture | undefined;
+
+/**
+ * Sodium lamps mirrored in standing water. The reflected ray is followed up to three fixture heights,
+ * which stretches each lamp into the vertical streak wet asphalt gives at night.
+ */
+export function siteReflection(normal: Node<"vec3">, rough: Node<"float">) {
+  const lenses = lensMap ??= bakeLensMap();
+  const ray = reflect(normalize(positionWorld.sub(cameraPosition)), normal);
+  const rise = ray.y.max(.05);
+  // Rough water smears each image towards and away from the viewer.
+  const along = ray.xz.normalize().mul(float(rough).mul(.55).add(.35));
+  const sum = vec3(0).toVar();
+  for (const height of [2.6, 7.4]) {
+    const hit = positionWorld.xz.add(ray.xz.mul(float(height).sub(positionWorld.y).div(rise)));
+    for (const [step, share] of [[-1.6, .14], [-.5, .3], [.6, .3], [1.9, .14]] as const) {
+      const lens = texture(lenses, hit.add(along.mul(step)).div(SITE_SPAN).add(.5), rough);
+      sum.addAssign(height < 5 ? lens.rgb.mul(share) : vec3(.42, .38, .3).mul(lens.a).mul(share * .6));
+    }
+  }
+  return sum.mul(9).mul(siteLit);
+}
+
 let siteMap: THREE.DataTexture | undefined;
 /** 1 while Station 07's yard is loaded, so actors elsewhere ignore its lamp pools. */
 export const siteLit = uniform(0);
