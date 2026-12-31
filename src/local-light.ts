@@ -152,6 +152,14 @@ function bakeSiteLightmap() {
   return map;
 }
 let siteMap: THREE.DataTexture | undefined;
+/** 1 while Station 07's yard is loaded, so actors elsewhere ignore its lamp pools. */
+export const siteLit = uniform(0);
+
+/** Lamp pools on an actor standing at this point, brighter on surfaces turned up towards the fixtures. */
+export function actorPools(up: Node<"float">) {
+  const site = texture(siteMap ??= bakeSiteLightmap(), positionWorld.xz.div(SITE_SPAN).add(.5)).rgb;
+  return site.mul(2.2).mul(up.mul(.5).add(.5)).mul(siteLit);
+}
 
 export function localLight(interior: boolean) {
   const { center, span } = interior ? lab : gate;

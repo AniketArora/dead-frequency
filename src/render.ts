@@ -31,7 +31,7 @@ import { Visibility } from "./visibility";
 import { SpatialPipeline, FrameTimer } from "./upscale";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { NativeAA, Smaa, TemporalUpscale } from "./antialiasing";
-import { floorBounce, localReflection, probeStrength } from "./local-light";
+import { floorBounce, localReflection, probeStrength, siteLit, actorPools } from "./local-light";
 import { AdaptiveResolution, pixelRatio } from "./resolution";
 import { graphics } from "./graphics";
 import { checkpointPuddle } from "./puddle";
@@ -541,7 +541,8 @@ export class View {
         material.colorNode = materialColor.mul(wash.mul(.78).add(.63));
         const underside = normalWorld.y.oneMinus().mul(.5);
         material.emissiveNode = (material.emissiveNode as Node<"vec3">)
-          .add(this.bounce.mul(underside).mul(materialColor.rgb.sqrt()));
+          .add(this.bounce.mul(underside).mul(materialColor.rgb.sqrt()))
+          .add(actorPools(normalWorld.y).mul(materialColor.rgb).mul(.8));
         if (part.name === "IssueHelmet") {
           const base = material.emissiveNode as Node<"vec3">;
           material.emissiveNode = Fn(() => {
@@ -627,8 +628,15 @@ export class View {
     this.lamp.color.setHex(look.lamp);
     this.lamp.intensity = look.lampPower;
     this.lamp.distance = look.lampReach;
+    if (g.inVault && g.map === "yard") {
+      // The research lab runs on emergency power: the vats and alarm lamps carry the room, the ceiling barely does.
+      this.hemi.intensity *= .5;
+      this.sun.intensity *= .45;
+      this.fill.intensity *= .6;
+    }
     this.fill.position.set(g.px - 10, floorY + 16, g.pz - 14);
     this.resetRunVisuals(g);
+    siteLit.value = !g.inVault && g.map === "yard" ? 1 : 0;
     this.visibility?.dispose();
     this.visibility = undefined;
     this.props.clear();
