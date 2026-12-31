@@ -7,6 +7,7 @@ export const RARITY_TINT: Record<string, number> = { common: 0xdfdfcf, rare: 0x5
 export function signalColor(it: Interact): number | null {
   if ("used" in it && it.used) return null;
   switch (it.kind) {
+    case "control": return it.action==="breaker" || it.action==="generator" ? 0x54bdff : it.action==="chamber" ? 0xff4029 : 0xff8850;
     case "station": return it.service === "box" ? 0xffc241 : it.service === "amp" ? 0xc06cff : 0x74ffe6;
     case "device": return it.system==="fuel" ? null : it.system==="fuse" || it.system==="lift" ? 0xffc241 : 0x80eaf7;
     case "chest": return it.free ? 0x6dffd0 : 0xffb347;

@@ -100,6 +100,18 @@ export function concreteMap() {
 export function roadFinish(c:CanvasRenderingContext2D) {
   const rand=mulberry32(813);
   c.save();
+  // Rust flakes near the checkpoint walls.
+  for (const side of [-1,1]) {
+    for (let i=0;i<42;i++) {
+      const x=side*(4.4+rand()*3.2), z=rand()*13-4;
+      for(let j=0;j<6;j++) {
+        c.fillStyle=j%3 ? "#41221bab" : "#764229a6";
+        c.beginPath();
+        c.ellipse(x+rand()-.5,z+rand()-.5,.045+rand()*.064,.04,rand()*3,0,Math.PI*2);
+        c.fill();
+      }
+    }
+  }
   function rubber(x:number,z:number,length:number,swerve:number) {
     for(const d of [-1,1]) {
       const t=x+1.02*d;
@@ -167,4 +179,48 @@ export function roadFinish(c:CanvasRenderingContext2D) {
   }
   rubber(-.4,1,39,1.15);
   c.restore();
+}
+
+const rubble = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+
+/** Broken spall, glazing and spent brass in the fighting lanes. */
+export function apronDebris(height:(x:number,z:number)=>number, marks:CanvasRenderingContext2D) {
+  const rand=mulberry32(7705);
+  const position:number[]=[], colors:number[]=[];
+  const point=new THREE.Vector3(), tint=new THREE.Color();
+  const chip=new THREE.DodecahedronGeometry(1);
+  const casing=new THREE.CylinderGeometry(.012,.014,.078,7).rotateZ(Math.PI/2).toNonIndexed();
+  const glass=new THREE.TetrahedronGeometry(1);
+  for (const [cx,cz,span,count] of [[-4.9,8,2,68],[5.3,9,2,62],[-3,1,1.4,34],[4.4,-3,2,46],[1.8,5.1,1.1,22],[-2.2,-4,1.8,35],[0,13,4,36]]) {
+    for(let i=0;i<count;i++) {
+      const angle=rand()*Math.PI*2, r=span*Math.sqrt(rand());
+      const x=cx+Math.cos(angle)*r,z=cz+Math.sin(angle)*r*1.6;
+      const shape=i%6===0?casing:i%5===0?glass:chip;
+      const size=shape===casing?1:.024+rand()**3*(Math.abs(x)>3.6?.19:.075);
+      const h=shape===casing?.014:size*(shape===glass?.06:.32);
+      const y=height(x,z)+h*.73+.009, a=rand()*6.28, skew=rand()*.45+.48;
+      tint.setHex(shape===casing?0xe0aa54:shape===glass?0x7596a2:[0x63544b,0x443c36,0x595651,0x312c29][i%4]);
+      const vertices=shape.attributes.position;
+      for(let j=0;j<vertices.count;j++) {
+        point.fromBufferAttribute(vertices,j);
+        const u=point.x*size,v=point.z*size*skew;
+        position.push(x+u*Math.cos(a)-v*Math.sin(a),y+point.y*(shape===casing?1:h),z+u*Math.sin(a)+v*Math.cos(a));
+        const ao=.72+point.y*.28;
+        colors.push(tint.r*ao,tint.g*ao,tint.b*ao);
+      }
+      if(shape===chip && size>.082) {
+        marks.fillStyle="#09070cc0";
+        marks.beginPath();
+        marks.ellipse(x,z,size*1.42,size*.98,a,0,Math.PI*2);
+        marks.fill();
+      }
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(position,3));
+  geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  geo.computeVertexNormals();
+  const mesh=new THREE.Mesh(geo,rubble);
+  mesh.userData.camSkip=true;
+  return mesh;
 }

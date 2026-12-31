@@ -1,3 +1,4 @@
+import { machinedBox } from "./machined";
 import * as THREE from "three";
 import { MeshLambertNodeMaterial } from "three/webgpu";
 import { normalLocal, positionLocal, texture, vec2, attribute, luminance, mix, sin, time, uniform, vec3 } from "three/tsl";
@@ -35,7 +36,9 @@ export class Sculpt {
 
   /** A box around a centre point. */
   box(color: number, x: number, y: number, z: number, w: number, h: number, d: number, pose?: Pose) {
-    return this.add(new THREE.BoxGeometry(w, h, d), color, [x, y, z], pose);
+    const size = Math.min(w,h,d);
+    const shape = size >= .22 ? machinedBox(w,h,d,Math.min(.045,size*.1),1) : new THREE.BoxGeometry(w,h,d);
+    return this.add(shape, color, [x, y, z], pose);
   }
 
   /** A block standing on `y` whose top differs in size from its foot. */
@@ -53,7 +56,7 @@ export class Sculpt {
 
   /** A cylinder or cone around a centre point. */
   tube(color: number, x: number, y: number, z: number, top: number, foot: number, h: number, pose?: Pose, sides = 10) {
-    return this.add(new THREE.CylinderGeometry(top, foot, h, sides), color, [x, y, z], pose);
+    return this.add(new THREE.CylinderGeometry(top, foot, h, sides===10 && Math.max(top,foot)>.12 ? 28 : sides), color, [x, y, z], pose);
   }
 
   ball(color: number, x: number, y: number, z: number, r: number, [sx, sy, sz] = [1, 1, 1], pose?: Pose, detail = 10) {
@@ -61,7 +64,7 @@ export class Sculpt {
   }
 
   ring(color: number, x: number, y: number, z: number, r: number, thick: number, pose?: Pose, arc = Math.PI * 2) {
-    return this.add(new THREE.TorusGeometry(r, thick, 7, Math.max(8, Math.round(20 * arc / Math.PI / 2)), arc), color, [x, y, z], pose);
+    return this.add(new THREE.TorusGeometry(r, thick, 10, Math.max(12, Math.round(36 * arc / Math.PI / 2)), arc), color, [x, y, z], pose);
   }
 
   /** Turned on a wheel: pairs of radius and height, from the foot up. */

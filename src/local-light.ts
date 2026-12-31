@@ -42,9 +42,30 @@ const lab = {
 
 const maps = new Map<boolean, THREE.DataTexture>();
 
+function accumulateLamps(out: THREE.Color, lamps: typeof lab.lamps | typeof gate.lamps, x: number, z: number) {
+  for (const lamp of lamps) {
+    const t = Math.max(0, 1 - ((x - lamp.x) ** 2 + (z - lamp.z) ** 2) / lamp.reach ** 2);
+    out.r += lamp.color[0] * t * t;
+    out.g += lamp.color[1] * t * t;
+    out.b += lamp.color[2] * t * t;
+  }
+}
+
+// Average a small patch of illuminated floor beneath the operator once per frame.
+export function floorBounce(out: THREE.Color, interior: boolean, x: number, z: number) {
+  const lamps = interior ? lab.lamps : gate.lamps;
+  out.setRGB(0,0,0);
+  for (const side of [-1,1]) {
+    accumulateLamps(out, lamps, x + side, z);
+    accumulateLamps(out, lamps, x, z + side);
+  }
+  return out.multiplyScalar((interior ? .34 : .24) / 4);
+}
+
 function bakeLightmap(interior: boolean) {
   const { center, span, boxes, lamps } = interior ? lab : gate;
   const size = 128;
+  const light = new THREE.Color();
   const pixels = new Uint8Array(size * size * 4);
   for (let row = 1; row < size - 1; row++) for (let col = 1; col < size - 1; col++) {
     const x = ((col + .5) / size - .5) * span;
@@ -57,12 +78,10 @@ function bakeLightmap(interior: boolean) {
       const dz = Math.max(0, Math.abs(z - box.z) - box.halfZ);
       occlusion = Math.max(occlusion, Math.exp(-(dx * dx + dz * dz) / 1.35));
     }
-    const light = [0, 0, 0];
-    for (const { x: lx, z: lz, reach, color } of lamps) {
-      const t = Math.max(0, 1 - ((x - lx) ** 2 + (z - lz) ** 2) / reach ** 2);
-      for (let i = 0; i < 3; i++) light[i] += color[i] * t * t;
-    }
-    for (let i = 0; i < 3; i++) pixels[index + i] = 255 * Math.min(1, light[i] * fade);
+    accumulateLamps(light.setRGB(0,0,0), lamps, x, z);
+    pixels[index] = 255 * Math.min(1, light.r * fade);
+    pixels[index + 1] = 255 * Math.min(1, light.g * fade);
+    pixels[index + 2] = 255 * Math.min(1, light.b * fade);
     pixels[index + 3] = 255 * occlusion * fade;
   }
   const map = new THREE.DataTexture(pixels, size, size);

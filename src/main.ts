@@ -1,3 +1,4 @@
+import { wings } from "./sim/air-access";
 import {track,observe} from "./run-metrics";
 import {choices,finished,measure,toggleStats} from "./metrics";
 import { eventInfo, ampPrices, ampEffects, arsenal, buyStation, grades, perks, roundSize } from "./sim/dead-air";
@@ -163,7 +164,14 @@ function prefetch() {
   }
 }
 
+let debugSession: { save: SaveData; touch: boolean } | undefined;
 function menu(): void {
+  if (import.meta.env.DEV && debugSession) {
+    save = debugSession.save;
+    setTouchUi(debugSession.touch);
+    debugSession = undefined;
+    if (view) view.debugTime = undefined;
+  }
   cancelAnimationFrame(frame);
   game = null;
   track();
@@ -324,8 +332,9 @@ function setup(): void {
       <p>Clear the horde. Face the Warden every tenth round. Pick a stat every third round.</p>
       <p><b class="box-key">◆ Mystery Box</b> · 950 credits per spin. Keep up to ${weaponSlots(save)} weapons. Duplicates upgrade yours.</p>
       <p>Special rounds start at round 5. Clear one to guarantee an experimental weapon on your next spin.</p>
+      <p><b class="perk-key">◆ Power</b> · Buy the generator gate for 1,250 CR and flip the breaker to enable perks and lab access.</p>
       <p><b class="perk-key">▲ Perks</b> · Choose four of six</p>
-      <p><b class="amp-key">◆ Amplifier</b> · Three upgrades per weapon</p>
+      <p><b class="amp-key">◆ Amplifier</b> · Take the lab lift between rounds</p>
       <p class="muted">Personal best · Round ${save.counters.airRound ?? 0} · ${save.counters.airKills ?? 0} kills</p>` : ""}
     <div class="expedition-options" ${deadAir ? "hidden" : ""}>
     <h3>Drop zone</h3>
@@ -683,7 +692,14 @@ function useNearby(): void {
   if (!game || game.overlay.kind !== "none") return;
   const was = listen(game);
   const oldSite = game.air?.site;
+  const target = useTarget(game);
   tryUseManual(game, save);
+  if (target?.kind==="control" && !game.interact.includes(target)) {
+    const action = target.action;
+    if (action==="breaker") announce("Power restored","Perks online · Lab unlocked");
+    else if (action==="chamber") announce("Containment","Five elites","threat");
+    else announce(wings[action].name,game.air?.access?.open.length===4 ? "Station perimeter open" : "Gate open");
+  }
   if (game.air && oldSite !== game.air.site) notice("Mystery Box moved · Follow the gold diamond");
   respond(game, was);
   settle();
@@ -790,6 +806,7 @@ function enter(view: View, run: GameState, since: typeof before): void {
 
 /** Writes the save and the run together. Apart, a run picked up later would count the same kills twice. */
 function bank(): void {
+  if (import.meta.env.DEV && debugSession) return;
   writeSave(save);
   if (!game) return;
   if (game.over || !putAway(game, { earned: save.silver - before.silver, quests: before.quests })) dropRun();
@@ -797,6 +814,7 @@ function bank(): void {
 
 /** Back to the title with the run kept for later. Where the browser blocks storage, it is kept for as long as the tab is open. */
 function leave(): void {
+  if (import.meta.env.DEV && debugSession) return menu();
   if (!game) return;
   bank();
   kept = takeOut() ?? { run: game, earned: save.silver - before.silver, quests: before.quests };
@@ -804,7 +822,12 @@ function leave(): void {
 }
 
 function keyHints() {
-  return `<kbd>${movementLabel()}</kbd> Move <kbd>Mouse</kbd> Look <kbd>${labelFor("aim")}</kbd> Aim <kbd>${labelFor("jump")}</kbd> Jump <kbd>${labelFor("slide")}</kbd>/<kbd class="tight">${labelFor("alternate")}</kbd> Slide <kbd>${labelFor("slam")}</kbd> Slam <kbd>${labelFor("use")}</kbd> Use <kbd>Esc</kbd> Pause`;
+  const keys = [
+    [movementLabel(), "Move"], ["Mouse", "Look"], [labelFor("aim"), "Aim"],
+    [labelFor("jump"), "Jump"], [labelFor("slide") + " / " + labelFor("alternate"), "Slide"],
+    [labelFor("slam"), "Slam"], [labelFor("use"), "Use"], ["Esc", "Pause"],
+  ];
+  return keys.map(([key, action]) => `<span><kbd>${key}</kbd> ${action}</span>`).join(" ");
 }
 hud.addEventListener("bindingschange",()=>{
   const hints=hud.querySelector(".hintkeys");
@@ -820,6 +843,7 @@ function paintHud(): void {
     <div id="banner" role="status"></div>
     <div id="impacts"></div>
     <div class="vitals">
+      <div class="field-portrait">${portrait(game.charId,save.skins[game.charId])}</div>
       <div class="identity"><span id="who"></span><span id="level"></span></div>
       <div class="bar health"><i id="hpfill"></i><b>${HeartPulse}<span id="health"></span></b></div>
       <div class="bar guard" id="guard" hidden><i></i><b id="shield"></b></div>
@@ -832,6 +856,7 @@ function paintHud(): void {
       <div id="boss" hidden><span id="bossname"></span><div class="bar"><i></i></div></div>
       <div id="toast" role="status"></div>
     </div>
+    <div id="primary-weapon"></div>
     <div class="rightstat">
       <div class="score">${Skull}<span id="kills"></span>${Coins}<span id="gold"></span>
       <button id="pause" aria-label="Pause">${Pause}</button></div>
@@ -942,7 +967,9 @@ function refreshHud(): void {
   const left = air ? air.pending + g.enemies.filter(e => !e.ally && e.hp > 0).length : 0;
   if (air) hud.querySelector<HTMLElement>("#xpfill")!.style.width = 100 * (1 - Math.min(1,left/roundSize(air.round))) + "%";
   const extracting = g.phase === "bossmap" && !g.enemies.some((e) => e.boss && e.hp > 0);
-  const [wave, time, phase] = air ? [`Round ${air.round}`, air.rest ? countdown(air.rest) : String(left), air.rest ? "next round" : "remaining"]
+  const fighting = air?.access?.chamber==="active";
+  const [wave, time, phase] = air && g.inVault ? (fighting ? ["Containment",String(left),"remaining"] : ["Research lab",countdown(air.rest),"timer paused"])
+    : air ? [`Round ${air.round}`, air.rest ? countdown(air.rest) : String(left), air.rest ? "next round" : "remaining"]
     : extracting ? ["Extraction", format(g.swarmT), "reach the portal"]
     : g.phase === "bossmap" ? ["Final boss", format(g.swarmT), "in the arena"]
     : g.inVault ? [g.map==="yard"?"Research lab":"Crypt", format(g.cryptT), "inside"]
@@ -951,8 +978,8 @@ function refreshHud(): void {
   label("wave", wave);
   label("clock", time);
   label("phase", air && !air.rest ? eventInfo(air.round)?.name ?? phase : phase);
-  hud.querySelector<HTMLButtonElement>("#exitLab")!.hidden = !(g.inVault && g.map === "yard" && g.overlay.kind === "none");
-  hud.classList.toggle("settled", g.realT > 45);
+  hud.querySelector<HTMLButtonElement>("#exitLab")!.hidden = fighting || !(g.inVault && g.map === "yard" && g.overlay.kind === "none");
+  hud.classList.toggle("settled", g.realT > 8 || g.enemies.length > 6);
   label("kills", String(g.kills));
   label("gold", String(Math.floor(g.gold)) + (air ? " CR" : ""));
   label("hint", fieldHint(g, save, touchUi));
@@ -965,12 +992,16 @@ function refreshHud(): void {
   const key = [...g.weapons, ...g.tomes].map(item => item.id + ":" + item.level).join();
   if (kit.dataset.key !== key) {
     kit.dataset.key = key;
+    const primary = g.weapons[0];
+    hud.querySelector<HTMLElement>("#primary-weapon")!.innerHTML = primary
+      ? `${illustration(primary.id,true)}<strong>${WEAPON_BY_ID[primary.id].name}</strong><b>LV ${primary.level}</b>` : "";
     const limits = loadoutLimits(g,save);
     kit.innerHTML = kitRow(g.weapons, limits.weapons, true)
       + (air ? "" : kitRow(g.tomes, limits.tomes, false));
   }
   const boosts = ["time","haste","rage","shield","stonks","surge"].filter(id => g.powerT[id]);
   const timers = boosts.map((id) => (id === "surge" ? "10 CR spins" : id === "stonks" && air ? "Double pay" : id) + " " + Math.ceil(g.powerT[id]) + "s"), storm = stormLeft(g);
+  if (air?.access) timers.push(air.access.powered ? "Power on" : "Power off");
   if (air?.experimentalSpins) timers.push("Experimental ×" + air.experimentalSpins);
   if (storm > 0) timers.push(`sandstorm ${Math.ceil(storm)}s`);
   label("boosts", timers.join("  ·  "));
@@ -987,14 +1018,15 @@ function refreshHud(): void {
   const useBtn = hud.querySelector<HTMLButtonElement>("#use");
   if (useBtn) {
     const target = g.overlay.kind === "none" ? useTarget(g) : null;
-    const next = !target && !!air?.rest && g.overlay.kind === "none";
+    const next = !g.inVault && !target && !!air?.rest && g.overlay.kind === "none";
     useBtn.classList.toggle("show", target !== null || next);
     if (next) {
       useBtn.textContent = "NEXT";
       useBtn.setAttribute("aria-label","Start next round");
     }
     if (target) {
-      const text = target.kind === "station" ? target.service === "box" ? "SPIN" : target.service === "amp" ? "AMP" : "PERK" : target.kind==="device"
+      const text = target.kind === "control" ? target.action==="breaker" ? "POWER" : target.action==="chamber" ? "FIGHT" : "OPEN"
+        : target.kind === "station" ? target.service === "box" ? "SPIN" : target.service === "amp" ? "AMP" : "PERK" : target.kind==="device"
         ? { launch:"LAUNCH", line:"RIDE", breach:"BREACH", tunnel:"ENTER", lift:"LIFT", cache:"BUY", fuel:"BLAST", fuse:"POWER", coil:"STUN" }[target.system]
         : useLabel(target.kind);
       if (useBtn.textContent !== text) {
@@ -1171,7 +1203,10 @@ function paintOverlay(): void {
     root.innerHTML = `<div class="panel pause"><h2>Paused</h2>
       <p class="muted">${CHAR_BY_ID[g.charId].name} · LV ${g.level} · ${MAP_BY_ID[g.map].name} · ${stageLine(g)}</p>
       ${g.air ? `<p>${g.air.perks.map(i=>perks[i].name).join(" · ") || "No perks"} · Best round ${save.counters.airRound ?? 0}</p>` : ""}
-      <div class="scroller">${loadout(g)}
+      <div class="scroller">
+        ${g.air?.access ? `<p>Power ${g.air.access.powered ? "online" : "offline"} · ${g.air.access.open.length}/4 gates open</p>
+        <p>${g.air.access.open.map(key=>wings[key].name).join(" · ") || "Courtyard"} · Containment ${g.air.access.chamber}</p>` : ""}
+        ${loadout(g)}
         <div class="totals">${totals}</div>
         ${carried ? `<div class="inventory">${carried}</div>` : ""}
         ${settingsRows()}
@@ -1184,6 +1219,7 @@ function paintOverlay(): void {
     quit.addEventListener("click", () => {
       quit.textContent = "Lose its silver?";
       quit.addEventListener("click", () => {
+        if (import.meta.env.DEV && debugSession) return menu();
         writeSave(save);
         dropRun();
         menu();
@@ -1377,19 +1413,15 @@ function lockPointer(): void {
  *  A click that follows within 600ms is the same tap, ignored; a click with no
  *  preceding pointerdown (synthetic/assistive) still fires once. */
 function bindTapButton(btn: HTMLButtonElement, action: () => void): void {
-  let last = -Infinity;
-  const fire = (fromClick: boolean) => {
-    const now = performance.now();
-    if (fromClick && now - last < 600) return;
-    last = now;
-    action();
-  };
   btn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     btn.classList.add("pressed");
-    fire(false);
+    action();
   });
-  btn.addEventListener("click", () => fire(true));
+  // Keyboard and assistive activation have no preceding pointer press.
+  btn.addEventListener("click", (e) => {
+    if (e.detail === 0) action();
+  });
   const release = () => btn.classList.remove("pressed");
   btn.addEventListener("pointerup", release);
   btn.addEventListener("pointercancel", release);
@@ -1585,6 +1617,7 @@ let slowUntil = 0;
 let savedQuests = save.quests.length;
 let savedUnlocks = save.unlocks.length;
 let frame = 0;
+let debugFrame: ((view: View, frameMs: number, updateMs: number) => void) | undefined;
 function loop(now: number): void {
   // Asked for first, so one bad frame cannot stop the game for good.
   frame = requestAnimationFrame(loop);
@@ -1642,6 +1675,7 @@ function loop(now: number): void {
     if(choices.gameplay)observe(game,elapsed);
     const updateMs=performance.now()-updateStart;
     view.sync(game, frameMs);
+    if (import.meta.env.DEV) debugFrame?.(view, frameMs, updateMs);
     measure(game,view,frameMs,updateMs);
     hudTick += elapsed / slowed;
     if (landed || hudTick > 0.09 || (game.overlay !== painted && game.overlay.kind !== "none")) {
@@ -1711,3 +1745,17 @@ async function openAccount(){
 try{
  if(new URLSearchParams(location.search).has("account")||readStored("df-cloud-menu")==="yes") void openAccount();
 }catch{}
+
+if (import.meta.env.DEV) void import("./debug").then(({ installDebug }) => {
+  debugFrame = installDebug(startEngine, (run, temporary, touch) => {
+    if (game && !debugSession) throw new Error("Return to the menu before loading a debug scene");
+    debugSession ??= { save, touch: touchUi };
+    save = temporary;
+    game = run;
+    curtain = 0;
+    hud.className = "playing";
+    setTouchUi(touch);
+    view!.live = true;
+    paintHud();
+  }, refreshHud, () => game && view ? { game, view, controlled: !!debugSession } : null);
+});

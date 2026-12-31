@@ -1,3 +1,4 @@
+import { smoothSeams } from "./character-surface";
 import { BufferGeometry, Color, Float32BufferAttribute, MathUtils, Mesh, MeshStandardMaterial, Object3D, SkinnedMesh, Vector3 } from "three";
 
 type Style = "stubble" | "beard" | "goatee" | "moustache" | "braid" | "crop" | "sweep" | "patch" | "paint";
@@ -7,7 +8,7 @@ function profile(height:number, shoulders:number, waist:number, muscle:number, s
 }
 
 export const builds: Record<string,ReturnType<typeof profile>> = {
-  scout:    profile(1.76, .97, .93, .97, 0xcb8960, 0x4c2b21, .89, 1, "stubble"),
+  scout:    profile(1.76, 1.06, .98, 1.14, 0xcb8960, 0x4c2b21, .89, 1, "stubble"),
   warden:   profile(1.91,1.22,1.08,1.24, 0x87513b, 0x201c1a,1.18,1.14,"beard"),
   gambler:  profile(1.81, .94, .88, .91, 0xd09877, 0x39211d, .81,1.19,"moustache"),
   sparks:   profile(1.68, .87, .93, .88, 0xb36a43, 0x812d16, .79, .84,"braid"),
@@ -40,7 +41,7 @@ function sculpt(p:Profile,id:string) {
   const shade=(value:number)=>skin.clone().multiplyScalar(value);
   // Cross sections in millimetres, from chin to crown. The flatter front planes carry the features.
   type Section = [y:number, width:number, front:number, back:number];
-  function surface(rows:Section[], color:Color, x=0, angle=0, segments=12) {
+  function surface(rows:Section[], color:Color, x=0, angle=0, segments=22) {
     const ring=(row:Section,i:number)=>{
       const [y,w,f,b]=row, a=i*Math.PI*2/segments;
       const u=w*Math.sin(a), c=Math.cos(a);
@@ -117,7 +118,7 @@ function sculpt(p:Profile,id:string) {
   geometry.setAttribute("color",new Float32BufferAttribute(colors,3));
   if(narrow) geometry.scale(.93,1.08,1.02);
   if(round) geometry.scale(1.09,.92,1.04);
-  geometry.computeVertexNormals();
+  smoothSeams(geometry);
   return geometry;
 }
 
@@ -130,6 +131,7 @@ export function shapeOperator(body:Object3D,id:string) {
   face.name="Face";
   face.castShadow=face.receiveShadow=true;
   head.add(face);
+  head.scale.setScalar(.78);
 
   // The source is shared by the roster. Morph only this instance in bind space.
   const geo=mesh.geometry=mesh.geometry.clone();
@@ -150,14 +152,24 @@ export function shapeOperator(body:Object3D,id:string) {
     const chest=MathUtils.smoothstep(y,.91,1.28)*(1-MathUtils.smoothstep(y,1.39,1.55));
     const torso=MathUtils.lerp(p.waist,p.shoulders,chest);
     const leg=MathUtils.smoothstep(y,.11,.44)*(1-MathUtils.smoothstep(y,.65,.82));
-    const bulk=(p.muscle-1)*(leg+sleeve);
+    const bulk=(p.muscle-1)*(leg+sleeve)-.17*sleeve-.088*leg;
     const width=(torso-1)*MathUtils.smoothstep(y,.62,.94)*(1-sleeve)*(1-MathUtils.smoothstep(y,1.42,1.56));
-    const axis=Math.sign(x)*(sleeve>.5 ? .29 : .12);
+    const axis=Math.sign(x)*(sleeve>.5 ? .31 : .12);
+    const glove=MathUtils.smoothstep(sleeve,.35,.85)*(1-MathUtils.smoothstep(y,.79,.885));
+    const boot=id==="scout" ? 1-MathUtils.smoothstep(y,.105,.17) : 0;
+    const inset=glove*.78+boot*.44;
+    // The source backpack is part of the skin. Flatten it against the spine
+    // so the field pack straps can cross the shoulders without a second shell.
+    const pack=id==="scout" && y>1 && z<-.085 ? (z+.085)*.89 : 0;
     // Tuck the old chin strap inside the new jaw, keeping the collar and neck connected.
     const tuck=MathUtils.smoothstep(y,1.41,1.51)*MathUtils.smoothstep(z,.08,.15);
-    position.setXYZ(i,x+x*width+(x-axis)*bulk,y,z+z*width*.55+(z-.045)*bulk-tuck*.105);
+    position.setXYZ(i,x+x*width+(x-axis)*(bulk-inset),y+(glove*(.805-y)+boot*(.08-y))*.72,z+z*width*.55+(z-.045)*(bulk-inset)-tuck*.105-pack);
   }
-  geo.computeVertexNormals();
+  smoothSeams(geo);
   geo.computeBoundingSphere();
-  for(const side of ["Left","Right"]) body.getObjectByName(side+"UpperArm")!.position.x*=p.shoulders;
+  for(const side of ["Left","Right"]) {
+    body.getObjectByName(side+"UpperArm")!.position.x*=p.shoulders*.88;
+    body.getObjectByName(side+"LowerArm")!.position.y-=.036;
+    body.getObjectByName(side+"Hand")!.position.y-=.084;
+  }
 }

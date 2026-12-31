@@ -48,7 +48,8 @@ function streakPaint() {
   // Lightning kinks anew a couple of dozen times a second, and stays pinned at both ends.
   const joint = along.mul(24).round().add(play.z.mul(64)), beat = time.mul(26).floor().mod(512).mul(89);
   const kink = side.mul(hash(joint.add(beat)).sub(.5)).add(vec3(0, 1, 0).mul(hash(joint.add(beat).add(4099)).sub(.5)));
-  const free = smoothstep(0, .12, along).mul(smoothstep(1, .88, along));
+  // Pin the centre vertex too, so a fork can leave the arc without a gap.
+  const free = smoothstep(0, .12, along).mul(smoothstep(1, .88, along)).mul(smoothstep(0,.08,abs(along.sub(.5))));
   material.positionNode = spine.add(side.mul(across).mul(start.w)).add(kink.mul(end.w).mul(free));
   const wide = abs(across).mul(2), core = smoothstep(.36, .04, wide), glow = smoothstep(1, 0, wide).pow(2.2);
   const lit = smoothstep(play.y.sub(.02), play.y.add(.16), along).mul(smoothstep(play.x, play.x.sub(.05), along)).mul(tint.a);
@@ -71,9 +72,10 @@ function wavePaint() {
   material.positionNode = vec3(at.x.add(sin(angle).mul(at.w)), at.y.add(ground).add(up.mul(play.z)), at.z.add(cos(angle).mul(at.w)));
   const lick = sin(angle.mul(23).add(time.mul(7.3)).add(play.y)).mul(.5).add(sin(angle.mul(41).sub(time.mul(11)).add(play.y)).mul(.3)).add(sin(angle.mul(9).add(time.mul(3.1))).mul(.2));
   const shard = abs(angle.mul(15).add(play.y).fract().sub(.5)).mul(2);
-  const top = mix(mix(float(1), lick.mul(.34).add(.6), flame), shard.mul(.75).add(.25), ice);
+  const top = mix(mix(float(1), lick.mul(.48).add(.52), flame), shard.mul(.75).add(.25), ice);
   const body = smoothstep(top, 0, up).pow(1.7), foot = smoothstep(.16, 0, up);
-  material.colorNode = vec4(tint.rgb.mul(body.mul(play.w).add(foot.mul(1.5))).add(foot.mul(body).mul(.5)).mul(tint.a), 1);
+  const broken = mix(float(1), smoothstep(.18,.75,top), flame);
+  material.colorNode = vec4(tint.rgb.mul(body.mul(play.w).add(foot.mul(1.5))).add(foot.mul(body).mul(.5)).mul(tint.a).mul(broken), 1);
   return material;
 }
 
@@ -169,8 +171,20 @@ export class Strikes {
       case "arc": {
         const t = (age - s.turn * .035) / .24;
         if (t < 0 || t >= 1 || !s.to) break;
-        this.streak(s, s.to, color, 1 - t * .7, { width: .3, jag: .55 + s.reach * .06, seed: index + 1, white: 2.2 });
-        if (preferences.effects) this.streak(s, s.to, color, .5 - t * .4, { width: .16, jag: 1 + s.reach * .1, seed: index + 31, white: 1 });
+        const seed = index + 1, jag = Math.min(1.1, .32 + s.reach * .054);
+        const charge = 1 - t * .83;
+        const violet = s.weapon === "lightning" || s.weapon === "thunderhead";
+        this.streak(s, s.to, violet ? 0xda9aff : color, charge, { width: .145, jag, seed, white: 3.4 });
+        if (!preferences.effects || preferences.economy) break;
+        const corona = violet ? 0x962dff : color;
+        this.streak(s, s.to, corona, .51 * charge, { width: .82, jag, seed, white: 0 });
+        if (index < 12 && s.reach > 1) {
+          const mid = { x:(s.x+s.to.x)*.5, y:(s.y+s.to.y)*.5, z:(s.z+s.to.z)*.5 };
+          const side = seed%2 ? .14 : -.14;
+          const tip = { x:mid.x+(s.to.x-s.x)*.28+(s.to.z-s.z)*side,
+            y:mid.y+Math.sin(s.at*47+seed)*.8, z:mid.z+(s.to.z-s.z)*.28-(s.to.x-s.x)*side };
+          this.streak(mid, tip, corona, charge, { width:.085, jag:jag*.43, seed:seed+31, white:1.6, head:1.06-t*.35 });
+        }
         break;
       }
       case "wave": {

@@ -152,3 +152,17 @@ test("baked contact shade stays local and overlapping cover cannot black out the
   }
   floor.geometry.dispose();
 });
+
+test("Station 07 frames the shoulder immediately at every heading and centers portrait play", () => {
+  for (const aspect of [16/9, 9/16]) for (const vault of [true,false]) {
+    const chase = new ChaseCamera();
+    const camera = new THREE.PerspectiveCamera(60, aspect, .05, 200);
+    for (const camYaw of [0, Math.PI/2, Math.PI, -Math.PI/2]) {
+      chase.snap();
+      chase.update(camera, {px:0,py:0,pz:0,camYaw,lookPitch:0}, () => 0, 1/60, {yard:!vault,vault});
+      const head = new THREE.Vector3(0,1.76,0).project(camera);
+      assert.ok(aspect > 1 ? head.x < -.08 && head.x > -.4 : Math.abs(head.x)<.001);
+      assert.ok(head.y < .1 && head.y > -.6);
+    }
+  }
+});

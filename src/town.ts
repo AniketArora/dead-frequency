@@ -4,7 +4,7 @@ import { checkpointHeight, townLots } from "./sim/town";
 import { type Block, yardHeight } from "./sim/yard";
 
 const iron = 0x333a40, tar = 0x171d24, rust = 0x9e5032, amber = 0xffb451;
-const concrete = [0x898886, 0x858487, 0x8e8d8a, 0x808183, 0x97938c];
+const concrete = [0x525657, 0x4b5155, 0x5b5b54, 0x474e51, 0x605d52];
 type Lot = typeof townLots[number];
 
 export function markTown(c: CanvasRenderingContext2D) {
@@ -42,10 +42,10 @@ function facade(id: string, w: number, height: number, signX: number, name?: str
   canvas.height = Math.ceil(height * scale);
   const c = canvas.getContext("2d")!;
   c.scale(scale, scale);
-  const size = Math.min(3.9, height * .64);
+  const size = Math.min(name ? 3.9 : 1.9, height * .64);
   c.save();
   c.translate(w / 2 + signX, id === "07" ? 1 : 0);
-  c.fillStyle = "#ebe6d9";
+  c.fillStyle = name ? "#ebe6d9" : "#dfcda080";
   c.font = "900 " + size * scale * 1.08 + "px sans-serif";
   c.textAlign = "center";
   c.scale(1 / scale, 1 / scale);

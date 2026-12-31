@@ -68,9 +68,14 @@ for (const {id:name} of CHARACTERS) {
         for(const arm of [rig.right,rig.left]) {
           const socket=weapon.localToWorld(new Vector3(0,0,arm===rig.right?0:.18));
           grip=Math.max(grip,socket.distanceTo(arm.end.getWorldPosition(new Vector3())));
+          const palm = arm.end.getWorldDirection(new Vector3());
+          assert.ok(palm.dot(weapon.getWorldDirection(new Vector3())) > .9999);
         }
         for(const foot of rig.feet) if(foot.planted) {
           contacts++;
+          const toe = foot.ankle.getWorldDirection(new Vector3());
+          assert.ok(Math.abs(toe.y)<.001, "planted sole must be level");
+          assert.ok(toe.dot(player.getWorldDirection(new Vector3()))>.98, "toes follow the hips");
           const ankle=foot.ankle.getWorldPosition(new Vector3());
           if (!planted.has(foot.side)) planted.set(foot.side,ankle);
           const start = planted.get(foot.side)!;

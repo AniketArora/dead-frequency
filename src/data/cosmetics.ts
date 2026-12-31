@@ -228,7 +228,7 @@ const ROWS: Row[] = [
 ];
 
 export const uniformColors:Record<string,number> = {
-  scout:0x3f4a30, warden:0x394e6d, gambler:0x582339, sparks:0xb37238, broker:0x416745,
+  scout:0x625e4f, warden:0x394e6d, gambler:0x582339, sparks:0xb37238, broker:0x416745,
   hex:0x692a24, shade:0x29233d, leech:0xc4bda8, brute:0x774832, flex:0x893323,
   sprint:0xd25432, void:0x513771, frost:0xb4d0dc, plague:0xb1a035, aegis:0x3b5961,
   bandit:0x392c24, glider:0x477f96, marksman:0x687044, climber:0xb55220, reaper:0x303437, arc:0x247975,

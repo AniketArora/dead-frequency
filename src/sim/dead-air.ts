@@ -1,3 +1,4 @@
+import { insideAir, surfaceAccess, type Access } from "./air-access";
 import { addFlat, mulStat, finalStat } from "../math";
 import type { GameState, WeaponInst } from "./types";
 import { EXPERIMENTS, WEAPON_BY_ID } from "../data/weapons";
@@ -35,6 +36,7 @@ export const ampEffects = ["Double damage", "+50% damage and +1 projectile or +3
 export const arsenal = ["carbine","shotgun","rocket","revolver","sniper","fireball","lightning","tornado","hole","frost","bow","axe","beam","orbit","katana","dagger"];
 export type AirStation = { kind: "station"; service: "box" | "amp" | number; x: number; z: number };
 export type AirRun = {
+  access?: Access;
   round: number; pending: number; rest: number; perks: number[]; spins: number; movesIn: number;
   experimentalSpins?: number;
   sites: number[][]; site: number;
@@ -46,18 +48,15 @@ export function roundSize(round: number) {
 export const boxPrice = (g: GameState) => g.powerT.surge ? 10 : 950;
 export const untilMove = () => 4 + Math.floor(Math.random() * 5);
 export function initAir(g: GameState, pads: number[][]) {
-  g.air = { round: 1, pending: roundSize(1), rest: 0, perks: [], spins: 0, movesIn: untilMove(), sites: [pads[0],pads[5],pads[8]], site: 0 };
-  g.interact = g.interact.filter(it => it.kind === "device" && (it.system === "line" || it.system === "launch"));
-  const add = (service: AirStation["service"], [x,z]: number[]) => g.interact.push({ kind:"station", service, x, z });
-  add("box", pads[0]);
-  add("amp", pads[3]);
-  perks.forEach((_, i) => add(i, [pads[1],pads[2],pads[4],pads[6],pads[7],[-13, 0]][i]));
+  g.air = { round: 1, pending: roundSize(1), rest: 0, perks: [], spins: 0, movesIn: untilMove(), sites: [pads[0],[-6,-6],pads[5],pads[8],[0,-19],[28,0],[-24,0],[0,25]], site: 0, access:{open:[],powered:false,chamber:"sealed"} };
+  surfaceAccess(g);
 }
 
 export function visitStation(g: GameState, station: AirStation) {
   const a = g.air;
   if (!a || g.overlay.kind !== "none") return;
   if (station.service !== "box") {
+    if (a.access && !a.access.powered) return;
     g.overlay = {kind:"station", service:station.service};
     return;
   }
@@ -72,7 +71,8 @@ export function visitStation(g: GameState, station: AirStation) {
   const pool = grade === 5 ? EXPERIMENTS.map(w=>w.id) : arsenal;
   g.overlay = {kind:"roll", id:pool[Math.floor(Math.random()*pool.length)], grade};
   if (--a.movesIn === 0) {
-    a.site = (a.site + 1 + Math.floor(Math.random()*2)) % a.sites.length;
+    const sites = a.sites.map((_,i)=>i).filter(i=>i!==a.site && insideAir(g,a.sites[i][0],a.sites[i][1]));
+    a.site = sites[Math.floor(Math.random()*sites.length)];
     [station.x,station.z] = a.sites[a.site];
     a.movesIn = untilMove();
   }
@@ -80,7 +80,7 @@ export function visitStation(g: GameState, station: AirStation) {
 
 export function buyStation(g: GameState, slot: number) {
   const a = g.air, o = g.overlay;
-  if (!a || o.kind !== "station") return;
+  if (!a || o.kind !== "station" || (a.access && !a.access.powered)) return;
   if (o.service === "amp") {
     const w = g.weapons[slot];
     if (!w) return;

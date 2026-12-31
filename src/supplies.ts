@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 function painted(geometry: THREE.BufferGeometry, color: number) {
@@ -17,6 +18,25 @@ function box(w: number, h: number, d: number, y: number, color: number) {
   return painted(new THREE.BoxGeometry(w,h,d).translate(0,y,0), color);
 }
 
+// A dark centre, pale edges and alternating facets keep the shard legible in silhouette.
+function crystal() {
+  const shape = new THREE.LatheGeometry([
+    new THREE.Vector2(0,-.35), new THREE.Vector2(.143,-.19),
+    new THREE.Vector2(.131,.17), new THREE.Vector2(0,.35),
+  ], 6).toNonIndexed();
+  const p = shape.getAttribute("position");
+  const colors = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
+  const tint = new THREE.Color();
+  for (let i=0; i<p.count; i++) {
+    const face = Math.floor(i/18);
+    const y = p.getY(i);
+    tint.setHex(Math.abs(y) > .3 ? 0xefffff : [0x118aff,0x55edff,0x165bd8,0x17bfff,0x95fbff,0x368aff][face]);
+    tint.multiplyScalar(y < 0 ? 1.24 : .8);
+    colors.setXYZ(i,tint.r,tint.g,tint.b);
+  }
+  return shape.setAttribute("color", colors);
+}
+
 export function supplyBatches() {
   const material = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   const batch = (...parts: THREE.BufferGeometry[]) =>
@@ -24,8 +44,7 @@ export function supplyBatches() {
   const coin = (r: number, depth: number, color: number) =>
     painted(new THREE.CircleGeometry(r,10).rotateY(Math.PI).translate(0,0,-depth/2),color);
   return {
-    xp: batch(painted(new THREE.OctahedronGeometry(.21).scale(.84,1.35,.84),0x38dcff),
-      painted(new THREE.OctahedronGeometry(.22).scale(.84,.34,.84),0xccffff)),
+    xp: batch(crystal()),
     gold: batch(coin(.235,.085,0xffdc55),coin(.175,.1,0xff9415),painted(new THREE.PlaneGeometry(.075,.225).rotateY(Math.PI).translate(0,0,-.061),0xffef87)),
     borgar: batch(box(.56,.42,.29,0,0xe33d22),box(.33,.1,.31,0,0xfffbe4),box(.1,.32,.32,0,0xfffbe4)),
     power: batch(box(.35,.54,.35,0,0xff721b),box(.43,.11,.43,.27,0xffdb71),
@@ -53,8 +72,9 @@ export function supplyCase(look = 0) {
   const paint = [0xffac48, 0x6ad7c8, 0xff5a3a][kind];
   const shell=[0x354854, 0x24383a, 0x3a2a28][kind], trim=0x111a22, steel=0x98a9aa;
   const parts = [
-    box(1.46,.57,.88,.34,shell), box(1.51,.07,.94,.62,trim),
-    box(1.48,.16,.91,.73,paint), box(1.32,.06,.75,.83,shell),
+    painted(new RoundedBoxGeometry(1.46,.57,.88,2,.065).translate(0,.34,0),shell),
+    box(1.51,.07,.94,.62,trim), box(1.49,.033,.95,.66,0xffd66b),
+    painted(new RoundedBoxGeometry(1.48,.16,.91,2,.039).translate(0,.75,0),shell), box(1.32,.06,.75,.83,shell),
     box(.52,.08,.1,.38,trim).translate(0,0,-.51),
   ];
   for (const s of [-1,1]) {
@@ -65,6 +85,18 @@ export function supplyCase(look = 0) {
       box(.1,.11,.44,.49,steel).translate(.75*s,0,0));
     for (const y of [.12,.76]) parts.push(box(.22,.15,1,y,steel).translate(.675*s,0,0));
     for (const z of [-.45,.45]) parts.push(box(.93,.09,.04,.16,paint).translate(0,0,z));
+  }
+  for (const side of [-1,1]) {
+    for (const x of [-.57,.57]) {
+      parts.push(box(.105,.18,.052,.56,steel).translate(x,0,side*.5));
+      for(const y of [.12,.51,.76]) {
+        parts.push(painted(new THREE.CylinderGeometry(.026,.026,.018,6)
+          .rotateX(Math.PI/2).translate(x,y,side*.534),trim));
+      }
+    }
+    for (let i=0;i<6;i++) parts.push(box(.049,.076,.013,.745,paint).rotateZ(-.32)
+      .translate(-.48+i*.096,.04,side*.46));
+    parts.push(box(.36,.028,.03,.35,paint).translate(0,0,side*.452));
   }
   for (const angle of [0,Math.PI/2]) {
     parts.push(box(.14,.024,.52,.87,paint).rotateY(angle));

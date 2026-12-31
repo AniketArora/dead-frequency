@@ -5,6 +5,7 @@ import type { Armory, Model } from "./armory";
 import { Batch } from "./batch";
 import type { Floor } from "./decals";
 import { glow } from "./effects";
+import { mulberry32 } from "./math";
 import { inkOf } from "./palette";
 import { preferences } from "./preferences";
 import type { GameState } from "./sim/types";
@@ -46,9 +47,35 @@ function slugPaint() {
   return material;
 }
 
+function muzzleFlash() {
+  const sprite = glow(0xffffff, 1);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext("2d")!, rng = mulberry32(930);
+  c.translate(64, 64);
+  c.globalCompositeOperation = "lighter";
+  // A soft spill behind narrow tongues of burning gas, with a white centre.
+  for (let i=0; i<28; i++) {
+    c.save();
+    c.rotate(i*2.4 + rng()*.4);
+    c.scale(i ? .24 + rng()*.74 : 1, i ? .035 + rng()*.15 : 1);
+    const jet = c.createRadialGradient(0,0,0,0,0,64);
+    jet.addColorStop(0, "#ffffff");
+    jet.addColorStop(.21, i ? "#ffecabbe" : "#ffa03999");
+    jet.addColorStop(.55, i ? "#ff98214c" : "#ed561327");
+    jet.addColorStop(1, "#ff731000");
+    c.fillStyle = jet;
+    c.fillRect(i ? 0 : -64,-64,128,128);
+    c.restore();
+  }
+  sprite.material.map = new THREE.CanvasTexture(canvas);
+  sprite.material.map.colorSpace = THREE.SRGBColorSpace;
+  return sprite;
+}
+
 export class Tracers {
   private slugs: Batch;
-  private flash = glow(0xff9a35,1.3);
+  private flash = muzzleFlash();
   private tint = new THREE.Color();
   private at = new THREE.Vector3();
 
@@ -73,7 +100,18 @@ export class Tracers {
     flash.visible = preferences.effects && !!muzzle && age >= 0 && age < .085;
     if (flash.visible && muzzle) {
       flash.position.copy(muzzle);
-      flash.material.color.setHex(inkOf(g.weapons[0]?.id));
+      const heat = 1 - age / .085;
+      const yaw = g.primaryFire!.yaw, dx = Math.sin(yaw), dz = Math.cos(yaw);
+      flash.position.x += dx * .14;
+      flash.position.z += dz * .14;
+      flash.scale.setScalar(.44 + .87 * heat);
+      flash.material.opacity = Math.sqrt(heat);
+      flash.material.rotation = g.primaryFire!.at * 37 + heat * .35;
+      if (!preferences.economy) {
+        const reach = .26 + .56 * heat;
+        this.strikes.streak(muzzle, at.set(muzzle.x + dx*reach, muzzle.y + .03, muzzle.z + dz*reach),
+          0xff932d, heat, { width:.23, white:3 });
+      }
     }
     for(const s of g.shots){
       const speed=Math.hypot(s.vx,s.vz)||1, dx=s.vx/speed, dz=s.vz/speed, yaw=Math.atan2(s.vx,s.vz);
@@ -94,7 +132,10 @@ export class Tracers {
       const long=preferences.effects ? Math.min(1.7,speed*.05)*(1+power*.55)*(atMuzzle ? age/.07 : 1) : 0;
       const thrown=THROWN[s.weapon];
       if (!thrown) {
-        this.slug(x,y,z,dx,dz,(s.explode>0?.44:.3)*(1+power*.3)*swell,long,color,.75+power*.35);
+        if (atMuzzle && age > .012 && preferences.effects && !preferences.economy) {
+          this.strikes.streak(muzzle, at, color, .86 * (1-age/.07), { width:.07, white:2 });
+        }
+        this.slug(x,y,z,dx,dz,(s.explode>0?.19:.115)*(1+power*.3)*swell,long,color,.75+power*.35);
         continue;
       }
       const turn=g.realT+s.hit.length, burning=thrown.model==="rocket";

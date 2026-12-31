@@ -12,11 +12,15 @@ export const WEAR = 256;
 // Position rows occupy the top half, normals the bottom. Repeat the first
 // pose after each clip so linear filtering wraps within that animation.
 const rowsPerClip = frames + 1;
+const pageWidth = 8192;
 export function samplePoses(body: THREE.Object3D, parts: THREE.Mesh[], clips: THREE.AnimationClip[]) {
   const count = parts.reduce((n, part) => n + part.geometry.attributes.position.count, 0);
   const rows = rowsPerClip * clips.length;
-  const stride = count * 4;
-  const pixels = new Uint16Array(stride * rows * 2);
+  // Stack vertex pages vertically. Adjacent animation frames stay on adjacent
+  // scanlines so the GPU can interpolate even on devices limited to 8K textures.
+  const pages = Math.ceil(count/pageWidth), width = Math.ceil(count/pages);
+  const stride = width * 4;
+  const pixels = new Uint16Array(stride * rows * pages * 2);
   const heights = new Float32Array(count);
   const half = THREE.DataUtils.toHalfFloat;
   const point = new THREE.Vector3();
@@ -31,34 +35,39 @@ export function samplePoses(body: THREE.Object3D, parts: THREE.Mesh[], clips: TH
       body.updateMatrixWorld(true);
       const start = (frame + index * rowsPerClip) * stride;
       let floor = Infinity;
-      let offset = start;
+      let vertex = 0;
       for (const part of parts) {
         const normals = part.geometry.attributes.normal;
         normalMatrix.getNormalMatrix(part.matrixWorld);
         for (let i = 0; i < normals.count; i++) {
           part.getVertexPosition(i,point).applyMatrix4(part.matrixWorld);
+          const offset = start + Math.floor(vertex/width)*rows*stride + (vertex%width)*4;
           pixels[offset] = half(point.x);
-          heights[(offset-start)/4] = point.y;
+          heights[vertex] = point.y;
           pixels[offset+2] = half(point.z);
           floor = Math.min(floor,point.y);
           normal.set(normals.getX(i),normals.getY(i),normals.getZ(i),0);
           if (part instanceof THREE.SkinnedMesh) part.applyBoneTransform(i,normal);
           direction.set(normal.x,normal.y,normal.z).applyNormalMatrix(normalMatrix);
-          const row = offset + rows * stride;
+          const row = offset + rows * pages * stride;
           pixels[row] = half(direction.x);
           pixels[row+1] = half(direction.y);
           pixels[row+2] = half(direction.z);
-          offset += 4;
+          vertex++;
         }
       }
-      for (let i = 0; i < count; i++) pixels[start + 4*i + 1] = half(heights[i] - floor);
+      for (let i = 0; i < count; i++) {
+        pixels[start + Math.floor(i/width)*rows*stride + 4*(i%width) + 1] = half(heights[i] - floor);
+      }
     }
-    for (const first of [index * rowsPerClip, index * rowsPerClip + rows]) {
+    for (let page=0; page<pages*2; page++) {
+      const first = index * rowsPerClip + page*rows;
       pixels.copyWithin((first + frames) * stride, first * stride, (first + 1) * stride);
     }
     mixer.stopAllAction();
   }
-  const poses = new THREE.DataTexture(pixels,count,rows*2,THREE.RGBAFormat,THREE.HalfFloatType);
+  const poses = new THREE.DataTexture(pixels,width,rows*pages*2,THREE.RGBAFormat,THREE.HalfFloatType);
+  poses.userData.rows = rows;
   poses.minFilter = poses.magFilter = THREE.LinearFilter;
   poses.needsUpdate = true;
   return poses;
@@ -102,8 +111,9 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
   const worn = walk.w.div(WEAR).floor();
   const frame = walk.w.sub(worn.mul(WEAR));
   const row = frame.add(frame.div(frames).floor()).add(.5);
-  const x = vertexIndex.toFloat().add(.5).div(poses.image.width);
-  const y = row.div(poses.image.height);
+  const column = vertexIndex.toFloat().add(.5).div(poses.image.width);
+  const x = column.fract();
+  const y = row.add(column.floor().mul(Number(poses.userData.rows))).div(poses.image.height);
   const pose = (offset: number) => texture(poses, vec2(x, y.add(offset))).level(float(0)).xyz;
   const clothes = map && wears ? outfit(map, varying(worn)) : null;
   // Fittings carry a texture coordinate below zero: -1 is always on, and each step below that is one piece of headgear.
@@ -253,6 +263,7 @@ export class AnimatedCrowd {
   private transform = new THREE.Object3D();
   private near;
   private far;
+  private distant;
   private faded;
   private caster;
   private batches;
@@ -271,6 +282,7 @@ export class AnimatedCrowd {
     if (indices && fitted) parts.sort((a,b)=>Number(b instanceof THREE.SkinnedMesh)-Number(a instanceof THREE.SkinnedMesh));
     const geometry = crowdGeometry(parts,name);
     const filterGear = this.walker && fitted;
+    const bareLod = this.walker && fitted ? indices : undefined;
     if (indices && fitted) {
       // Keep silhouette pieces at range. Tiny fittings like teeth and fingers disappear first.
       const equipment:number[]=[];
@@ -297,16 +309,18 @@ export class AnimatedCrowd {
     const poses = samplePoses(body,parts,clips);
     const map = (parts[0].material as THREE.MeshStandardMaterial).map;
     // Each wraith brings a light of its own.
-    const rim = name === "ghost" ? new THREE.Vector3() : new THREE.Vector3(.58,.095,.028), wears = CLOTHED.has(name);
+    const rim = name === "ghost" ? new THREE.Vector3() : new THREE.Vector3(.24,.072,.019), wears = CLOTHED.has(name);
     const material = crowdMaterial(map,poses,1,rim,wears);
     this.near = batch(geometry,material,filterGear);
     this.far = indices ? batch(geometry,material,filterGear,indices) : this.near;
+    this.distant = bareLod ? batch(geometry,material,false,bareLod) : this.far;
     this.faded = batch(geometry,crowdMaterial(map,poses,.36,rim,wears),filterGear);
     this.faded.mesh.renderOrder = .5;
     this.caster = batch(geometry,material,filterGear,indices,MAX_ACTOR_SHADOWS * 2);
     this.caster.mesh.castShadow = true;
     this.caster.mesh.layers.set(ACTOR_SHADOW_LAYER);
     this.batches = indices ? [this.near,this.far,this.faded,this.caster] : [this.near,this.faded,this.caster];
+    if (bareLod) this.batches.push(this.distant);
     for (const {mesh} of this.batches) {
       mesh.name = name;
       parent.add(mesh);
@@ -326,8 +340,8 @@ export class AnimatedCrowd {
 
   /** `wear` is an outfit from `outfitOf`. Bodies without clothes ignore it. */
   add(x: number, y: number, z: number, yaw: number, scale: number, light: THREE.Color,
-      seconds: number, id: number, detailed: boolean, fades: boolean, tilt = 0, build = 1, action = 0, progress?: number, wear = 0, casts = false, shoulders = 0, roll = 0) {
-    const batch = fades ? this.faded : detailed ? this.near : this.far;
+      seconds: number, id: number, detailed: boolean, fades: boolean, tilt = 0, build = 1, action = 0, progress?: number, wear = 0, casts = false, shoulders = 0, roll = 0, distant = false) {
+    const batch = fades ? this.faded : detailed ? this.near : distant ? this.distant : this.far;
     const {mesh,walk,silhouette} = batch;
     if (mesh.count === capacity) return;
     if (batch.filter) batch.gear |= 1 << walkerGear[wear];

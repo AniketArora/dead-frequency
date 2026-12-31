@@ -8,7 +8,7 @@ export const CORE = ["trooper", "zombie", "relay"];
 export const KIT: Record<MapId, { models: string[]; ground: string[] }> = {
   yard: {
     models: ["zribcage", "ghost", "yard_barricade", "crate", "barrel"],
-    ground: ["asphalt", "yard"],
+    ground: ["asphalt", "yard", "ivy", "rain"],
   },
   dune: {
     models: ["mummy", "scorpion", "ghost", "dune_sandbag", "dune_barrier", "dune_cactus", "dune_aqueduct", "rubble", "watertower"],
@@ -28,6 +28,7 @@ const PACKED = new Set(["trooper", "zombie", "zribcage", "scorpion", "relay"]);
 
 export const modelFile = (name: string) =>
   `/models/${PACKED.has(name) || /^(yard|dune|fog)_/.test(name) ? "runtime/" : ""}${name}.glb`;
+export const compressedGround = (name: string) => name !== "ivy" && name !== "rain";
 export const groundFile = (name: string) => `/textures/runtime/${name}.webp`;
 /** A shorter triangle list for walkers in the distance. */
 export const DISTANT_WALKER = "/models/runtime/zombie-lod.bin";
@@ -49,7 +50,7 @@ export function shipped(read: (file: string) => Uint8Array): Set<string> {
     return images.flatMap(({ uri }) => (uri ? [`/models/${uri}`] : []));
   });
   const ground = kits.flatMap((kit) => kit.ground).map(groundFile);
-  return new Set([TITLE_ART, THEME, DISTANT_WALKER, ...models, ...pictures, ...ground, ...ground.map(file => file.replace(".webp", ".ktx2")), ...PORTRAITS.map(portraitFile)]);
+  return new Set([TITLE_ART, THEME, DISTANT_WALKER, ...models, ...pictures, ...ground, ...kits.flatMap(kit => kit.ground).filter(compressedGround).map(name => groundFile(name).replace(".webp", ".ktx2")), ...PORTRAITS.map(portraitFile)]);
 }
 
 /** The clip each kind of body walks with. */
@@ -78,7 +79,7 @@ export const isGhost = (kind: string) => BODY.get(kind) === "ghost";
 
 /** Many kinds share a body, so the tougher ones stand larger. */
 const BULK: Record<string, number> = {
-  bloater: 1.28, brute: 1.32, tank: 1.32, mummyTank: 1.32, ancient: 1.22, midsorp: 1.16, greater: 1.12, purple: 1.22, red: 1.36,
+  shambler: 1.16, bloater: 1.28, brute: 1.32, tank: 1.32, mummyTank: 1.32, ancient: 1.22, midsorp: 1.16, greater: 1.12, purple: 1.22, red: 1.36,
 };
 export const bulkOf = (kind: string) => BULK[kind] ?? 1;
 

@@ -1,3 +1,4 @@
+import { brushMap } from "./reclamation";
 import * as THREE from "three";
 import { type Node, MeshBasicNodeMaterial } from "three/webgpu";
 import {
@@ -222,6 +223,7 @@ export type GroundLook = {
   trails?: THREE.Texture;
   /** Second photo, for maps that mix two surfaces. */
   cover?: THREE.Texture;
+  pavement?: THREE.Texture;
   haze: THREE.Color;
   actorShadow: Node<"float">;
 };
@@ -237,6 +239,18 @@ export const floorState = {
   ring: uniform(0),
 };
 
+// Intersect the eye-to-mirrored-lamp segment with the deck. Rough surfaces
+// stretch highlights along the sightline while keeping their width across it.
+function lampImage(x: number, height: number, z: number, width: number, spread: number) {
+  const axis = vec2(x,z).sub(cameraPosition.xz);
+  const center = cameraPosition.xz.add(axis.mul(cameraPosition.y.div(cameraPosition.y.add(height).max(.1))));
+  const offset = positionWorld.xz.sub(center);
+  const direction = axis.div(axis.length().max(.01));
+  const transverseSq = offset.dot(offset).sub(offset.dot(direction).mul(offset.dot(direction))).max(0).div(width * width);
+  const along = offset.dot(direction).div(spread);
+  return transverseSq.add(along.mul(along)).negate().exp();
+}
+
 const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node<"vec4">) => {
   const base = materialColor.rgb.toVar();
   const xy = positionWorld.xz;
@@ -251,22 +265,24 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const dash = (phase: Node<"float">, period: number, gap: number) =>
     line(phase.sub(gap / 2).fract().sub(.5).abs().mul(period), period * (1 - gap) / 2);
   ink.mulAssign(grit.mul(1.7).add(.73));
-  const wear = smoothstep(.045,.19,grit).mul(.34).add(.25);
+  const wear = smoothstep(.045,.19,grit).mul(.27).add(.14);
   const perimeter = smoothstep(161,173,along.add(grit.mul(5)));
   const road = smoothstep(4,4.65,side.add(grit.mul(.36))).oneMinus().mul(perimeter.oneMinus());
   const concrete = texture(concreteMap(),xy.div(12).add(.125));
   const slabs = concrete.r;
-  const pavement = vec3(.245,.224,.222).mul(grit.mul(2.4).add(.75)).mul(slabs);
+  const asphalt = texture(look.pavement ?? map,xy.mul(vec2(.056,.05)).add(vec2(.49,.43))).rgb;
+  const pavement = asphalt.mul(1.52).add(vec3(.012,.017,.024)).mul(slabs.add(.23)).mul(vec3(.84,.78,.72));
   base.assign(mix(base.mul(vec3(.78,.78,.85)),pavement,road));
   const r = p.length();
+  base.assign(mix(pavement,base,smoothstep(8,15,r)));
   If(r.lessThan(6.6), () => {
     const joint = xy.div(3).fract().sub(.5).abs().mul(3);
     const seam = line(joint.x.min(joint.y),.0225);
     base.assign(pavement.mul(1.08).mul(seam.mul(.35).oneMinus()));
     const stripes = dash(atan(xy.y,xy.x).mul(10.1859),.6,.48);
-    const rim = line(r.sub(6.26).abs(),.34).mul(stripes).max(line(r.sub(5.565).abs(),.065));
+    const rim = line(r.sub(5.78).abs(),.14).max(line(r.sub(6.14).abs(),.18).mul(stripes).mul(.5));
     const letter = line(p.x.sub(1.42).abs(),.34).mul(line(p.y,2.15)).max(line(p.x,1.38).mul(line(p.y,.33)));
-    base.assign(mix(base,vec3(.75,.79,.72),letter.mul(wear).mul(.34)));
+    base.assign(mix(base,vec3(.75,.79,.72),letter.mul(wear).mul(.19)));
     base.assign(mix(base,vec3(1,.47,.045),rim.mul(wear)));
   }).ElseIf(along.greaterThan(6.45), () => {
     const edge = line(side.sub(3.72).abs(),.057);
@@ -377,28 +393,35 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const runoff = texture(look.trails!, flow.mul(.048).fract()).g.mul(.72).add(flow.x.mul(11).sin().mul(.1));
   const runoffMask = smoothstep(.22,.6,runoff).mul(flat.oneMinus()).mul(wetness).mul(road);
   const pooling = concrete.g.add(grit.mul(.61)).add(wetness.mul(.195));
-  const puddle = smoothstep(.35,.52,pooling).mul(road).mul(flat).mul(wetness.mul(.6).add(.4));
+  const puddle = smoothstep(.24,.48,pooling).mul(road).mul(flat).mul(wetness.mul(.6).add(.4));
   const ripples = vec2(0).toVar();
   If(floorState.rain.greaterThan(0).and(puddle.greaterThan(0)), () => {
     ripples.assign(rippleSlope(xy, floorState.rain).mul(puddle));
   });
-  const waterNormal = vec3(ripples.x, 1, ripples.y).normalize();
+  const gritSlope = texture(map,xy.mul(.79)).rg.sub(.12).mul(.18);
+  const waterNormal = vec3(ripples.x.add(gritSlope.x), 1, ripples.y.add(gritSlope.y)).normalize();
   const glint = halfVector.dot(waterNormal).max(0).pow(96).mul(wet).add(halfVector.dot(normalLocal).max(0).pow(62).mul(runoffMask).mul(.46));
   const grazing = view.y.clamp(0,1).oneMinus().pow(3);
   base.mulAssign(puddle.mul(.41).add(runoffMask.mul(.24)).oneMinus());
-  base.addAssign(vec3(.073,.099,.13).mul(grazing).mul(puddle));
+  base.addAssign(vec3(.077,.125,.23).mul(grazing).mul(puddle));
   base.addAssign(vec3(.55,.35,.21).mul(glint).mul(puddle.add(.25)));
-  const streak = vec2(p.x.sub(4.4).add(grit.mul(2)).mul(2.3),xy.y.sub(9).mul(.29));
-  const reflection = streak.dot(streak).negate().exp().mul(sheen.oneMinus());
-  base.addAssign(vec3(.68,.085,.014).mul(reflection));
+  const specular = vec3(0).toVar();
   const checkpoint = xy.sub(vec2(0, 12)).length();
   If(probeStrength.greaterThan(0).and(puddle.greaterThan(0)).and(checkpoint.lessThan(24)), () => {
     const region = smoothstep(13, 24, checkpoint).oneMinus();
     const probe = localReflection(false, waterNormal, mix(1.3, 3.8, grit.mul(5).saturate()));
-    base.addAssign(probe.mul(region).mul(puddle).mul(grazing.mul(.55).add(.11)));
+    specular.addAssign(probe.mul(region).mul(puddle).mul(grazing.mul(.35).add(.055)));
+    const broken = texture(brushMap(),xy.mul(vec2(.21,.65))).r;
+    const fragments = broken.add(gritSlope.x.mul(8)).add(ripples.x.mul(2))
+      .add(texture(map,xy.mul(vec2(.73,1.54))).g.sub(.13).mul(1.4));
+    const sheenMask = smoothstep(.49,.81,fragments).mul(puddle.mul(.81).add(.19));
+    const lamps = lampImage(-4.68,6.51,10.71,.37,3.8).add(lampImage(4.68,6.51,10.71,.37,3.8));
+    const cold = lampImage(-4.3,3.6,16.4,.78,3.7).add(lampImage(4.3,3.6,16.4,.78,3.7));
+    specular.addAssign(vec3(.07,.17,.39).mul(cold).mul(sheenMask).mul(region));
+    specular.addAssign(vec3(2.4,.79,.24).mul(lamps).mul(sheenMask).mul(wetness.add(.36)).mul(region));
   });
   base.mulAssign(grain.mul(1.75).add(.78).clamp(.76,1.48));
-  return base;
+  return { base, specular };
 };
 
 // Packed supply tracks over wind-rippled sand, with loose sand streaming downwind.
@@ -515,6 +538,7 @@ export function groundMaterial(map: string, crypt: boolean, photo: THREE.Texture
   ground.colorNode = Fn(() => {
     const ink = stamp.rgb.mul(stamp.rgb).mul(.7).toVar();
     const lit = vec3(0).toVar();
+    const highlights = vec3(0).toVar();
     const xy = positionWorld.xz, r = xy.length();
     if (!photo) lit.assign(mix(materialColor.rgb.mul(.2), ink, stamp.a).mul(lighting));
     else if (crypt && map==="yard") {
@@ -522,13 +546,24 @@ export function groundMaterial(map: string, crypt: boolean, photo: THREE.Texture
       const seam = smoothstep(.485,.499,tile.x.max(tile.y));
       const steel = vec3(.14,.19,.21).mul(texture(photo,xy.mul(.22)).g.add(.52)).mul(seam.mul(.72).oneMinus());
       lit.assign(mix(steel,ink,stamp.a).mul(lighting));
+      If(probeStrength.greaterThan(0), () => {
+        const scuffs = texture(photo,xy.mul(vec2(.35,1.3))).g;
+        const polish = smoothstep(.08,.46,scuffs).mul(.72).add(.28).mul(seam.oneMinus());
+        const vats = lampImage(-3.15,2.25,8.58,.85,2.1).add(lampImage(3.15,2.25,7.88,.85,2.1));
+        const alarms = lampImage(-3.15,4.95,8.38,.26,1.45).add(lampImage(3.15,4.95,7.68,.26,1.45));
+        const reflected = localReflection(true,vec3(0,1,0),mix(4,2,polish));
+        highlights.assign(reflected.mul(.13).add(vec3(.045,.36,.33).mul(vats))
+          .add(vec3(.66,.066,.015).mul(alarms)).mul(polish));
+      });
     }
     else if (crypt) lit.assign(mix(cryptSurface(photo), ink, stamp.a).mul(lighting));
     else if (map === "yard") {
       const splat = texture(look.trails!,xy.div(span).add(.5)).toVar();
       const shadow = splat.b.mul(floorState.rain.mul(.66).oneMinus());
       const shade=mix(vec3(1),vec3(.43,.54,.69),shadow);
-      lit.assign(mix(yardSurface(photo, ink, look, splat),ink,stamp.a).mul(lighting).mul(shade));
+      const surface = yardSurface(photo, ink, look, splat);
+      lit.assign(mix(surface.base,ink,stamp.a).mul(lighting).mul(shade));
+      highlights.assign(surface.specular);
     }
     else if (map === "fog" && look.cover) {
       const { base, mist, haze } = cemeterySurface(photo, look.cover, look.trails!, span, spot as any, look.haze);
@@ -540,6 +575,7 @@ export function groundMaterial(map: string, crypt: boolean, photo: THREE.Texture
       lit.addAssign(practical.rgb.mul(lit.max(0).sqrt()).mul(.85));
     }
     lit.mulAssign(look.actorShadow);
+    if (practical) lit.addAssign(highlights.mul(stamp.a.mul(.82).oneMinus()));
 
     if (!crypt) {
       // The line nobody crosses, dashed so it reads as a marked perimeter from any side.

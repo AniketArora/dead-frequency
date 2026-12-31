@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mulberry32 } from "./math";
 import { MeshStandardNodeMaterial, type MeshLambertNodeMaterial, type Node } from "three/webgpu";
 import { normalWorld, positionWorld, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -23,9 +24,37 @@ export function machine(system:Device["system"]) {
     return s;
   }
   if (system==="fuel") {
-    s.tube(0x9a2316,0,.62,0,.47,.47,1.21);
-    for(const y of [.05,.4,.86,1.21]) s.tube(iron,0,y,0,.49,.49,.065);
-    return s.tube(yellow,0,.63,0,.48,.48,.14).tube(black,.23,1.26,0,.09,.09,.06);
+    const shell = 0x882e20, oxide = 0x593127;
+    s.lathe(shell,0,0,0,[
+      [.445,.018],[.46,.06],[.46,.36],[.48,.39],[.48,.412],[.46,.44],
+      [.46,.811],[.48,.84],[.48,.863],[.46,.89],[.46,1.176],[.449,1.214],
+    ],{},28);
+    for(const y of [.025,1.207]) {
+      s.tube(oxide,0,y,0,.473,.473,.047)
+        .tube(0x8c7970,0,y+.018,0,.475,.475,.009);
+    }
+    for(const y of [.39,.84]) s.tube(oxide,0,y,0,.482,.482,.017);
+    s.tube(0x562921,0,1.232,0,.431,.431,.009)
+      .tube(iron,.279,1.246,0,.068,.068,.027)
+      .tube(zinc,.279,1.264,0,.048,.048,.015,{},6)
+      .tube(black,-.31,1.245,0,.034,.034,.019);
+    const random=mulberry32(973);
+    for(let i=0;i<54;i++) {
+      const yaw=random()*Math.PI*2;
+      const y=[.075,.33,.79,1.14][i%4]+random()*.045;
+      s.box(i%4 ? oxide : 0xb08259,.459*Math.sin(yaw),y,.459*Math.cos(yaw),
+        .018+random()*.084,.008+random()*.044,.006,{yaw,roll:random()*.55});
+    }
+    for(const side of [-1,1]) {
+      const roll=Math.PI/4;
+      s.box(0xdac6a0,0,.63,side*.462,.228,.228,.014,{roll})
+        .box(0xb53416,0,.63,side*.472,.192,.192,.009,{roll})
+        .box(black,0,.653,side*.48,.032,.093,.008)
+        .box(black,0,.571,side*.48,.03,.027,.008)
+        .box(0xbaa98c,-.09,1.027,side*.458,.185,.092,.012);
+      for(let j=0;j<3;j++) s.box(iron,-.098,1.05-j*.023,side*.467,.14-j*.018,.011,.006);
+    }
+    return s;
   }
   if (system==="launch" || system==="line") {
     s.tube(black,0,.1,0,1.45,1.55,.2).tube(iron,0,.21,0,1.22,1.3,.07)
@@ -95,7 +124,7 @@ export function cables(height:(x:number,z:number)=>number) {
   });
 }
 
-let labEquipment: THREE.BufferGeometry | undefined;
+let labEquipment: THREE.BufferGeometry[] | undefined;
 let vatGlass: THREE.BufferGeometry | undefined;
 let vatMaterial: MeshStandardNodeMaterial | undefined;
 let labMaterial: MeshLambertNodeMaterial | undefined;
@@ -112,9 +141,10 @@ function labSurface() {
 
 export function labDress() {
   if (!labEquipment) {
-    const s=new Sculpt();
+    labEquipment = [];
     // Portrait vault FOV clips past |x|≈3.2 at this depth, so the vats sit on the locker lane edge.
     for(const side of [-1,1]) {
+      const s=new Sculpt();
       const x=side*3.15,z=side<0?9.6:8.9;
       s.box(iron,x,.18,z,2.35,.36,2.05)
         .tube(0x1f6a68,x,2.25,z,1.12,1.12,3.85,{},16)
@@ -124,9 +154,32 @@ export function labDress() {
         s.box(iron,x+d*.78,2.25,z-.88,.22,2.95,.24)
           .box(0x7eefe0,x+d*.78,2.25,z-1.02,.08,2.55,.04,{glow:1.35});
       }
+      for(const y of [.65,3.98]) {
+        s.tube(iron,x,y,z,1.235,1.235,.15,{},16);
+        for(let i=-3;i<=3;i++) {
+          const a=i*Math.PI/8;
+          s.box(zinc,x+1.23*Math.sin(a),y,z-1.23*Math.cos(a),.093,.092,.087,{yaw:-a});
+        }
+      }
+      for(const d of [-1,1]) {
+        s.tube(iron,x+d*1.12,2.29,z-.32,.095,.095,3.46,{},8);
+        for(const y of [1.01,2.52,3.68]) s.tube(zinc,x+d*1.12,y,z-.32,.126,.126,.095,{},8);
+        for(let i=0;i<11;i++) s.box(i%5===0?zinc:iron,x+d*.72,1.19+i*.231,z-1.06,i%5===0?.19:.097,.027,.039);
+        hose(s,[[x+d*.4,4.35,z-.55],[x+d*.45,4.88,z-.65],[x+d*.99,4.75,z-.49],[x+d*1.12,3.96,z-.32]],.059);
+      }
+      s.box(iron,x,4.48,z-1.1,.49,.14,.42)
+        .tube(black,x,4.7,z-1.22,.091,.091,.41,{},8)
+        .tube(iron,x,5.13,z-1.22,.187,.187,.05,{},10);
       if (side<0) {
         s.box(0x102226,x,2.2,z-1.08,1.15,1.7,.08);
-        s.box(0x9ad8d0,x+.15,2.55,z-1.18,1.55,.06,1.85,{tilt:.42,yaw:.18});
+        const fragment=new THREE.BufferGeometry();
+        fragment.setAttribute("position",new THREE.Float32BufferAttribute([
+          -.58,.81,0,.57,.81,0,.44,.49,-.14,.28,.61,-.08,-.14,.15,-.31,-.42,.55,-.13,-.58,.43,-.15,
+        ],3));
+        fragment.setIndex([0,1,3,1,2,3,0,3,5,5,3,4,0,5,6]);
+        fragment.computeVertexNormals();
+        s.add(fragment,0x719e9c,[x,2.25,z-1.15],{glow:.26});
+        hose(s,[[x+.36,3.93,z-1.12],[x+.22,3.2,z-1.21],[x+.43,2.83,z-1.41],[x+.37,2.12,z-1.45]],.033);
         s.bar(0xd7fff6,[x-.7,3.3,z-1.2],[x+.55,1.35,z-1.22],.035,1.4);
         s.bar(0xd7fff6,[x+.4,3.5,z-1.18],[x-.2,2.1,z-1.24],.03,1.2);
         s.box(0x6aa098,x-.35,.14,z-1.85,1.25,.05,.85,{yaw:.35});
@@ -140,32 +193,60 @@ export function labDress() {
         vatGlass = new THREE.BoxGeometry(.82, .5, .04).translate(x, 2.4, z - 1.3);
         vatMaterial = new MeshStandardNodeMaterial({ color: 0x287a75, roughness: .28, metalness: .28 });
         vatMaterial.emissiveNode = localReflection(true, normalWorld, 1.25).mul(vec3(.38, .62, .60)).add(vec3(.013, .063, .056));
-        s.bar(0xd7fff6,[x-.55,3.2,z-1.18],[x+.5,1.5,z-1.2],.03,1.1);
+        const trace=[0,0,.02,-.04,.13,-.09,.025,0,0,.04,0];
+        for(let i=1;i<trace.length;i++) s.bar(0x77ffd8,[x-.44+i*.074,2.38+trace[i-1],z-1.331],
+          [x-.366+i*.074,2.38+trace[i],z-1.331],.022,2.2);
+        for(let i=0;i<5;i++) {
+          s.box(i===3?0xff5426:zinc,x-.32+i*.16,1.98,z-1.31,.092,.075,.05,{glow:i===3?2:0});
+          s.box(iron,x,1.57+i*.055,z-1.31,.81,.024,.046);
+        }
+        hose(s,[[x+.39,1.47,z-1.21],[x+.55,1.1,z-1.36],[x+.28,.97,z-1.38],[x+.17,.78,z-1.16]],.042);
       }
       s.bar(iron,[x,4.35,z],[x,5.2,z],.28).bar(iron,[x,5.1,z],[side*14.9,5.1,z],.28);
       s.ball(0xff3a1c,x,4.95,z-1.22,.18,[1,1,1],{glow:3.6});
-      s.ball(0xff4a28,side*5.4,3.4,4.2,.22,[1,1,1],{glow:2.8});
+      labEquipment.push(s.build());
     }
+    const s = new Sculpt();
     s.ball(0x1f8f84,-1.8,.05,7.4,1.15,[1.45,.045,1.05],{glow:.38})
       .ball(0x18786f,1.5,.05,6.8,.95,[1.35,.04,.95],{glow:.32})
       .ball(0x2aa898,-2.3,.05,8.6,.8,[1.25,.04,.85],{glow:.28});
-    s.box(0x6a1418,0,.04,1.2,1.15,.04,11.4)
-      .ball(0x8a1c22,-1.4,.05,-1.6,.8,[1.5,.05,.8])
-      .ball(0x6a1418,1.6,.05,3.4,.7,[1.3,.05,.7]);
     for (const [x,z,yaw] of [[-2.4,2.4,.4],[-1.9,4.8,-.3],[2.3,3.3,.55],[2.6,5.6,-.2],[-2.1,-1.6,.2],[2.4,-.7,-.45]] as const) {
       s.box(0x8ec8c0,x,.08,z,1.05,.04,.38,{yaw,tilt:.08});
       s.box(0x5a9088,x+.35,.1,z+.22,.62,.03,.24,{yaw:yaw+.5});
     }
     for (const [x,z] of [[-2.7,3.6],[2.8,3.8],[-2.9,-2.4],[2.9,-2.0]] as const) {
-      s.box(0x6a5a38,x,.32,z,1.15,.58,1.05,{yaw:.2});
+      s.box(0x584e39,x,.32,z,1.15,.58,1.05);
       s.box(0x2c3336,x,.64,z,1.2,.08,1.1);
+      for(const d of [-1,1]) {
+        s.box(black,x+d*.38,.35,z,.084,.7,1.12)
+          .box(zinc,x+d*.38,.53,z-.575,.112,.14,.045)
+          .box(black,x,.41,z+d*.54,.34,.076,.05);
+      }
     }
-    for (const z of [3.2, 6.4, 9.4]) s.bar(iron,[-3.4,5.35,z],[3.4,5.18,z+.35],.07);
-    labEquipment=s.build();
+    labEquipment.push(s.build());
+    const ceiling = new Sculpt().box(0x1b222a,0,6.42,0,33,.22,33);
+    for (const x of [-10,-5.4,5.4,10]) {
+      ceiling.box(iron,x,5.95,0,.4,.53,32);
+      for(const dx of [-.36,.36]) ceiling.bar(zinc,[x+dx,5.77,-16],[x+dx,5.77,16],.11);
+      for(const z of [-12,-6,0,6,12]) {
+        ceiling.box(black,x,5.58,z,1.14,.2,2.9);
+        for(const dx of [-.29,0,.29]) ceiling.box(lamp,x+dx,5.46,z,.13,.06,2.6,{glow:z===-6 ? .06 : 1.8});
+      }
+    }
+    for (let z=-15;z<=15;z+=3) ceiling.box(iron,0,6.07,z,32,.4,.22);
+    for(const side of [-1,1]) {
+      const x=side*5.4;
+      ceiling.bar(iron,[x,5.9,4.2],[x,3.6,4.2],.062)
+        .tube(black,x,3.6,4.2,.18,.18,.13)
+        .ball(0xff4a28,x,3.4,4.2,.14,[1,1.32,1],{glow:2.8});
+    }
+    labEquipment.push(ceiling.build());
   }
-  const tank = new THREE.Mesh(labEquipment, labSurface());
-  tank.add(new THREE.Mesh(vatGlass, vatMaterial));
-  return tank;
+  const parts=labEquipment.map(geometry=>new THREE.Mesh(geometry,labSurface()));
+  parts[1].add(new THREE.Mesh(vatGlass, vatMaterial));
+  parts[2].userData.camSkip=true;
+  parts[3].userData.overhead=true;
+  return parts;
 }
 
 function chamber(s:Sculpt,x:number,index:number) {
@@ -308,6 +389,47 @@ function breach(s:Sculpt) {
   return slab;
 }
 
+function serviceBay(s:Sculpt,x:number,index:number) {
+  const active=index!==-3, signal=active?0x85e2ce:0xe65737;
+  const panel=index===2 || index===-3;
+  for(const d of [-1,1]) {
+    const u=x+d*.95;
+    s.tube(iron,x+d*2.08,2.8,-.36,.15,.15,5.6,{},8);
+    for(const y of [1.06,4.44]) s.box(iron,u,y,-.55,1.9,.13,.45);
+    if(panel && (d===1 || index===-3)) {
+      s.box(0x444f52,u,2.75,-.53,1.64,3.13,.19)
+        .box(black,u,3.21,-.65,1.4,1.06,.08)
+        .box(active?0x143032:0x261e1d,u,3.21,-.7,1.24,.89,.036);
+      for(let j=0;j<7;j++) {
+        const h=active?.18+.45*Math.sin(j*1.63)**2:.045;
+        s.box(signal,u-.49+j*.16,2.9+h*.5,-.731,.09,h,.031,{glow:active?1.13:.32})
+          .box(iron,u,1.44+j*.106,-.67,1.33,.061,.101);
+      }
+      for(let j=0;j<4;j++) s.box(j===1?signal:black,u-.47+j*.31,2.36,-.67,.17,.13,.14,{glow:j===1?1.4:0});
+      s.box(black,u,4.05,-.65,1.43,.27,.11).box(zinc,u-.28,4.06,-.72,.71,.092,.033);
+      continue;
+    }
+    const r=index===3?.43:.5;
+    const colour=index===3?0x426466:d===1?0x526668:0x725947;
+    s.lathe(colour,u,0,-.55,[[0,1.23],[r*.72,1.27],[r,1.46],[r,3.81],[r*.89,3.97],[r*.47,4.08],[0,4.08]],{},12);
+    for(const y of [1.5,2.04,3.55,3.84]) s.tube(y===3.55?paint:iron,u,y,-.55,r+.034,r+.034,.115,{},12);
+    s.tube(zinc,u,4.19,-.55,.119,.119,.28,{},8)
+      .box(iron,u,4.31,-.55,.43,.075,.11)
+      .box(black,u,2.75,-.55-r,.33,1.13,.075)
+      .box(signal,u-.083,2.74,-.598-r,.043,.94,.037,{glow:1.55});
+    for(let j=0;j<5;j++) s.box(zinc,u+.058,2.39+j*.18,-.602-r,j%2?.067:.13,.035,.025);
+    s.tube(iron,u,3.67,-.62-r,.177,.177,.11,{tilt:Math.PI/2},10)
+      .tube(0xddd4b1,u,3.67,-.69-r,.14,.14,.034,{tilt:Math.PI/2},10)
+      .box(black,u,3.71,-.716-r,.026,.153,.023,{roll:d*.61});
+    const line=u+d*.61;
+    s.bar(zinc,[line,1.19,-.69],[line,4.21,-.69],.072)
+      .bar(zinc,[line,4.21,-.69],[u,4.21,-.55],.072)
+      .bar(zinc,[line,1.19,-.69],[u,1.19,-.55],.072);
+  }
+  s.box(iron,x,.55,-.447,3.8,.67,.15);
+  for(const d of [-1,1]) s.box(black,x+d*.94,.58,-.54,.56,.091,.058);
+}
+
 let lab:THREE.BufferGeometry[];
 export function labWalls() {
   lab ??= [true,false].map(front=>{
@@ -322,9 +444,7 @@ export function labWalls() {
         chamber(s,x,i);
         continue;
       }
-      for(const d of [-1,1]) s.tube(iron,x+d*2.08,2.8,-.36,.15,.15,5.6)
-        .tube(0x4f9089,x+d*.96,2.74,-.45,.49,.49,2.5).tube(zinc,x+d*.96,1.5,-.45,.54,.54,.32)
-        .tube(zinc,x+d*.96,4,-.45,.54,.54,.32);
+      serviceBay(s,x,i);
     }
     if(!front) return s.build();
     const slab=breach(s);
@@ -485,6 +605,17 @@ export function labMarkings(c: CanvasRenderingContext2D) {
     c.fillRect(-.105,.075,.21,.13);
     for(let j=0;j<4;j++) c.fillRect(-.12,-.23+.065*j,.24,.047);
     c.restore();
+  }
+  // A drag mark starts at the ruptured tank, breaking up as the trail dries.
+  const random = mulberry32(703);
+  for (let i=0;i<430;i++) {
+    const t=random(), width=(1-t)*.65+.08;
+    const x=-2.7 + 4.1*t + Math.sin(t*7)*.64 + (random()-.5)*width*2;
+    const z=8.2-t*13;
+    c.fillStyle=i%4 ? "#3d070b90" : "#72191695";
+    c.beginPath();
+    c.ellipse(x,z,.014+random()**3*width*.32,.035+random()**2*.46, .32+Math.cos(t*7)*.3,0,Math.PI*2);
+    c.fill();
   }
   c.rotate(Math.PI);
   c.textAlign="center";

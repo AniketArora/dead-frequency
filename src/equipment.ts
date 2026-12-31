@@ -1,3 +1,5 @@
+import { cutFabric, ripstop } from "./ripstop";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { builds } from "./physique";
 import { uniformColors } from "./data/cosmetics";
 import * as THREE from "three";
@@ -10,20 +12,25 @@ const amber = new THREE.Color(0xff891b).multiplyScalar(3);
 const hot = new THREE.Color(0xffda73).multiplyScalar(4);
 const signal = new THREE.Color(0x43ffda).multiplyScalar(2);
 
-function build(draw: (box: Part, tube: Part) => void) {
+function build(draw: (box: Part, tube: Part, oval: Part) => void) {
   const parts: THREE.BufferGeometry[] = [];
   function paint(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation) {
     const tint = new THREE.Color(color);
     const colors = new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count * 3), 3);
     for (let i = 0; i < colors.count; i++) colors.setXYZ(i, tint.r, tint.g, tint.b);
+    if (!geometry.index) geometry.setIndex(Array.from({length:colors.count},(_,i)=>i));
     geometry.setAttribute("color", colors);
     parts.push(geometry);
   }
   draw(
     (color, x, y, z, w, h, d, tilt = 0) =>
-      paint(new THREE.BoxGeometry(w, h, d).rotateZ(tilt).translate(x, y, z), color),
+      paint((Math.min(w,h,d) >= .035
+        ? new RoundedBoxGeometry(w,h,d,2,Math.min(w,h,d)*.24)
+        : new THREE.BoxGeometry(w,h,d)).rotateZ(tilt).translate(x,y,z),color),
     (color, x, y, z, top, length, bottom, tilt = 0) =>
-      paint(new THREE.CylinderGeometry(top, bottom, length, 8).rotateX(tilt).translate(x, y, z), color),
+      paint(new THREE.CylinderGeometry(top, bottom, length, 20).rotateX(tilt).translate(x, y, z), color),
+    (color, x, y, z, w, h, d, tilt = 0) =>
+      paint(new THREE.SphereGeometry(1, 20, 14).scale(w,h,d).rotateZ(tilt).translate(x,y,z), color),
   );
   return mergeGeometries(parts);
 }
@@ -31,21 +38,213 @@ function build(draw: (box: Part, tube: Part) => void) {
 type Part = (color: THREE.ColorRepresentation, x: number, y: number, z: number,
   width: number, height: number, depth: number, tilt?: number) => void;
 
-const radio = build((box, tube) => {
-  box(rubber, 0, 0, -.296, .41, .5, .15);
-  box(olive, 0, .006, -.33, .38, .44, .13);
-  box(steel, 0, .21, -.335, .395, .07, .15);
-  box(rubber, 0, .075, -.403, .28, .145, .025);
-  box(signal, -.025, .09, -.418, .155, .052, .012);
-  box(amber, .094, .09, -.418, .034, .04, .012);
-  for (const side of [-1, 1]) {
-    box(rubber, side * .147, 0, -.395, .036, .445, .024);
-    box(olive, side * .091, -.119, -.405, .156, .143, .075);
-    box(brass, side * .091, -.109, -.446, .037, .047, .012);
+const fieldPack = build((box,tube,oval)=>{
+  const cordura=0x796548, tape=0x4b4230, buckle=0x242420;
+  box(0x302d25,0,-.013,-.156,.375,.427,.12);
+  box(cordura,0,.005,-.221,.321,.381,.155);
+  oval(0x6a5940,0,.139,-.223,.166,.077,.081);
+  box(0x594a35,0,-.071,-.288,.278,.219,.087);
+  for(let i=0;i<3;i++) {
+    const y=-.019-.051*i;
+    box(0x837253,0,y,-.336,.276,.028,.012);
+    for(let j=-2;j<=2;j++) box(tape,j*.044,y,-.343,.004,.028,.004);
   }
-  tube(rubber, .154, .28, -.33, .026, .11, .04);
-  tube(steel, .154, .51, -.33, .012, .4, .016);
-  tube(amber, .154, .71, -.33, .021, .04, .021);
+  for(const s of [-1,1]) {
+    const x=s*.112;
+    box(tape,x,.011,-.339,.033,.358,.02,-s*.035);
+    box(buckle,x,.043,-.353,.046,.069,.021);
+    box(0x837556,x,.055,-.365,.032,.012,.007);
+    box(0x726247,s*.17,-.079,-.219,.081,.224,.128);
+    box(tape,s*.17,-.014,-.226,.092,.068,.136);
+    box(buckle,s*.172,-.055,-.285,.036,.041,.018);
+    box(0x3e382d,s*.146,.016,-.289,.019,.329,.037);
+    box(0x9b835f,s*.148,.071,-.316,.012,.057,.016,s*.22);
+    box(tape,s*.072,.208,-.219,.024,.062,.032,-s*.27);
+  }
+  box(tape,0,.234,-.219,.147,.019,.032);
+  box(buckle,-.173,.115,-.215,.079,.17,.082);
+  tube(buckle,-.173,.22,-.215,.014,.056,.02);
+  tube(0x25231f,-.173,.364,-.215,.004,.264,.007);
+  box(0x2d2920,0,.118,-.303,.165,.078,.018);
+  box(0x67583e,0,.118,-.314,.151,.066,.007);
+  box(0xd0c3a3,0,.118,-.32,.058,.013,.007);
+  box(0xd0c3a3,0,.118,-.32,.013,.048,.007);
+  box(amber,-.179,.163,-.261,.034,.009,.006);
+  for(let i=0;i<2;i++) {
+    const x=.171+i*.035;
+    tube(0x413b30,x,.094,-.215,.021,.159,.021);
+    tube(0xb06835,x,.169,-.215,.022,.019,.022);
+    tube(0x262925,x,.191,-.215,.016,.027,.016);
+  }
+});
+// Compress the sides under the cinches and let the pouch sag between them.
+{
+  const p=fieldPack.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    const load=Math.max(0,1-(x/.18)**2);
+    const pinch=Math.exp(-(((Math.abs(x)-.112)/.022)**2));
+    p.setXYZ(i,x*(1-.09*Math.sin(7*y)),y-.022*load,z-.016*load+.008*pinch);
+  }
+  fieldPack.computeVertexNormals();
+}
+
+const radio = build((box, tube) => {
+  const shell = 0x393e3b, rail = 0x171b1c;
+  box(0x34362c,0,-.034,-.25,.464,.546,.218);
+  box(rail,0,0,-.294,.405,.49,.172);
+  box(shell,0,0,-.351,.377,.446,.14);
+  box(steel,0,.224,-.343,.384,.048,.155);
+  box(rail,0,.083,-.425,.306,.151,.03);
+  box(new THREE.Color(0xff5907).multiplyScalar(5),0,.085,-.444,.234,.076,.012);
+  for(let i=-3;i<=3;i++) box(hot,i*.029,.085,-.452,.012,i%2 ? .024 : .051,.006);
+  for(let i=0;i<4;i++) box(rail,0,-.024-i*.023,-.427,.267,.013,.012);
+  box(rail,0,-.164,-.424,.34,.085,.025);
+  for(let i=-2;i<=2;i++) box(brass,i*.061,-.164,-.441,.029,.063,.008,-.53);
+  for(const s of [-1,1]) {
+    box(0x533d2a,s*.199,-.026,-.355,.058,.504,.06);
+    box(rail,s*.19,0,-.4,.036,.5,.067);
+    for(const y of [-.208,.206]) box(steel,s*.19,y,-.406,.05,.058,.075);
+    tube(rail,s*.084,.264,-.333,.028,.052,.03);
+    tube(brass,s*.084,.292,-.333,.024,.009,.024);
+  }
+  tube(rail,.157,.29,-.341,.021,.127,.039);
+  tube(rail,.157,.556,-.341,.009,.53,.014);
+  tube(amber,.157,.827,-.341,.016,.026,.016);
+});
+
+const webbing = build((box,tube)=>{
+  tube(0x302a25,0,.054,0,.203,.096,.199);
+  box(0x362f27,0,.082,-.116,.345,.19,.084);
+  box(0x5f523a,0,.074,-.162,.289,.125,.065);
+  box(0x302b21,0,.093,-.206,.298,.032,.029);
+  for(const s of [-1,1]){
+    box(0x453526,s*.205,.035,.002,.112,.161,.191,s*.07);
+    box(0x695139,s*.205,.073,-.005,.123,.064,.209);
+    box(0x292520,s*.207,.015,-.098,.032,.116,.016);
+    box(brass,s*.205,.037,-.102,.045,.045,.015);
+    box(0x211d1a,s*.105,.028,-.166,.084,.144,.069);
+  }
+});
+
+const boot = build((box,tube,oval)=>{
+  box(0x171818,0,-.078,.052,.164,.044,.298);
+  box(0x41352c,0,-.046,.043,.156,.085,.273);
+  oval(0x292620,0,-.031,.117,.081,.059,.091);
+  oval(0x372d25,0,.005,.023,.079,.089,.098);
+  tube(0x24201e,0,.061,0,.078,.109,.081);
+  tube(0x41392c,0,.112,0,.081,.027,.083);
+  for(const s of [-1,1]) {
+    box(0x27241f,s*.072,-.025,.009,.021,.083,.117);
+    for(let i=0;i<5;i++) box(0x1e1e1b,s*.079,-.079,-.063+i*.058,.014,.032,.033);
+  }
+  for(let i=0;i<3;i++) box(0x675342,0,.046-i*.017,.092+i*.013,.094,.012,.014);
+  box(0x534031,0,-.014,-.079,.068,.087,.021);
+});
+
+const gaiter = build((box,tube)=>{
+  tube(0x261f1b,0,-.245,-.012,.094,.221,.079);
+  for (let i=0;i<3;i++) tube(0x392f25,0,-.202-i*.033,-.012,.093-i*.002,.019,.089-i*.002);
+  tube(0x524033,0,-.15,-.008,.102,.049,.097);
+  tube(0x171c1c,0,-.29,-.015,.084,.036,.086);
+  box(0x3e3933,0,-.066,.074,.142,.159,.05);
+});
+
+function fieldSleeve() {
+  const profile = [
+    [.073,-.254],[.082,-.233],[.098,-.215],[.087,-.202],[.102,-.184],
+    [.105,-.145],[.111,-.133],[.116,-.11],[.112,-.096],[.119,-.075],
+    [.123,-.038],[.113,.009],[.092,.036],[.049,.057],[0,.064],
+  ].map(([radius,y]) => new THREE.Vector2(radius,y));
+  const sleeve = new THREE.LatheGeometry(profile,36);
+  const position = sleeve.attributes.position;
+  const colors = new THREE.Float32BufferAttribute(new Float32Array(position.count*3),3);
+  const canvas = new THREE.Color(0x686351), shade = new THREE.Color(0x2d302a);
+  const stripe = new THREE.Color(0x926b3c);
+  for (let i=0;i<position.count;i++) {
+    const x=position.getX(i), y=position.getY(i), z=position.getZ(i);
+    const fold = Math.sin(Math.atan2(z,x)*3+y*29);
+    position.setXYZ(i,x,y+fold*.009,z-y*.13);
+    const row=i%profile.length;
+    const dye = row===7 || row===6 ? stripe : row===5 || row===8 ? shade : canvas;
+    dye.clone().multiplyScalar(.85+fold*.12+y*1.25).toArray(colors.array,i*3);
+  }
+  sleeve.setAttribute("color",colors);
+  sleeve.computeVertexNormals();
+  return sleeve;
+}
+function issuedSleeve(side:number) {
+  const cloth=fieldSleeve();
+  const pocket=build((box)=>{
+    box(0x474235,side*.098,-.095,.015,.039,.127,.123,-side*.1);
+    box(0x655b46,side*.116,-.081,.015,.012,.085,.11,-side*.1);
+    box(0x292a24,side*.124,-.082,.015,.008,.062,.082,-side*.1);
+    for(let i=0;i<2;i++) box(0xb68349,side*.13,-.071-i*.021,.015,.006,.009,.055);
+  });
+  return mergeGeometries([cloth,pocket]);
+}
+const sleeves={Right:issuedSleeve(-1),Left:issuedSleeve(1)};
+const forearm=build((box,tube,oval)=>{
+  oval(0x575345,0,-.107,0,.082,.148,.084);
+  oval(0x423e32,0,-.002,0,.083,.084,.087);
+  oval(0x282924,0,-.008,-.058,.072,.077,.043);
+  for(let i=0;i<3;i++) tube(0x484739,0,-.072-i*.04,0,.086-i*.004,.032,.082-i*.004);
+  tube(0x292a23,0,-.21,0,.074,.056,.065);
+  box(0x373630,0,-.21,.06,.082,.04,.019);
+});
+function glove(side:number) {
+  return build((box,tube,oval)=>{
+    oval(0x252521,side*.018,-.003,.009,.062,.061,.071);
+    box(0x39362c,side*.067,.002,.013,.03,.081,.073);
+    for(let i=0;i<4;i++) {
+      const y=.038-i*.025;
+      box(0x262724,side*.015,y,.067,.088,.024,.034);
+      box(0x4e493a,side*.057,y,.051,.033,.021,.029);
+    }
+    oval(0x38372d,-side*.026,.037,.006,.026,.027,.063,.27*side);
+  });
+}
+const gloves={Left:glove(1),Right:glove(-1)};
+
+function cargoLeg(side:number) {
+  const profile = [
+    [.076,-.407],[.093,-.388],[.107,-.364],[.096,-.351],[.112,-.339],
+    [.121,-.312],[.106,-.302],[.117,-.275],[.112,-.227],[.122,-.2],
+    [.116,-.183],[.12,-.134],[.129,-.064],[.111,-.018],[.078,.006],
+  ].map(([r,y])=>new THREE.Vector2(r,y));
+  const fabric=new THREE.LatheGeometry(profile,40);
+  const p=fabric.attributes.position, colors=[];
+  for(let i=0;i<p.count;i++) {
+    const x=p.getX(i), y=p.getY(i), z=p.getZ(i);
+    const angle=Math.atan2(z,x);
+    const crease=Math.sin(3*angle+y*32);
+    p.setXYZ(i,x*(1+.035*crease),y+.012*crease,z-y*.11);
+    const light=(.74+.12*crease+.1*Math.cos(2*angle))*(i%profile.length===6 ? .56 : 1);
+    colors.push(.089*light,.077*light,.052*light);
+  }
+  fabric.computeVertexNormals();
+  fabric.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  const pouch=build((box,tube)=>{
+    tube(0x272623,0,-.214,.023,.124,.046,.124);
+    box(0x212e2b,side*.113,-.203,.024,.069,.174,.159,-side*.08);
+    box(0x554d39,side*.141,-.19,.024,.043,.124,.137);
+    box(0xba7a31,side*.149,-.139,.024,.046,.032,.144);
+  });
+  return mergeGeometries([fabric,pouch]);
+}
+const trousers = { Left:cargoLeg(1), Right:cargoLeg(-1) };
+
+const faceWrap=build((box,tube,oval)=>{
+  oval(0x302e28,0,-.045,.092,.127,.087,.104);
+  oval(0x474338,0,-.077,.082,.124,.063,.107);
+  for(const s of [-1,1]) {
+    box(0x282925,s*.072,.036,.16,.135,.071,.047,s*.074);
+    box(0x382d21,s*.072,.036,.184,.115,.049,.015,s*.074);
+    box(0x87694a,s*.074,.05,.194,.099,.009,.005,s*.074);
+    box(0x39362e,s*.125,.039,.096,.028,.044,.142);
+    for(let i=0;i<3;i++) box(0x272823,s*.039,-.042-i*.019,.188-i*.003,.077,.009,.012,-s*.18);
+  }
+  box(0x252522,0,.053,.18,.045,.02,.031);
 });
 
 const mask = build((box, tube) => {
@@ -89,12 +288,29 @@ const tanks = build((box, tube) => {
 });
 
 const launchers = [0,1,2].map(tier => build((box,tube)=>{
-  box(rubber,0,.03,-.21,.12,.16,.29);
-  box(olive,0,.1,.07,.18,.2,.39);
+  box(rubber,0,.036,-.205,.083,.115,.28);
+  box(0x45473c,0,.086,.07,.108,.13,.39);
+  for(const side of [-1,1]) {
+    box(0x292e2a,side*.055,.089,.032,.018,.093,.22);
+    for(let i=0;i<5;i++) box(steel,side*.066,.091,.008+i*.023,.009,.056,.011);
+  }
+  box(0x1d201f,0,-.02,.194,.058,.133,.066);
   box(rubber,0,-.045,.04,.08,.23,.09);
-  tube(steel,0,.12,.4,.105,.48,.105,Math.PI/2);
-  tube(rubber,0,.12,.65,.116,.08,.116,Math.PI/2);
-  for(let i=0;i<=tier;i++) tube(amber,0,.12,.55-i*.085,.11,.045,.11,Math.PI/2);
+  tube(0x383c37,0,.12,.4,.055,.48,.055,Math.PI/2);
+  tube(0x232723,0,.12,.348,.065,.201,.065,Math.PI/2);
+  tube(0x202621,0,.12,.472,.06,.021,.06,Math.PI/2);
+  box(0x171d1d,0,.175,.42,.022,.083,.03);
+  tube(0x181a18,0,.12,.601,.062,.047,.062,Math.PI/2);
+  tube(rubber,0,.12,.65,.067,.08,.067,Math.PI/2);
+  tube(0x0a0c0c,0,.12,.691,.049,.005,.049,Math.PI/2);
+  box(rubber,0,.16,.093,.069,.021,.325);
+  for(let i=0;i<12;i++) box(steel,0,.175,-.056+i*.026,.075,.014,.013);
+  box(steel,0,.207,.021,.06,.058,.094);
+  box(amber,0,.21,-.03,.034,.014,.008);
+  for(let i=0;i<5;i++) {
+    for(const side of [-1,1]) box(rubber,side*.064,.12,.276+i*.037,.011,.04,.019);
+  }
+  for(let i=0;i<=tier;i++) tube(amber,0,.12,.55-i*.085,.064,.013,.064,Math.PI/2);
   if(tier) tube(brass,0,.04,.16,.15,.265,.15,Math.PI/2);
   if(tier===2) {
     box(steel,0,.27,.12,.13,.14,.22);
@@ -134,12 +350,14 @@ function brushedFinish() {
   return tile;
 }
 const grain=brushedFinish();
+for(const fabric of [fieldPack, ...Object.values(sleeves), forearm, webbing, ...Object.values(trousers)]) cutFabric(fabric);
 
 function mount(bone: THREE.Object3D, geometry: THREE.BufferGeometry) {
-  const textile = geometry===radio || geometry===carrier;
+  const fabric=geometry.userData.fabric;
+  const textile = fabric || geometry===radio || geometry===carrier || geometry===boot || geometry===gaiter;
   const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    vertexColors:true, roughness:textile ? .88 : .95, metalness:textile ? .06 : .34,
-    normalMap:grain, roughnessMap:textile ? null : grain,
+    vertexColors:true, map:fabric ? ripstop : null, roughness:textile ? .97 : .95, metalness:textile ? 0 : .34,
+    roughnessMap:textile ? null : grain,
   }));
   mesh.userData.colt = true;
   bone.add(mesh);
@@ -171,7 +389,7 @@ function fieldKit(id:string) {
   if (cached) return cached;
   const dye = uniformColors[id] ?? olive;
   const trim = accents[id] ?? brass;
-  const helmet = build((box,tube)=>{
+  const helmet = build((box,tube,oval)=>{
     const dome = (color:number, height=.245) => {
       tube(color,0,(height+.105)/2,0,.135,height-.105,.203);
       tube(rubber,0,.109,0,.203,.026,.207);
@@ -194,7 +412,40 @@ function fieldKit(id:string) {
         box(dye,0,.003,-.146,.338,.295,.12);
         tube(trim,0,.127,0,.202,.03,.214);
         break;
-      case "sparks": case "sprint": case "scout":
+      case "scout":
+        oval(0x383c32,0,.115,-.009,.174,.124,.193);
+        oval(0x746d57,0,.135,-.005,.173,.135,.19);
+        tube(0x122729,0,.11,0,.183,.034,.186);
+        box(rubber,0,.108,-.184,.18,.042,.024);
+        box(trim,0,.109,-.199,.081,.017,.007);
+        box(0x37362c,0,.11,.157,.242,.025,.089);
+        box(0x353931,0,.177,.155,.095,.082,.051);
+        box(0x1e211e,0,.179,.182,.056,.046,.019);
+        box(0x403e32,0,.165,-.161,.146,.069,.056);
+        box(0x21221f,0,.169,-.194,.118,.05,.019);
+        for(const s of [-1,1]) {
+          box(0x82775b,s*.043,.17,-.206,.022,.057,.01);
+          box(0x302f2a,s*.104,.074,-.134,.034,.081,.044,-s*.3);
+          box(0x443c2e,s*.119,-.02,.079,.024,.169,.034,s*.28);
+          box(0x363732,s*.069,.242,-.013,.051,.035,.157,-s*.39);
+        }
+        for(const s of [-1,1]) {
+          box(0x242621,s*.153,.167,.005,.046,.044,.204,-s*.34);
+          for(let i=-2;i<=2;i++) box(0x676044,s*.177,.173,i*.032,.011,.021,.014,-s*.34);
+        }
+        tube(0x464339,0,.133,0,.177,.024,.185);
+        for (const side of [-1,1]) {
+          box(0xe8a95b,side*.112,.132,-.143,.031,.023,.013);
+        }
+        for(const side of [-1,1]) {
+          oval(rubber,side*.162,.045,-.012,.052,.101,.083);
+          oval(0x464439,side*.19,.044,-.012,.034,.073,.065);
+          oval(0x162727,side*.218,.044,-.012,.011,.046,.042);
+          box(0xdda352,side*.228,.044,-.012,.006,.009,.038);
+          box(0x182122,side*.161,.13,-.018,.032,.146,.039,-side*.22);
+        }
+        break;
+      case "sparks": case "sprint":
         dome(dye,.224);
         box(dye,0,.111,.17,.327,.029,.209);
         box(trim,0,.161,.185,.108,.055,.022);
@@ -218,9 +469,21 @@ function fieldKit(id:string) {
         }
     }
   });
-  const harness = build((box,tube)=>{
-    tube(trim,0,.121,0,.207,.092,.257);
-    box(trim,-.156,.009,.207,.109,.264,.04,-.24);
+  const harness = build((box,tube,oval)=>{
+    if (id==="scout") {
+      oval(0x332d25,0,.144,-.018,.206,.083,.167,-.06);
+      oval(0x474638,0,.194,-.026,.184,.068,.159,.09);
+      oval(0x595342,0,.231,-.032,.157,.046,.138,-.08);
+      for(const s of [-1,1]) {
+        oval(0x494639,s*.163,.061,0,.094,.099,.131,-s*.24);
+        box(0x726749,s*.163,.13,-.034,.073,.065,.319,-s*.16);
+        box(0x28251e,s*.167,.149,-.109,.078,.038,.06,-s*.16);
+        box(0x827457,s*.176,.061,-.147,.071,.202,.061,s*.23);
+        box(rubber,s*.15,.04,0,.062,.27,.39,-s*.13);
+        box(0x45544c,s*.164,.095,-.194,.073,.044,.024,-s*.13);
+      }
+    } else tube(trim,0,.121,0,.207,.092,.257);
+    if(id!=="scout") box(trim,-.156,.009,.207,.109,.264,.04,-.24);
     if(["shade","brute","hex","bandit","marksman"].includes(id)) {
       tube(trim,0,.18,0,.18,.09,.221);
       box(trim,.177,-.081,-.344,.127,.663,.052,.23);
@@ -255,16 +518,19 @@ function fieldKit(id:string) {
         const x=.162-i*.071;
         tube(i%2?brass:trim,x,.007+x*.59,.214,.026,.123,.028);
       }
-      box(trim,0,-.09,-.344,.286,.054,.048);
     }
   });
+  if(id==="scout") {
+    cutFabric(helmet);
+    cutFabric(harness);
+  }
   const kit={helmet,harness};
   fieldKits.set(id,kit);
   return kit;
 }
 
 const accents:Record<string,number>={
-  scout:0xe6782e, warden:0x9caec2, gambler:0xb32624, sparks:0xffbb46, broker:0x9bba73,
+  scout:0xb28145, warden:0x9caec2, gambler:0xb32624, sparks:0xffbb46, broker:0x9bba73,
   hex:0xab3231, shade:0x89305f, leech:0xc42928, brute:0xe59a51, flex:0xee5526,
   sprint:0xf7deba, void:0xb08ed9, frost:0x63c7dd, plague:0xc7d74b, aegis:0xe4bd63,
   bandit:0xb53f29, glider:0xe8e2c8, marksman:0x788249, climber:0xffac27, reaper:0xd9d4bf, arc:0x4bdddb,
@@ -280,7 +546,9 @@ export function outfit(body: THREE.Object3D, boss: boolean, id="scout", hat=fals
   if (chest) {
     const width=boss ? 1 : builds[id]?.shoulders ?? 1;
     mount(chest,carrier).scale.set(width,1,1+(width-1)*.55);
-    if (heavy) for(const side of ["Left","Right"]) {
+    if (heavy) for(const side of ["Left","Right"] as const) {
+      const thigh=body.getObjectByName(side+"UpperLeg");
+      if (thigh) mount(thigh,trousers[side]);
       const arm=body.getObjectByName(side+"UpperArm");
       if (arm) mount(arm,pauldron).scale.setScalar(boss ? 1 : builds[id].muscle);
     }
@@ -300,12 +568,44 @@ export function outfit(body: THREE.Object3D, boss: boolean, id="scout", hat=fals
   if (chest && head && uniformColors[id]) {
     const kit=fieldKit(id);
     mount(chest,kit.harness).scale.set(builds[id].shoulders,1,1+(builds[id].shoulders-1)*.55);
-    if (!hat) mount(head,kit.helmet).name="IssueHelmet";
+    if (!hat) {
+      mount(head,kit.helmet).name="IssueHelmet";
+      if(id==="scout") mount(head,faceWrap);
+    }
+  }
+  for(const side of ["Left","Right"] as const) {
+    const hand=body.getObjectByName(side+"Hand"), lower=body.getObjectByName(side+"LowerArm");
+    if (hand) mount(hand,gloves[side]);
+    if (lower) {
+      const cuff=mount(lower,forearm);
+      cuff.scale.set(.91,1,.91);
+      if(hand) cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0),hand.position.clone().normalize());
+    }
+  }
+  if (id==="scout") {
+    const hips=body.getObjectByName("Hips");
+    if (hips) mount(hips,webbing);
+    for(const side of ["Left","Right"] as const) {
+      const thigh=body.getObjectByName(side+"UpperLeg");
+      if (thigh) mount(thigh,trousers[side]).scale.set(.91,1,.93);
+      const arm=body.getObjectByName(side+"UpperArm"), leg=body.getObjectByName(side+"LowerLeg");
+      if (arm) {
+        const jacket=mount(arm,sleeves[side]);
+        jacket.scale.set(.855,1.14,.86);
+        // The elbow sits outboard of the shoulder. The fore/aft seam is already in the lathe.
+        const lower=body.getObjectByName(side+"LowerArm")!;
+        jacket.rotation.z=Math.atan2(lower.position.x,-lower.position.y);
+      }
+      if (leg) mount(leg,gaiter);
+      const foot=body.getObjectByName(side+"Foot");
+      if (foot) mount(foot,boot).scale.set(.89,1,.94);
+    }
   }
   if (!hazmat) {
-    const pack = mount(torso, radio);
-    pack.scale.setScalar(.8);
-    pack.position.set(0,-.028,.018);
+    const pack = mount(torso, id==="scout" ? fieldPack : radio);
+    pack.scale.setScalar(id==="scout" ? .88 : .8);
+    if (id==="scout") pack.position.set(0,-.039,-.042);
+    else pack.position.set(0,-.028,.018);
   }
   const weapon = mount(body, carbine);
   weapon.visible = false;
@@ -334,7 +634,7 @@ export function updateGear(rig: Operator, g: GameState, dt: number) {
   left.upper.getWorldPosition(left.root);
   center.lerpVectors(right.root,left.root,.5);
   const kick = flare ? .082 : primary.id === "shotgun" ? .094 : primary.id === "sniper" ? .07 : .044;
-  right.goal.set(-.075,-.10+.035*recoil,.27-kick*recoil).applyQuaternion(grip).add(center);
+  right.goal.set(-.155,.044+.035*recoil,.282-kick*recoil).applyQuaternion(grip).add(center);
   offset.set(0,0,.18).applyQuaternion(grip);
   // Keep the entire rigid grip pair inside both arms' reach.
   for (let i=0;i<3;i++) {
@@ -344,10 +644,14 @@ export function updateGear(rig: Operator, g: GameState, dt: number) {
     right.goal.copy(left.root).add(delta).sub(offset);
   }
   left.goal.copy(right.goal).add(offset);
-  right.pole.set(-.65,-1,-.25).applyQuaternion(grip);
-  left.pole.set(.65,-1,-.25).applyQuaternion(grip);
+  right.pole.set(-.93,-1,-.18).applyQuaternion(grip);
+  left.pole.set(.36,-1,-.22).applyQuaternion(grip);
   right.solve();
   left.solve();
+  for(const arm of [right,left]) {
+    arm.end.parent!.getWorldQuaternion(arm.end.quaternion).invert().multiply(grip);
+    arm.end.updateMatrixWorld(true);
+  }
   weapon.position.copy(body.worldToLocal(center.copy(right.goal)));
   body.getWorldQuaternion(weapon.quaternion).invert().multiply(grip);
   muzzle.set(0,flare ? .12 : .093,flare ? .69 : .7155);

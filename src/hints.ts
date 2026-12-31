@@ -1,3 +1,4 @@
+import { chamberPrice, wings } from "./sim/air-access";
 import { activeEvent, boxPrice, eventInfo, perks } from "./sim/dead-air";
 import { labelFor, movementLabel } from "./bindings";
 import { remainingFuses } from "./sim/expedition";
@@ -27,13 +28,22 @@ export function swarmIn(g: GameState): number {
 /** What pressing Use would do here, in a few words. */
 export function describeUse(g: GameState, it: Interact): string {
   switch (it.kind) {
+    case "control": {
+      if (it.action === "breaker") return "Restore power · Perks and lab";
+      if (it.action === "chamber") return "Containment · "+chamberPrice+" CR · Defeat five elites for an experimental spin";
+      const door = wings[it.action];
+      if (it.action === "lab" && !g.air?.access?.powered) return "Lab locked · Restore power at the blue diamond";
+      return door.name+" · "+(g.gold < door.cost ? "Need " : "")+door.cost+" CR · "+door.reward;
+    }
     case "station": {
       if (it.service === "amp") return "Weapon Amplifier";
       if (it.service === "box") return (g.air?.experimentalSpins ? "Experimental spin · " : "Mystery Box · ") + (g.gold < boxPrice(g) ? "Need " : "") + boxPrice(g) + " credits";
       const p = perks[it.service];
+      if (g.air?.access && !g.air.access.powered) return p.name + " · Restore power at the blue diamond";
       return p.name + (g.air?.perks.includes(it.service) ? " · Equipped" : " · " + p.price + " credits");
     }
     case "device": {
+      if (g.air && it.system==="lift") return g.air.rest ? "Enter lab · Round timer pauses" : "Lab lift · Available between rounds";
       const left = remainingFuses(g).length;
       switch(it.system) {
         case "fuel": return "Detonate fuel · 6 m blast";
@@ -138,6 +148,9 @@ export function fieldHint(g: GameState, save: SaveData, touch: boolean): string 
   const crowd = g.enemies.filter((e) => e.hp > 0 && !e.ally && away(g, e) < 6).length;
   if (g.realT >= 6 && g.realT < 90 && g.signal >= 100 && crowd >= 5) return touch ? "Surrounded · Tap Pulse" : "Surrounded · " + labelFor("pulse") + " to pulse";
   if (g.air) {
+    const access = g.air.access;
+    if (g.inVault) return access?.chamber==="active" ? "Containment sealed · Eliminate the squad"
+      : access?.chamber==="clear" ? "Containment clear · Experimental spin earned" : "Violet · Amplifier   /   Red · Containment";
     if (g.air.rest) {
       const next = eventInfo(g.air.round+1);
       const action = (touch ? "Tap Next" : labelFor("use")) + " · Start round " + (g.air.round+1);
@@ -145,6 +158,9 @@ export function fieldHint(g: GameState, save: SaveData, touch: boolean): string 
     }
     const event = activeEvent(g);
     if (event) return eventInfo(g.air.round)!.rule;
+    if (access && !access.powered && (g.gold>=wings.generator.cost || access.open.includes("generator"))) {
+      return access.open.includes("generator") ? "Blue diamond · Switch on the generator" : "Blue diamond · Open generator room · 1,250 CR";
+    }
     const box = g.interact.find(it => it.kind === "station" && it.service === "box");
     return box && (g.air.spins === 0 || g.powerT.surge || g.air.experimentalSpins) ? "Gold diamond · Mystery Box · " + metres(g,box) : "";
   }

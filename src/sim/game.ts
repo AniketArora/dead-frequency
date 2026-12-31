@@ -1,3 +1,4 @@
+import { airBounds, insideAir, labStations, useControl } from "./air-access";
 import {hit} from "../run-metrics";
 import { activeEvent, initAir, visitStation, roundSize, improveRoll } from "./dead-air";
 import { bridgeY, expedition, remainingFuses, hangHeight, hiddenArmory, rideFrom, ridePoint, zips } from "./expedition";
@@ -700,6 +701,7 @@ export function spawnPosition(g: GameState, radius: number) {
     const d = distance + 7 * Math.floor(i / 24);
     const p = holdRing(g, g.px + Math.cos(a) * d, g.pz + Math.sin(a) * d);
     if (dist2(g.px, g.pz, p.x, p.z) < minDistance ** 2) continue;
+    if (g.air?.access && !insideAir(g,p.x,p.z,radius)) continue;
     if (!g.inVault && obstructed(p.x, p.z, Math.max(radius, 1), g.map)) continue;
     const free = !g.enemies.some(e => e.hp > 0 && dist2(p.x, p.z, e.x, e.z) < (e.r + radius + .28) ** 2);
     const visible = g.inVault || !blockedShot(g.px, g.pz, p.x, p.z, g.map);
@@ -709,6 +711,11 @@ export function spawnPosition(g: GameState, radius: number) {
       best = score;
       fallback = p;
     }
+  }
+  if (!fallback && airBounds(g)) {
+    // At the center of the closed courtyard the usual spawn ring can fall beyond all four gates.
+    const corners = [-7,7].flatMap(x => [-7,7].map(z => ({x,z})));
+    return corners.sort((a,b) => dist2(g.px,g.pz,b.x,b.z)-dist2(g.px,g.pz,a.x,a.z))[0];
   }
   // A scripted boss must still appear, and always inside the arena.
   return fallback ?? holdRing(g, g.px > 0 ? g.px - 14 : g.px + 14, g.pz);
@@ -2789,6 +2796,7 @@ function applyInteract(g: GameState, it: Interact, save: SaveData): boolean {
       }
       case "tunnel":
       case "lift":
+        if (g.air?.access && (!g.air.rest || !g.air.access.powered)) return false;
         if (remainingFuses(g).length || g.swarmWait>0 || g.stageBossUp) return false;
         enterVault(g,save);
         return false;
@@ -3145,6 +3153,12 @@ function applyInteract(g: GameState, it: Interact, save: SaveData): boolean {
 }
 
 function useInteract(g: GameState, it: Interact, save: SaveData): void {
+  if (it.kind === "control") {
+    if (useControl(g,it)==="fight") {
+      for (let i=0;i<5;i++) spawnEnemy(g,"plated",75+g.air!.round*8,24+g.air!.round,5.5,{elite:true,kb:3});
+    }
+    return;
+  }
   if (it.kind === "station") return visitStation(g, it);
   if (applyInteract(g, it, save)) summonGhosts(g);
 }
@@ -3175,7 +3189,8 @@ function fillVaultLoot(g: GameState): void {
 function enterVault(g: GameState, save: SaveData): void {
   if (g.inVault) return;
   if (!g.vaultOpened) {
-    if (g.map==="yard") {
+    if (g.air?.access) g.vaultLoot = [];
+    else if (g.map==="yard") {
       g.vaultLoot = [-1,1].map(side=>({kind:"chest",x:side*4,z:6,free:true,vault:true}));
       g.vaultLoot.push({kind:"device",system:"cache",x:0,z:12,used:false});
       g.vaultLeft=2;
@@ -3193,7 +3208,7 @@ function enterVault(g: GameState, save: SaveData): void {
   g.stashPickups = g.pickups;
   g.stashPx = g.px;
   g.stashPz = g.pz;
-  g.interact = [...g.vaultLoot, { kind: "cryptexit", x: 0, z: -12 }];
+  g.interact = g.air?.access ? labStations(g) : [...g.vaultLoot, { kind: "cryptexit", x: 0, z: -12 }];
   if (g.map==="yard") {
     let side=-1;
     for (const route of g.stashInteract) {
@@ -3236,7 +3251,7 @@ export function exitLab(g: GameState, save: SaveData): void {
 }
 
 function leaveVault(g: GameState, save: SaveData): void {
-  if (!g.inVault) return;
+  if (!g.inVault || g.air?.access?.chamber==="active") return;
   g.vaultLoot = g.interact.filter(it => ((it.kind === "chest" || it.kind === "pot") && it.vault) || (it.kind==="device" && !it.used));
   g.vaultLeft = g.vaultLoot.length;
   g.interact = g.stashInteract;
@@ -3557,6 +3572,14 @@ export function takeRoll(g: GameState, slot: number, save: SaveData) {
 
 function tickAir(g: GameState, dt: number) {
   const a = g.air!;
+  if (g.inVault && a.access) {
+    if (a.access.chamber==="active" && !g.enemies.some(e=>!e.ally && e.hp>0)) {
+      a.access.chamber = "clear";
+      a.experimentalSpins = (a.experimentalSpins ?? 0)+1;
+      g.interact = labStations(g);
+    }
+    return;
+  }
   if (a.rest > 0) {
     a.rest = Math.max(0, a.rest - dt);
     if (a.rest) return;
@@ -3866,6 +3889,11 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   const held = holdRing(g, g.px + g.vx * dt, g.pz + g.vz * dt);
   const groundNow = terrainY(g, g.px, g.pz);
   if (!g.inVault) resolveBlocks(held, .48, g.map, g.py - groundNow);
+  const limits = airBounds(g);
+  if (limits) {
+    held.x = clamp(held.x,limits.west+.5,limits.east-.5);
+    held.z = clamp(held.z,limits.south+.5,limits.north-.5);
+  }
   g.px = held.x;
   g.pz = held.z;
   if (moving && g.items.sneakers) g.gold += .05 * (g.items.sneakers + 1) * Math.hypot(g.px-px0, g.pz-pz0);
@@ -4699,7 +4727,7 @@ export function tryUse(g: GameState, save: SaveData): void {
   if (best) useInteract(g, best, save);
 }
 
-const MANUAL_USE = new Set(["station", "chest", "device", "greed", "moai", "curse", "magnet", "challenge", "balance", "grave", "coffin", "micro", "vendor", "crypt", "cryptexit", "boom", "present", "bossportal", "dgrave"]);
+const MANUAL_USE = new Set(["control", "station", "chest", "device", "greed", "moai", "curse", "magnet", "challenge", "balance", "grave", "coffin", "micro", "vendor", "crypt", "cryptexit", "boom", "present", "bossportal", "dgrave"]);
 
 /** Secrets that wake something. They wait for a press, so nobody starts one of these fights by walking past. */
 const AMBUSH = new Set(["lang", "bandit", "statue", "dgrave", "steve"]);
@@ -4727,7 +4755,7 @@ export function useTarget(g: GameState): Interact | null {
 export function tryUseManual(g: GameState, save: SaveData): void {
   const target = useTarget(g);
   if (target) useInteract(g, target, save);
-  else if (g.air?.rest) g.air.rest = .001;
+  else if (!g.inVault && g.air?.rest) g.air.rest = .001;
   else tryUse(g, save);
 }
 

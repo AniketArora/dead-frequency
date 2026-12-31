@@ -1,5 +1,5 @@
 import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, SpriteNodeMaterial } from "three/webgpu";
-import { cameraProjectionMatrix, diffuseColor, instancedDynamicBufferAttribute, materialEmissive, normalView, positionView, positionViewDirection, texture, uniform, varying, vec2 } from "three/tsl";
+import { atan, cameraViewMatrix, vec4, cameraProjectionMatrix, diffuseColor, instancedDynamicBufferAttribute, materialEmissive, normalView, positionView, positionViewDirection, texture, uniform, varying, vec2 } from "three/tsl";
 import { preferences } from "./preferences";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -157,6 +157,7 @@ export class HitEffects {
   private life = new Float32Array(this.capacity);
   private cursor = 0;
   private sparkPositions = new THREE.InstancedBufferAttribute(this.points, 3);
+  private sparkVelocity = new THREE.InstancedBufferAttribute(this.velocities, 3);
   private sparkColors = new THREE.InstancedBufferAttribute(this.colors, 3);
   private position = new THREE.Vector3();
   private tint = new THREE.Color();
@@ -177,7 +178,10 @@ export class HitEffects {
     material.positionNode = instancedDynamicBufferAttribute(this.sparkPositions, "vec3");
     const tint = instancedDynamicBufferAttribute(this.sparkColors, "vec3" as const);
     material.colorNode = texture(halo).mul(varying(tint));
-    material.scaleNode = vec2(.15);
+    const velocity = instancedDynamicBufferAttribute(this.sparkVelocity, "vec3" as const);
+    const travel = cameraViewMatrix.mul(vec4(velocity, 0)).xy;
+    material.rotationNode = atan(travel.y, travel.x.add(.0001));
+    material.scaleNode = vec2(travel.length().mul(.058).clamp(.085,.56), .064);
     const sparks = new THREE.Sprite(material);
     sparks.count = this.capacity;
     sparks.frustumCulled = false;
@@ -216,9 +220,9 @@ export class HitEffects {
     if (!preferences.effects) return;
     for (let i = 0; i < (preferences.economy ? 1 : 2); i++) {
       const a = Math.random() * 2 * Math.PI;
-      this.dust.puff(x, y + .7 * size + i * .3, z, Math.sin(a) * 1.4, Math.cos(a) * 1.4, .6 * size, mist, .62, .2);
+      this.dust.puff(x, y + .7 * size + i * .3, z, Math.sin(a) * 1.4, Math.cos(a) * 1.4, .39 * size, mist, .47, .2);
     }
-    if (stain !== undefined) this.stains.add(this.floor, x + Math.random() * .5 - .25, z + Math.random() * .5 - .25, (.62 + Math.random() * .4) * size, stain);
+    if (stain !== undefined) this.stains.add(this.floor, x + Math.random() * .5 - .25, z + Math.random() * .5 - .25, (.48 + Math.random() * .33) * size, stain);
   }
 
   /** A boss hitting the ground. */
@@ -243,7 +247,8 @@ export class HitEffects {
       this.cursor = (i + 1) % this.capacity;
       this.life[i] = seconds * (.5 + Math.random());
       this.points.set([x, y, z], i * 3);
-      this.heat.set([r * level, g * level, b * level], i * 3);
+      const core = n % 4 === 0 ? 3.5 : 0;
+      this.heat.set([r * level + core, g * level + core, b * level + core], i * 3);
       this.velocities.set([(Math.random() - .5) * speed, Math.random() * speed * .78, (Math.random() - .5) * speed], i * 3);
     }
   }
@@ -292,7 +297,8 @@ export class HitEffects {
         hud.append(label);
         label.onanimationend = () => label.remove();
       }
-      this.burst(hit.x, hit.y + .96, hit.z, inkOf(hit.weapon), preferences.economy ? 5 : hit.lethal ? 18 : 8, 9);
+      const heavy = hit.crit || hit.lethal;
+      this.burst(hit.x, hit.y + .96, hit.z, inkOf(hit.weapon), preferences.economy ? 5 : heavy ? 18 : 9, heavy ? 13 : 10, heavy ? .29 : .21);
     }
     g.impacts.length = 0;
     this.sparks.visible = preferences.effects && this.activeUntil > 0;
@@ -307,7 +313,7 @@ export class HitEffects {
         this.colors[j+axis] = this.heat[j+axis] * Math.min(.45, t);
       }
     }
-    this.sparkPositions.needsUpdate = true;
+    this.sparkVelocity.needsUpdate = this.sparkPositions.needsUpdate = true;
     this.sparkColors.needsUpdate = true;
   }
 }

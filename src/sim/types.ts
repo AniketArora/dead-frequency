@@ -164,6 +164,7 @@ export type Strike = {
 export type Fallen = Pick<Enemy, "id" | "kind" | "x" | "y" | "z" | "elite" | "boss" | "miniboss"> & { by: string; again?: boolean };
 
 export type Interact =
+  | import("./air-access").Control
   | import("./dead-air").AirStation
   | import("./expedition").Device
   /** `keyRoll` is the Skeleton Key count this chest already refused, so standing on it cannot reroll. */

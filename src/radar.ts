@@ -1,3 +1,4 @@
+import { airBounds } from "./sim/air-access";
 import { activeEvent } from "./sim/dead-air";
 import { KEY_SIGNAL } from "./hints";
 import { signalColor } from "./palette";
@@ -21,6 +22,7 @@ export function onRadar(dx: number, dz: number, camYaw: number): [number, number
 
 /** Things worth pointing at from any distance: the way on, the arch once it has been seen, and the key once it is near. */
 export function leads(it: Interact, away: number): boolean {
+  if (it.kind === "control") return !it.used && (it.action==="generator" || it.action==="breaker" || it.action==="chamber");
   if (it.kind === "station") return typeof it.service === "string";
   if (it.kind === "portal" || it.kind === "crypt" || it.kind === "cryptexit") return true;
   if (it.kind === "bossportal") return it.discovered && !it.used;
@@ -51,7 +53,7 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
     ctx.restore();
     return;
   }
-  ctx.strokeStyle = "#88c9bc4d";
+  ctx.strokeStyle = "#d5d9de36";
   ctx.lineWidth = 2;
   for (const r of [RIM / 3, RIM * 2 / 3, RIM]) {
     ctx.beginPath();
@@ -88,9 +90,11 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
     const reach = MID * Math.SQRT2 / scale;
     for (const b of blocksFor(g.map)) {
       if (Math.abs(b.x - g.px) > reach + b.width / 2 || Math.abs(b.z - g.pz) > reach + b.depth / 2) continue;
-      ctx.fillStyle = b.kind === "wall" || b.kind === "fence" || b.kind === "sandbag" ? "#b0ced5a0" : "#df925896";
+      ctx.fillStyle = b.kind === "wall" || b.kind === "fence" || b.kind === "sandbag" ? "#b0ced5a0" : "#b3a79d78";
       ctx.fillRect(b.x - b.width / 2, b.z - b.depth / 2, b.width, b.depth);
     }
+    const b = airBounds(g);
+    if (b) line([[b.west,b.north],[b.east,b.north],[b.east,b.south],[b.west,b.south]],.7,"#ff7149",true);
     ringOf(arenaRadius(g.map), "#ff8753c0");
     if (g.phase === "bossmap") ringOf(FINAL_RING, "#ff3b3b");
   }
@@ -124,6 +128,7 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
   const waysOn: Interact[] = [];
   for (const it of g.interact) {
     const away = Math.hypot(it.x - g.px, it.z - g.pz);
+    if (g.air && it.kind==="device" && it.system==="lift") { waysOn.push(it); continue; }
     if (it.kind==="device" && !it.used && g.phase==="stage" &&
         (it.system==="fuse" || ((it.system==="lift" || it.system==="tunnel") && !g.interact.some(k=>k.kind==="device" && k.system==="fuse" && !k.used)))) {
       waysOn.push(it);
@@ -135,7 +140,7 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
     if (color === null) continue;
     const [x, y] = place(it.x, it.z);
     ctx.fillStyle = ctx.strokeStyle = css(color);
-    if (it.kind === "chest") ctx.fillRect(x - 6, y - 6, 12, 12);
+    if (it.kind === "chest" || it.kind === "control") ctx.fillRect(x - 6, y - 6, 12, 12);
     else if (it.kind !== "bossportal") {
       ctx.beginPath();
       ctx.moveTo(x, y - 7);
@@ -155,16 +160,18 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
     ctx.stroke();
   }
 
-  ctx.fillStyle = "#ff593a";
+  ctx.fillStyle = "#ff3024";
   ctx.beginPath();
+  const dot = Math.max(2, Math.min(5, 37 / Math.sqrt(g.enemies.length || 1)));
   const bosses: (readonly [number, number])[] = [];
   for (const e of g.enemies) {
     if (e.hp <= 0 || e.ally) continue;
     const [x, y] = place(e.x, e.z);
     if (e.boss || e.miniboss || (g.air?.pending === 0 && g.enemies.length <= 3)) { bosses.push([x, y]); continue; }
     if ((x - MID) ** 2 + (y - MID) ** 2 > RIM * RIM) continue;
-    ctx.moveTo(x + 4, y);
-    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    const radius = (x-MID)**2 + (y-MID)**2 < 16**2 ? 4 : dot;
+    ctx.moveTo(x + radius, y);
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
   }
   ctx.fill();
   for (const [x, y] of bosses) {
@@ -180,7 +187,7 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
 
   for (const it of waysOn) {
     const [x, y] = place(it.x, it.z), edge = held(x, y);
-    ctx.fillStyle = it.kind === "station" ? css(signalColor(it)!) : it.kind==="device" ? "#ffc241" : it.kind === "bossportal" ? "#ff3b3b" : "#ffffff";
+    ctx.fillStyle = it.kind === "station" || it.kind === "control" ? css(signalColor(it)!) : g.air && it.kind==="device" ? "#d59aff" : it.kind==="device" ? "#ffc241" : it.kind === "bossportal" ? "#ff3b3b" : "#ffffff";
     if (edge) { arrow(...edge, 15); continue; }
     diamond(x, y, 12);
     ctx.fill();

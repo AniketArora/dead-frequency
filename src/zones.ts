@@ -211,7 +211,7 @@ export class Zones {
     const batches = [patches, toxins, triggers, funnels, maws, flames];
     for (const batch of batches) batch.begin();
     drones.count = 0;
-    let throws = 0;
+    let throws = 0, plumes = 0;
     const lie = (batch: Batch, z: Zone, r: number, y: number, seed: number, solid: number) => {
       batch.add([z.x, y + .1, z.z, r], [...slopeAt(floor, z.x, z.z, Math.max(.5, r * .7)), seed, Math.min(1, solid)]);
     };
@@ -282,10 +282,24 @@ export class Zones {
           break;
         }
         case "blast": {
-          const t = 1 - Math.min(1, z.life / .28);
-          strikes.ring(z, t * .3, .3, z.r, inkOf(z.weapon), 1.5, 1);
-          // The ground inside burns for the same moment.
-          patches.add([z.x, y + .14, z.z, z.r * (.75 + .4 * t)], [...slopeAt(floor, z.x, z.z, Math.max(.5, z.r * .7)), seed, 2.2 * (1 - t) ** 1.4]);
+          const t = 1 - Math.min(1, z.life / .28), electric = z.weapon === "lightning";
+          const color = electric ? 0xb266ff : inkOf(z.weapon);
+          strikes.ring(z, t * .3, .3, z.r, color, .68, 1);
+          if (!electric) patches.add([z.x, y + .14, z.z, z.r * (.75 + .4 * t)], [...slopeAt(floor, z.x, z.z, Math.max(.5, z.r * .7)), seed, 1.36 * (1 - t) ** 1.4]);
+          // Keep the remaining streak slots free for weapon fire during a chain reaction.
+          if (!preferences.effects || preferences.economy || plumes++ >= 4) break;
+          const base = { x:z.x, y:y+.23, z:z.z };
+          const reach = Math.min(4.5, z.r);
+          for (let i=0; i<10; i++) {
+            const a = i * 2.4 + seed, lift = .54 + .4 * Math.sin(i*17 + seed);
+            const spread = reach * (1-lift*.64);
+            const tip = { x:z.x+Math.sin(a)*spread, y:y+.3+lift*reach, z:z.z+Math.cos(a)*spread };
+            const head = Math.min(1.08, .18 + t * (1.3 + lift));
+            strikes.streak(base, tip, color, (1-t)**1.35, {
+              width: electric ? .14 : .055 + .19 * (1-t) * lift, white:2.6,
+              jag: electric ? .7 : .035, seed:i+seed, head, tail:head-.36-.3*(1-t),
+            });
+          }
           break;
         }
       }

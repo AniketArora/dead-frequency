@@ -29,33 +29,118 @@ function idol(golden: boolean) {
   return s;
 }
 
-function mysteryBox() {
-  const s = new Sculpt()
-    .box(iron, 0,.49,0, 2.2,.88,1.14)
-    .box(night, 0,.92,0, 2.24,.12,1.16)
-    .box(0x596353, 0,1.08,0, 2.2,.2,1.14)
-    .box(gold, 0,.92,0, 2.26,.045,1.18, {glow:2});
+function generator(online:boolean) {
+  const s = machine("fuse");
+  const lamp = online ? 0x64ffbe : 0x54bdff;
+  for (const sign of [-1,1]) {
+    const x = sign*1.35;
+    s.box(iron,x,.18,0,1.15,.36,1.5)
+      .tube(steel,x,1.04,0,.46,.46,1.4)
+      .tube(iron,x,1.82,0,.51,.51,.18)
+      .tube(iron,x,2.25,0,.17,.17,.82)
+      .tube(night,x,2.66,0,.22,.22,.1);
+    for (let i=0;i<5;i++) s.tube(i===4 ? lamp : iron,x,.56+.22*i,0,.49,.49,.1,{glow:i===4 ? 1.8 : 0});
+  }
+  return s.box(lamp,0,2.32,0,1.36,.1,1.05,{glow:1.9});
+}
+
+function quarantineGate(power:boolean) {
+  const tint = power ? 0x54bdff : 0xff6524;
+  const s = new Sculpt();
+  for (const sign of [-1,1]) {
+    const x = sign*3.65;
+    s.box(iron,x,1.52,0,.52,3.04,.66)
+      .box(steel,x,.32,0,.85,.64,.94)
+      .box(tint,x,2.77,0,.56,.2,.7,{glow:2})
+      .box(night,x,3.05,0,.72,.24,.8);
+  }
+  for (const y of [.48,1.24,2.05]) {
+    s.box(iron,0,y,0,7.2,.22,.21).box(tint,0,y,0,7.2,.048,.24,{glow:1.75});
+  }
+  s.box(night,0,1.28,0,1.35,.86,.38);
   for (const side of [-1,1]) {
-    s.box(night, side*.84,.62,0, .18,1.22,1.24)
-      .box(steel, side*.84,.91,-.64, .16,.31,.06)
-      .box(brass, side*.84,.94,-.68, .09,.09,.04);
-    for (const [x,y,w,h] of [[0,.77,.34,.075],[.14,.67,.075,.22],[.07,.56,.2,.075],[0,.49,.075,.17],[0,.28,.08,.08]]) {
-      s.box(gold,x*side,y,-.59*side,w,h,.04,{glow:2});
-    }
+    s.box(tint,0,1.22,side*.205,.4,.32,.045,{glow:2});
+    for (const x of [-.12,.12]) s.box(tint,x,1.45,side*.205,.065,.19,.05,{glow:2});
+    s.box(tint,0,1.55,side*.205,.3,.06,.05,{glow:2});
   }
   return s;
 }
 
-function injector() {
-  const s = new Sculpt()
-    .box(iron,0,.18,0,1.24,.35,.92)
-    .box(0x374947,0,1,0,1.08,1.65,.74)
-    .box(night,0,1.15,-.38,.88,1.1,.06)
-    .box(steel,0,1.89,0,1.17,.23,.8)
-    .box(0x74ffe6,0,1.89,-.42,.84,.075,.04,{glow:2});
-  for (const x of [-.26,0,.26]) {
-    s.tube(steel,x,1.15,-.45,.1,.1,.85)
-      .tube(0x74ffe6,x,1.15,-.45,.11,.11,.55,{glow:1.6});
+function mysteryBox() {
+  const yellow=0xffbc38;
+  const s=new Sculpt()
+    .box(night,0,.12,0,2.38,.22,1.28)
+    .box(0x564633,0,.55,0,2.22,.78,1.15)
+    .box(brass,0,.94,0,2.28,.08,1.22)
+    .box(night,0,.982,0,2.11,.04,1.06)
+    .box(yellow,0,1.009,0,1.96,.025,.94,{glow:3.2})
+    .box(iron,0,1.48,.65,2.3,1.14,.2,{tilt:.19})
+    .box(0x654732,0,1.48,.54,2.12,1,.05,{tilt:.19});
+  for(const side of [-1,1]) {
+    const x=side*1.04;
+    s.box(iron,x,.55,0,.18,.97,1.26)
+      .box(steel,x,.8,-.66,.14,.29,.06)
+      .bar(brass,[x,.86,-.37],[x,1.62,.58],.049)
+      .box(yellow,x,1.47,.5,.035,.97,.045,{tilt:.19,glow:2.1});
+    for(const y of [.23,.83]) s.box(iron,0,y,side*.6,2.24,.09,.07);
+    for(const u of [-.74,-.54,.54,.74]) {
+      s.box(iron,u,.54,side*.59,.072,.67,.085);
+      for(const y of [.23,.83]) s.ball(brass,u,y,side*.65,.044);
+    }
+    const glyph=[[.19,1.65],[.14,1.76],[-.12,1.76],[-.2,1.65],[-.19,1.54],[0,1.42],[0,1.33]];
+    for(let i=1;i<glyph.length;i++) {
+      const pt=([u,y]:number[]):[number,number,number]=>[side*u,y,.65+(y-1.48)*.19-side*.16];
+      s.bar(yellow,pt(glyph[i-1]),pt(glyph[i]),.087,4.2);
+    }
+    s.ball(yellow,0,1.19,.59-side*.16,.064,[1,1,.7],{glow:4.2});
+  }
+  return s;
+}
+
+const serumColors=[0xff3725,0xff9834,0x6aacf9,0xc979ff,0x78edba,0xf6d253];
+function injector(id:number) {
+  const serum=serumColors[id] ?? 0x74ffe6;
+  const s=new Sculpt()
+    .box(night,0,.13,0,1.34,.26,.95)
+    .box(0x6a2721,0,1.16,0,1.22,1.96,.86)
+    .box(iron,0,1.13,-.43,1.08,1.61,.12)
+    .box(night,-.12,1.32,-.5,.7,.98,.08)
+    .box(steel,0,2.11,0,1.26,.17,.91)
+    .box(serum,0,1.92,-.51,1.05,.072,.04,{glow:2.6})
+    .tube(night,0,2.46,0,.39,.39,.22,{tilt:Math.PI/2})
+    .ring(serum,0,2.46,-.13,.345,.034,{glow:3});
+  for(const side of [-1,1]) {
+    s.box(steel,side*.56,1.19,-.45,.045,1.8,.055)
+      .box(serum,0,2.46,side*.126,.41,.091,.032,{glow:3})
+      .box(serum,0,2.46,side*.127,.091,.41,.032,{glow:3});
+  }
+  for(const x of [-.33,-.12,.09]) {
+    s.tube(steel,x,1.32,-.55,.085,.085,.78)
+      .tube(serum,x,1.31,-.55,.089,.089,.53,{glow:1.75});
+  }
+  for(let i=0;i<5;i++) s.box(i===2?serum:steel,.37,1.62-i*.134,-.51,.12,.064,.065,{glow:i===2?2:0});
+  for(let i=0;i<4;i++) s.box(night,0,.4+.081*i,-.503,.88,.041,.046);
+  return s;
+}
+
+function amplifier() {
+  const s=new Sculpt(), arc=0xd789ff;
+  s.taper(iron,0,0,0,[2.52,1.33],[2.12,1.07],.42)
+    .box(0x384849,0,.75,0,2.19,.68,1.01)
+    .box(night,0,1.07,0,2.5,.18,1.24)
+    .box(steel,0,1.18,0,2.29,.09,1.16)
+    .box(night,0,.75,-.53,1.24,.42,.09)
+    .box(arc,0,.89,-.59,1.09,.043,.04,{glow:2.7});
+  for(const d of [-1,1]) {
+    const x=d*.91;
+    s.tube(iron,x,1.79,0,.16,.23,1.17)
+      .ball(steel,x,2.31,0,.21)
+      .bar(brass,[x,2.3,0],[d*.55,2.3,0],.095)
+      .ball(arc,d*.54,2.3,0,.085,[1,1,1],{glow:4});
+    for(let i=0;i<7;i++) s.tube(i%2?brass:iron,x,1.39+i*.112,0,.28,.28,.076);
+    for(const y of [.58,.78,.98]) s.box(steel,x,y,-.55,.29,.064,.11);
+    for(let i=0;i<3;i++) s.box(i===1?arc:steel,d*(.1+i*.17),.69,-.61,.086,.12,.07,{glow:i===1?2:0});
+    s.ring(arc,0,1.42+d*.105,0,.4,.022,{tilt:Math.PI/2,glow:2});
   }
   return s;
 }
@@ -317,6 +402,7 @@ export function landmark(it: Interact, yard=false): THREE.Object3D | null {
   const geometry = yard && it.kind==="pot" ? once("tin"+it.silver,()=>fieldTin(it.silver),.14) : geometryFor(it);
   if (!geometry) return null;
   const mesh = new THREE.Mesh(geometry, lit);
+  if (it.kind==="control" && (it.action==="generator" || it.action==="barracks" || it.action==="breaker")) mesh.rotation.y=Math.PI/2;
   if (it.kind === "cryptexit" && it.destination) mesh.rotation.y = Math.sign(it.x) * Math.PI / 2;
   if (it.kind === "bossportal" || it.kind === "portal") {
     gates ??= { red: vortex([1, .2, .04], [.26, .012, .01]), blue: vortex([.22, .78, .95], [.01, .09, .2]) };
@@ -326,6 +412,15 @@ export function landmark(it: Interact, yard=false): THREE.Object3D | null {
     pane.name = "gate";
     mesh.add(pane);
   }
+  if (it.kind==="station" && it.service==="amp") {
+    const core=new THREE.Mesh(once("ampCore",()=>new Sculpt()
+      .add(new THREE.OctahedronGeometry(.27),0xb636ff,undefined,{glow:3})
+      .ring(0xfde9ff,0,0,0,.37,.017,{tilt:.58,glow:3.6})
+      .ring(0xb24bff,0,0,0,.44,.019,{tilt:1.91,glow:2.5}),0),lit);
+    core.name="ampCore";
+    core.position.y=2.14;
+    mesh.add(core);
+  }
   if (it.kind === "pot") mesh.scale.setScalar(it.big ? 1.35 : 1);
   if (it.kind === "coffin" || it.kind === "grave" || it.kind === "dgrave") mesh.rotation.y = Math.sin(it.x * 3.1 + it.z) * .5;
   return mesh;
@@ -333,11 +428,17 @@ export function landmark(it: Interact, yard=false): THREE.Object3D | null {
 
 function geometryFor(it: Interact) {
   switch (it.kind) {
+    case "control":
+      if (it.action==="breaker") return once("generator"+it.used,()=>generator(!!it.used));
+      if (it.action==="chamber") return once("devicefuse",()=>machine("fuse"),.15);
+      return once("lock"+(it.action==="generator"),()=>quarantineGate(it.action==="generator"));
     case "device": return once("device"+it.system,()=>machine(it.system),.15);
     case "moai": return once("idol" + (it.mode === 3), () => idol(it.mode === 3));
     case "station":
       if (it.service === "box") return once("mystery", mysteryBox);
-      return it.service === "amp" ? once("ovenepic", () => oven("epic")) : once("injector", injector);
+      if (it.service === "amp") return once("amplifier", amplifier);
+      const id=it.service;
+      return once("injector"+id,()=>injector(id));
     case "vendor": return once("stall" + it.rarity, () => stall(it.rarity));
     case "micro": return once("oven" + it.rarity, () => oven(it.rarity));
     case "boom": return once("boom", boombox);
@@ -371,14 +472,18 @@ function geometryFor(it: Interact) {
 /** Dims a used prop and shuts its gate. A boombox does the opposite: using it is what starts it. */
 export function setUsed(mesh: THREE.Object3D, used: boolean, kind: Interact["kind"]) {
   if (!(mesh instanceof THREE.Mesh)) return;
-  mesh.material = used && kind !== "boom" ? cold : lit;
+  mesh.material = used && kind !== "boom" && kind !== "control" ? cold : lit;
   const gate = mesh.getObjectByName("gate");
   if (gate) gate.visible = !used;
 }
 
 /** Moves the few props that move. */
 export function stir(mesh: THREE.Object3D, it: Interact, t: number) {
-  if (it.kind === "goldkey" || it.kind === "cryptkey") {
+  if (it.kind==="station" && it.service==="amp") {
+    const core=mesh.getObjectByName("ampCore")!;
+    core.rotation.set(.37*t,t*1.86,.42*Math.sin(t*1.21));
+    core.position.y=2.14+.09*Math.sin(t*2.7);
+  } else if (it.kind === "goldkey" || it.kind === "cryptkey") {
     mesh.rotation.y = t * 1.9;
     mesh.position.y = mesh.userData.floor + .12 + Math.sin(t * 2.4) * .12;
   } else if (it.kind === "tumble") {

@@ -92,6 +92,8 @@ export const fieldGuide = (touch: boolean) => `
   <ol class="brief">
     <li><b>Clear the round.</b> Kills pay credits automatically. Use away from a station to end the 15-second break early.</li>
     <li><b>Follow the gold diamond.</b> Each Mystery Box spin costs 950 credits. Signal Surge drops the price to 10 for 30 seconds. Leaving a weapon spends the spin.</li>
+    <li><b>Open the yard.</b> Use the four road gates to expand the courtyard. Follow the blue diamond to buy the generator gate for 1,250 credits, then activate the breaker inside. Power stays on for the run.</li>
+    <li><b>Visit the lab.</b> Open the powered lab gate and take the violet lift between rounds. The break pauses underground. The red console starts a one-time fight against five elites for 2,500 credits. Clear it to unlock the exit and guarantee an experimental spin.</li>
     <li><b>Build your loadout.</b> A duplicate improves your weapon. Buy up to four perks at cyan triangles and amplify weapons at the violet diamond.</li>
     <li><b>Clear special rounds.</b> The Hunt, Blood Moon, Signal Lost, Blackout and Containment Breach repeat every 20 rounds. Each clear guarantees an experimental weapon on your next paid spin. Guarantees stack.</li>
     <li><b>Watch the radar.</b> Red arrows track the last few enemies. Choose a stat every third round and fight the Warden every tenth.</li>

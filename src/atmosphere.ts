@@ -1,3 +1,4 @@
+import { brushMap } from "./reclamation";
 import { activeEvent } from "./sim/dead-air";
 import { cloudMask } from "./clouds";
 import { alpineSkyline } from "./alpine";
@@ -25,12 +26,12 @@ export type Look = {
 
 export const LOOKS: Record<"yard" | "dune" | "fog" | "crypt", Look> = {
   yard: {
-    haze: 0xb6afb5, top: 0x6e829e, near: 22, far: 118,
+    haze: 0x283951, top: 0x080f1c, near: 11, far: 57,
     sky: 0xa6c8ed, earth: 0x35283b, ambient: 1.16,
     sun: 0xffce98, sunPower: 2.9, sunFrom: [11, 16, 24],
-    fill: 0x91cfff, fillPower: 1.12,
-    lamp: 0xffdfac, lampPower: 23, lampReach: 22,
-    motes: { color: 0xff8a45, size: .075, wind: [.7, .5, -.3], count: 34 },
+    fill: 0xf48e60, fillPower: .63,
+    lamp: 0xffbf93, lampPower: 23, lampReach: 22,
+    motes: { color: 0xff8a45, size: .033, wind: [.7, .5, -.3], count: 34 },
   },
   dune: {
     haze: 0x73512f, top: 0x2a1f22, near: 13, far: 52,
@@ -60,15 +61,15 @@ export const LOOKS: Record<"yard" | "dune" | "fog" | "crypt", Look> = {
 
 /** What the extra particles do when a front passes: rain over the Yard, sand across the dunes. */
 const WEATHER: Record<"yard" | "dune", { move: Dir; color: Dir; size: [number, number]; lean: number; count: number }> = {
-  yard: { move: [-2.6, -13, -1.5], color: [.42, .62, .82], size: [.055, .92], lean: .17, count: 540 },
+  yard: { move: [-2.6, -13, -1.5], color: [.32, .48, .64], size: [.036, .68], lean: .17, count: 540 },
   dune: { move: [21, -.7, 8], color: [.62, .37, .16], size: [1.15, .036], lean: .05, count: 560 },
 };
 const sand = new THREE.Color(0xa06e3a);
 
 const daylight = {
-  haze: new THREE.Color(0xd99884), top: new THREE.Color(0x637397),
-  sun: new THREE.Color(0xffd0a6), sky: new THREE.Color(0xc5deff),
-  floor: new THREE.Vector3(1.09, 1.17, 1.22),
+  haze: new THREE.Color(0x283951), top: new THREE.Color(0x080f1c),
+  sun: new THREE.Color(0x9bbdff), sky: new THREE.Color(0x697da1),
+  floor: new THREE.Vector3(.49, .49, .62),
 };
 const sunset = {
   haze: new THREE.Color(0x927c86), top: new THREE.Color(0x5c4766),
@@ -192,9 +193,20 @@ export class Atmosphere {
   constructor(private scene: THREE.Scene, spark: THREE.Texture) {
     const ray = positionWorld.sub(cameraPosition);
     const slope = ray.normalize().y;
-    const distanceFog = rangeFogFactor(near, far).mul(alpine.mul(smoothstep(.00,.18,slope)).mul(.86).oneMinus());
+    const strokes = brushMap();
+    const distanceFog = rangeFogFactor(near, far).mul(alpine.mul(smoothstep(.00,.28,slope)).mul(.52).oneMinus());
     (scene as THREE.Scene & { fogNode: unknown }).fogNode = Fn(() => {
-      const color = mix(output.rgb, hazeAt(slope), distanceFog).toVar();
+      const paper = positionWorld.xz.add(positionWorld.y.mul(vec2(.38,1.3)));
+      const pigment = texture(strokes,paper.mul(.25)).r.sub(.5);
+      const painted = output.rgb.mul(pigment.mul(.34).add(1));
+      const dusk = painted.mul(vec3(.54,.56,.63));
+      // Desaturate shadowed surfaces while retaining the colour of lamps and signals.
+      const luma = painted.dot(vec3(.21,.72,.07));
+      const nightGrade = mix(vec3(luma),painted,smoothstep(.03,.38,luma).mul(.29).add(.65))
+        .mul(vec3(.86,.8,.83)).add(vec3(.003,.004,.009));
+      const sceneColor = mix(mix(painted,nightGrade,alpine), dusk, alpine.mul(smoothstep(5,15,ray.length())).mul(.65));
+      const mist = smoothstep(20,40,ray.length()).mul(alpine).mul(.67);
+      const color = mix(sceneColor, hazeAt(slope), distanceFog.max(mist)).toVar();
       If(this.localFog.greaterThan(0), () => {
         // Intersect only the visible part of the ray. Walls and actors stop the fog at their own depth.
         const start = cameraPosition.sub(this.fogCenter).div(this.fogRadius).toVar();
@@ -210,7 +222,7 @@ export class Atmosphere {
           const exit = b.negate().add(root).div(a).min(1);
           const depth = ray.length().mul(exit.sub(enter).max(0));
           const falloff = discriminant.div(a).saturate();
-          const scatter = depth.mul(falloff).mul(this.localFog).negate().exp().oneMinus().min(.26);
+          const scatter = depth.mul(falloff).mul(this.localFog).negate().exp().oneMinus().min(.48);
           color.assign(mix(color, this.fogColor, scatter));
         });
       });
@@ -233,11 +245,16 @@ export class Atmosphere {
       const beat = smoothstep(.72, .95, sin(time.mul(1.9).add(dir.x.mul(9))));
       // The foot of the skyline sinks into the haze, so it never shows an edge against the end of the ground.
       const stands = smoothstep(-.19, -.06, dir.y).mul(clear);
-      const radius=dir.sub(vec3(.19,.17,.967)).length();
+      const radius = dir.sub(vec3(-.335,.317,.887).normalize()).length();
       const elevation = dir.y.mul(clouds.image.height - 1).add(.5).div(clouds.image.height);
       const streak = texture(clouds, vec2(azimuth, elevation)).level(float(0)).r;
-      const sunrise=air.add(vec3(1,.55,.29).mul(dawn).mul(streak.mul(.42).add(smoothstep(.47,0,radius)).add(smoothstep(.04,.036,radius).mul(4))));
-      const mountains=mix(sunrise,shape.rgb.mul(dawn.mul(.76).add(.24)),shape.a.mul(clear).mul(smoothstep(-.07,.04,dir.y)));
+      const corona = radius.mul(9).add(1).pow(-2);
+      const disc = smoothstep(.034, .031, radius);
+      const detail = texture(clouds,vec2(azimuth.mul(18),dir.y.mul(7).fract())).level(float(0)).r;
+      const glow = corona.mul(.44).add(disc.mul(detail.mul(.53).oneMinus()).mul(1.2)).mul(streak.mul(.72).oneMinus());
+      const moon = vec3(.45,.69,1).mul(glow.add(streak.mul(.052))).mul(clear);
+      const sunrise = air.mul(streak.mul(.55).oneMinus()).add(moon);
+      const mountains=mix(sunrise,mix(air,shape.rgb.mul(vec3(.15,.21,.32)).mul(dawn.mul(.55).add(.45)),.46),shape.a.mul(clear).mul(smoothstep(-.07,.04,dir.y)));
       const original=air.mul(shape.g.mul(.42).mul(stands).oneMinus()).add(vec3(1.2, .12, .04).mul(shape.r).mul(beat).mul(clear));
       return mix(original,mountains,alpine);
     })();
@@ -288,14 +305,14 @@ export class Atmosphere {
     this.weather = 0;
     this.fogDensity = 0;
     if (kind === "yard") {
-      this.fogCenter.value.set(0, floor(0, 12) + .66, 12.2);
-      this.fogRadius.value.set(6.7, 1.05, 6);
-      this.fogColor.value.setHex(0x9d8f81);
-      this.fogDensity = .081;
+      this.fogCenter.value.set(0, floor(0, 12) + .85, 16.2);
+      this.fogRadius.value.set(5.6, 3.9, 8);
+      this.fogColor.value.setHex(0x394765);
+      this.fogDensity = .056;
     } else if (kind === "crypt") {
       this.fogCenter.value.set(0, .56, laboratory ? 9 : 0);
       this.fogRadius.value.set(laboratory ? 7 : 10, .82, laboratory ? 7.1 : 11);
-      this.fogColor.value.setHex(laboratory ? 0x57aba4 : 0x77968b);
+      this.fogColor.value.setHex(laboratory ? 0x42778a : 0x77968b);
       this.fogDensity = .074;
     }
     if (kind === "yard" || kind === "dune") {
@@ -367,12 +384,12 @@ export class Atmosphere {
     blend(top.value, "top").multiplyScalar(1 - clouds * .45);
     if (!this.blind) {
       near.value = LOOKS.yard.near - clouds * 2;
-      far.value = LOOKS.yard.far - clouds * 28;
+      far.value = LOOKS.yard.far - clouds * 15;
     }
     blend(lights.sun.color, "sun");
     blend(lights.hemi.color, "sky");
-    lights.sun.intensity = (3.15 - night * 1.45) * (1 - clouds * .46);
-    lights.lamp.intensity = 14 + night * 17 + clouds * 6;
+    lights.sun.intensity = (1.84 - night * .35) * (1 - clouds * .46);
+    lights.lamp.intensity = 9 + night * 13 + clouds * 6;
     floor.lerpVectors(daylight.floor, sunset.floor, evening).lerp(moonlight.floor, night).multiplyScalar(1 - clouds * .27);
     if (event === "blackout") {
       clear.value = 0;

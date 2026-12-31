@@ -18,7 +18,7 @@ export function bakeYardShade(c: CanvasRenderingContext2D, sun: readonly number[
     footprint(x,z,width,depth,stack?25:block.roof??blockTop(kind));
   }
   // Elevated decks cast a strip of shade that leaves the road below them open.
-  for(const [x,z,w,d,h] of [[0,12,9.5,1.5,4.6],[0,-12,9.5,1.5,4.6],[55,0,14,10.8,4.4]]){
+  for(const [x,z,w,d,h] of [[0,12,9.5,1.5,6.37],[0,-12,9.5,1.5,4.6],[55,0,14,10.8,4.4]]){
     c.fillRect(x+dx*h-w/2,z+dz*h-d/2,w,d);
   }
   c.lineWidth=3.2;

@@ -1,3 +1,4 @@
+import { insideAir, type Control } from "../src/sim/air-access";
 import { EXPERIMENTS, WEAPONS } from "../src/data/weapons";
 import { activeEvent, specialRound } from "../src/sim/dead-air";
 import { drawRadar } from "../src/radar";
@@ -5,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaultSave } from "../src/save";
 import { finalStat } from "../src/math";
-import { broadcast, endRun, pickStat, spawnEnemy, startRun, step, takeRoll, tryUseManual } from "../src/sim/game";
+import { exitLab, terrainY, broadcast, endRun, pickStat, spawnEnemy, startRun, step, takeRoll, tryUseManual } from "../src/sim/game";
 import { buyStation, roundSize, type AirStation } from "../src/sim/dead-air";
 import "./seed";
 
@@ -13,21 +14,29 @@ const idle = { mx:0, mz:0, jump:false, slam:false, flex:false };
 function run() {
   const save = defaultSave();
   const g = startRun({map:"yard", tier:1, charId:"scout", clock:1, seed:9, deadAir:true, save});
+  function access(action:Control["action"] | "lift") {
+    const it = g.interact.find(it=>it.kind==="control" && it.action===action || it.kind==="device" && it.system===action);
+    assert.ok(it,action);
+    g.px=it.x;
+    g.pz=it.z;
+    g.py=terrainY(g,it.x,it.z)+.05;
+    tryUseManual(g,save);
+  }
   function use(service: AirStation["service"]) {
     const it = g.interact.find(it => it.kind === "station" && it.service === service)!;
     g.px = it.x;
     g.pz = it.z;
-    g.py = 0;
+    g.py = terrainY(g,it.x,it.z)+.05;
     tryUseManual(g, save);
     return it;
   }
-  return {g, save, a:g.air!, use, tick:()=>step(g,idle,.05,save)};
+  return {g, save, a:g.air!, use, access, tick:()=>step(g,idle,.05,save)};
 }
 
 test("Dead Air has finite waves beyond the stage clock and no Expedition loot",()=>{
   const {g,save,a,tick} = run();
-  assert.equal(g.interact.filter(it=>it.kind==="station").length,8);
-  assert.ok(g.interact.every(it=>it.kind==="station" || it.kind==="device"));
+  assert.equal(g.interact.filter(it=>it.kind==="station").length,1);
+  assert.ok(g.interact.every(it=>it.kind==="station" || it.kind==="control"));
   g.stageT = 850;
   for (let i=0;i<500 && !a.rest;i++) {
     tick();
@@ -106,7 +115,11 @@ test("spins charge once, relocate the box and allow duplicates and full-slot swa
 });
 
 test("perks cap at four, reject duplicates, and amplification stops after three tiers",()=>{
-  const {g,a,use}=run();
+  const {g,a,use,access}=run();
+  g.gold=5750;
+  for (const key of ["generator","breaker","barracks","roofs","lab"] as const) access(key);
+  assert.equal(g.gold,0);
+  assert.equal(g.interact.filter(i=>i.kind==="station").length,7);
   const hp=finalStat("maxHp",g.stats.maxHp);
   g.gold=100000;
   for(const i of [0,0,1,2,3,4]) {
@@ -117,6 +130,8 @@ test("perks cap at four, reject duplicates, and amplification stops after three 
   assert.equal(finalStat("maxHp",g.stats.maxHp),hp*2);
   assert.deepEqual(a.perks,[0,1,2,3]);
   assert.equal(g.gold,88000);
+  a.rest=15;
+  access("lift");
   const dmg=g.weapons[0].dmg;
   for(let i=0;i<4;i++) {
     use("amp");
@@ -299,4 +314,88 @@ test("Event Horizon lifts nearby enemies temporarily and leaves bosses grounded"
   assert.equal(boss.airborne,0);
   for(let i=0;i<46;i++) tick();
   assert.ok(e.stunT<=0 && e.airborne<=0);
+});
+
+test("gates stop airborne movement, require credits and expand only the purchased side",()=>{
+  const {g,a,access,save}=run();
+  g.gold=999;
+  access("barracks");
+  assert.equal(g.gold,999);
+  g.py=9;
+  g.grounded=false;
+  g.vx=20;
+  step(g,{...idle,mx:1,slide:true},.05,save);
+  assert.ok(g.px<=11.5);
+  g.gold=1000;
+  access("barracks");
+  assert.equal(g.gold,0);
+  assert.deepEqual(a.access?.open,["barracks"]);
+  assert.ok(insideAir(g,25,0) && !insideAir(g,-25,0));
+  assert.ok(!g.interact.some(it=>it.kind==="control" && it.action==="barracks"));
+  step(g,{...idle,mx:1},.05,save);
+  assert.ok(g.px>12);
+});
+
+test("power gates perks and lab access, while the box keeps relocating within the open yard",()=>{
+  const {g,a,access,use}=run();
+  g.gold=50000;
+  for(let i=0;i<8;i++){
+    a.movesIn=1;
+    const box=use("box");
+    assert.ok(insideAir(g,box.x,box.z));
+    g.overlay={kind:"none"};
+  }
+  access("lab");
+  assert.equal(g.gold,42400);
+  access("generator");
+  use(5);
+  assert.equal(g.overlay.kind,"none");
+  access("breaker");
+  assert.ok(a.access?.powered);
+  use(5);
+  buyStation(g,0);
+  assert.deepEqual(a.perks,[5]);
+  access("lab");
+  access("lift");
+  assert.equal(g.inVault,false);
+  access("roofs");
+  const lines=()=>g.interact.filter(it=>it.kind==="device" && it.system==="line");
+  assert.equal(lines().length,2);
+  access("barracks");
+  assert.equal(lines().length,6);
+  assert.ok(insideAir(g,0,114));
+});
+
+test("containment seals the lab, awards one spin and restores the original break and surface",()=>{
+  const {g,a,access,save,tick}=run();
+  g.gold=5750;
+  access("generator");
+  access("breaker");
+  access("lab");
+  a.rest=7;
+  access("lift");
+  assert.ok(g.inVault);
+  assert.ok(g.interact.every(it=>it.kind!=="chest"));
+  tick();
+  assert.equal(a.rest,7);
+  access("chamber");
+  assert.equal(g.gold,0);
+  assert.equal(g.enemies.length,5);
+  exitLab(g,save);
+  assert.ok(g.inVault);
+  const resumed=JSON.parse(JSON.stringify(g));
+  for (const e of resumed.enemies) { e.hp=1; e.x=8; e.z=0; }
+  resumed.signal=100;
+  broadcast(resumed,save);
+  step(resumed,idle,.05,save);
+  assert.equal(resumed.air.access.chamber,"clear");
+  assert.equal(resumed.air.experimentalSpins,1);
+  exitLab(resumed,save);
+  assert.equal(resumed.inVault,false);
+  assert.equal(resumed.air.rest,7);
+  assert.equal(resumed.pz,-26);
+  assert.ok(resumed.interact.some((it:AirStation)=>it.service==="box"));
+  tryUseManual(resumed,save);
+  assert.ok(resumed.inVault);
+  assert.ok(!resumed.interact.some((it:Control)=>it.action==="chamber"));
 });

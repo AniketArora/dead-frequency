@@ -193,3 +193,40 @@ test("the filtered animation atlas wraps each clip independently and keeps the f
   assert.equal(read(row(50)[0]),1);
   poses.dispose();
 });
+
+test("large walkers keep interpolated poses and normals across atlas pages", () => {
+  const geo=new THREE.BufferGeometry();
+  const p=new THREE.Float32BufferAttribute(new Float32Array(8193*3),3);
+  const n=p.clone();
+  p.setXYZ(4097,3,7,-4);
+  n.setXYZ(4097,0,0,-1);
+  geo.setAttribute("position",p);
+  geo.setAttribute("normal",n);
+  const mesh=new THREE.Mesh(geo);
+  const clip=new THREE.AnimationClip("step",1,[new THREE.NumberKeyframeTrack(".position[x]",[0,1],[0,2])]);
+  const poses=samplePoses(mesh,[mesh],[clip]);
+  const {width,height,data}=poses.image;
+  assert.equal(width,4097);
+  assert.equal(height,100);
+  const read=(row:number,k:number)=>THREE.DataUtils.fromHalfFloat(data[row*width*4+k]);
+  assert.equal(read(25,0),3);
+  assert.equal(read(25,1),7);
+  assert.equal(read(37,0),4);
+  assert.equal(read(49,0),3);
+  assert.equal(read(75,2),-1);
+  assert.equal(read(99,2),-1);
+  poses.dispose();
+});
+
+test("distant walkers stay animated without drawing accessory triangles", () => {
+  const parent = new THREE.Group();
+  const crowd = walker(parent, rig(), new THREE.AnimationClip("still",1,[]), new Uint16Array([0,1,2]));
+  crowd.begin();
+  crowd.add(1,0,20,0,1,new THREE.Color(),.4,1,false,false,0,1,0,undefined,0,false,0,0,true);
+  crowd.end();
+  const visible = parent.children.filter(m=>m.visible) as THREE.InstancedMesh[];
+  assert.equal(visible.length,1);
+  assert.equal(visible[0].geometry.index!.count,3);
+  assert.ok(visible[0].geometry.attributes.walk.getW(0)>0);
+  assert.equal(crowd.count,1);
+});

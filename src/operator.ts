@@ -84,15 +84,16 @@ class Foot {
     const name = side > 0 ? "Left" : "Right";
     this.leg = limb(body, name, "Leg");
     this.ankle = body.getObjectByName(name+"Foot") ?? body.getObjectByName("Foot"+name[0])!;
-    this.sole = this.ankle.getWorldPosition(origin).y;
-    this.ankle.getWorldQuaternion(this.rotation);
+    this.sole = Math.max(.1*body.scale.y,this.ankle.getWorldPosition(origin).y);
+    // The idle clip turns both feet to one side. Plant the sole relative to the hips instead.
+    this.rotation.setFromAxisAngle(up,side*.14);
   }
   step(g: GameState, phase: number, stride: number, weight: number, yaw: number) {
     const { leg, side } = this;
     const contact = .54 / stride;
     const swing = Math.max(0, (phase-contact)/(1-contact));
     const z = phase < contact ? .27 - phase * stride : -.27 * Math.cos(Math.PI*swing);
-    leg.goal.set(side*.15, this.sole + .255*Math.sin(Math.PI*swing)*weight, side*.075*(1-weight))
+    leg.goal.set(side*(.165-.048*weight), this.sole + .255*Math.sin(Math.PI*swing)*weight, side*.145*(1-weight))
       .applyAxisAngle(up,yaw);
     leg.goal.x += g.px + (g.vx / (Math.hypot(g.vx,g.vz)||1))*z*weight;
     leg.goal.y += g.py;
@@ -152,7 +153,7 @@ export class Operator {
     this.chest = body.getObjectByName("Chest") ?? body.getObjectByName("Torso")!;
     this.feet = [new Foot(body,1), new Foot(body,-1)];
     this.base = body.position.y;
-    for (const joint of [this.chest, this.left.upper,this.left.lower,this.right.upper,this.right.lower,
+    for (const joint of [this.chest, this.left.upper,this.left.lower,this.left.end,this.right.upper,this.right.lower,this.right.end,
       ...this.feet.flatMap(f => [f.leg.upper,f.leg.lower,f.ankle])]) {
       this.joints.push({joint,rotation:joint.quaternion.clone(),position:joint.position.clone()});
     }
@@ -202,7 +203,8 @@ export class Operator {
     this.aim += Math.atan2(Math.sin(diff),Math.cos(diff))*(age<.17 ? 1 : 1-Math.exp(-22*dt));
     const heading = pace > .25 ? Math.atan2(g.vx,g.vz) : g.yaw;
     const yaw = this.aim-heading;
-    const desired = this.aim - Math.asin(Math.sin(yaw)) * this.weight;
+    const brace = armed ? (1-this.weight)*(1-low) : 0;
+    const desired = this.aim - Math.asin(Math.sin(yaw)) * this.weight - .38*brace;
     const change = desired - this.facing;
     this.facing += MathUtils.clamp(Math.atan2(Math.sin(change),Math.cos(change)), -dt*12,dt*12);
     const remaining = this.aim - this.facing;
@@ -223,14 +225,18 @@ export class Operator {
       const bounce = .022*Math.sin(this.phase*4*Math.PI)*this.weight;
       const left = this.feet[0].step(g,this.phase,stride,this.weight,facing);
       const right = this.feet[1].step(g,(this.phase+.5)%1,stride,this.weight,facing);
-      body.position.y += Math.min(g.py+foot.sole+reach-hip-bounce, left, right) - .4*low;
+      body.position.y += Math.min(g.py+foot.sole+reach-hip-bounce, left, right) - .4*low - .048*brace;
       body.updateMatrixWorld(true);
       if (low) for (const foot of this.feet) foot.slide(g,heading,low);
       for (const foot of this.feet) foot.solve(facing);
     } else for (const foot of this.feet) foot.planted = false;
     this.chest.parent!.getWorldQuaternion(parentRotation);
     this.chest.quaternion.premultiply(worldRotation.copy(parentRotation).invert()
-      .multiply(turn.setFromAxisAngle(up,twist)).multiply(parentRotation));
+      .multiply(turn.setFromAxisAngle(up,twist-.16*brace)).multiply(parentRotation));
+    if (armed) {
+      const lean=.216+.065*this.weight+.014*Math.sin(g.realT*3.1);
+      this.chest.rotateX(lean);
+    }
     this.chest.updateMatrixWorld(true);
     return age < .21 ? Math.sin(Math.PI*Math.min(1,age/.21)**.55) : 0;
   }
