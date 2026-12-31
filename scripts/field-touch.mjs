@@ -2,7 +2,7 @@ import puppeteer from "puppeteer-core";
 import { preview } from "vite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
-const out="docs/field/live";
+const out="captures/field/live";
 mkdirSync(out,{recursive:true});
 const server=await preview({preview:{host:"127.0.0.1",port:0}});
 const browser=await puppeteer.launch({executablePath:process.env.CHROME||"/usr/bin/chromium-browser",args:["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"]});

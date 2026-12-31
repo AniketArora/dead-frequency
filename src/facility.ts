@@ -116,7 +116,8 @@ function surface() {
   const halfway = eye.add(vec3(.32,.68,-.66)).normalize();
   const sheen = normalWorld.dot(halfway).max(0).pow(mix(42, 4, roughness)).mul(trim.z);
   const materialColor = mix(paint, vec3(.24,.25,.24).mul(grain.b.mul(.32).add(.66)), chipped.mul(.58));
-  material.colorNode = materialColor.add(materialColor.sqrt().mul(checkpointLight()).mul(.64))
+  // Night: the moon leaves painted steel dim, so the gate fixtures carry the light.
+  material.colorNode = materialColor.mul(.82).add(materialColor.sqrt().mul(checkpointLight()).mul(.95))
     .add(vec3(.25,.21,.17).mul(sheen).mul(chipped.mul(.7).add(.11)));
   return material;
 }

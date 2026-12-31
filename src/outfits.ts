@@ -41,6 +41,8 @@ export const OUTFITS = {
   mourner: { gear: "longHair", skin: 0xa9b2a6, top: 0x33333c, sleeve: 1, legs: 0x2b2b33, trim: ["lapels", 0xcfd2c6] },
   sexton: { gear: "jacket", skin: 0xa2a68f, top: 0x6b5237, sleeve: .92, legs: 0x413a31 },
   sleeper: { gear: "smock", skin: 0xa6b0a4, top: 0xb9bcae, sleeve: .9, legs: 0x4b4a44 },
+  /** Station 07 containment crew in sealed suits, the toughest of the ordinary infected there. */
+  hazmat: { gear: "hood", skin: 0x8c917f, top: 0x7d6f33, sleeve: 1, legs: 0x6a5e2e, trim: ["bands", 0x8f978f] },
 } satisfies Record<string, Outfit>;
 export type OutfitId = keyof typeof OUTFITS;
 
@@ -50,7 +52,7 @@ const proportions:Partial<Record<OutfitId,number[]>> = {
   infantry:[1.08,1.04,1.06,-.035], docker:[1.12,.93,1.16,.045], orderly:[.88,1.09,.92,.07],
   lodger:[1.04,.98,1.08,-.09], drifter:[.82,.94,.87,.045], runner:[1,.92,1.02,-.04],
   ghoul:[.86,1.08,.94,.065], bloater:[1.08,.93,1.31,-.02], husk:[.84,1.05,.86,-.07],
-  mourner:[.85,1.09,.94,.025], sexton:[1.12,.95,1.1,-.068], sleeper:[.93,.97,.95,.05],
+  mourner:[.85,1.09,.94,.025], hazmat:[1.1,1.01,1.12,.02], sexton:[1.12,.95,1.1,-.068], sleeper:[.93,.97,.95,.05],
 };
 export const walkerShapes=ids.map(id=>proportions[id] ?? [1,1,1,0]);
 export const walkerGear = Object.values<Outfit>(OUTFITS).map(o => GEAR[o.gear ?? "none"]);
@@ -63,6 +65,7 @@ const KINDS: Record<string, OutfitId> = {
 /** What an enemy wears. The same one always wears the same thing, alive or falling. */
 export function outfitOf(kind: string, map: string, id: number): number {
   const crowd = map === "fog" ? BURIED : STREET;
+  if (map === "yard" && kind === "bonewalker") return ids.indexOf("hazmat");
   return ids.indexOf(KINDS[kind] ?? crowd[Math.abs(id * 7 + (id >> 3)) % crowd.length]);
 }
 

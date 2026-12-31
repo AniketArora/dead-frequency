@@ -31,7 +31,7 @@ try {
   return group.children.map(m=>m.geometry.index.count/3);
  });
  console.log({triangles});
- mkdirSync("docs/field/infected",{recursive:true});
- await page.screenshot({path:"docs/field/infected/"+(process.argv[2]??"current")+".png"});
+ mkdirSync("captures/infected",{recursive:true});
+ await page.screenshot({path:"captures/infected/"+(process.argv[2]??"current")+".png"});
  if(errors.length) throw Error(errors.join("\n").slice(0,1200));
 } finally {await browser.close();await server.close()}

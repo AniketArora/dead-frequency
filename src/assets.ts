@@ -21,7 +21,7 @@ export const KIT: Record<MapId, { models: string[]; ground: string[] }> = {
 };
 
 /** Bodies each map builds for itself out of what is already loaded. */
-export const VARIANTS: Record<MapId, string[]> = { yard: ["riot", "bones"], dune: ["cactus", "bones", "roller"], fog: ["bones"] };
+export const VARIANTS: Record<MapId, string[]> = { yard: ["riot"], dune: ["cactus", "bones", "roller"], fog: ["bones"] };
 
 /** Models that go through `npm run optimize`. The rest are small enough to ship as they are. */
 const PACKED = new Set(["trooper", "zombie", "zribcage", "scorpion", "relay"]);
@@ -72,6 +72,8 @@ const RIOT = new Set(["tank", "plated", "brute"]);
 /** The animated body an enemy wears. */
 export function bodyOf(kind: string, map: MapId): string {
   if (map === "yard" && RIOT.has(kind)) return "riot";
+  // Station 07 has no graves. Its bonewalkers are suited lab crew on the shared walker body.
+  if (map === "yard" && kind === "bonewalker") return "zombie";
   if (map === "dune" && kind === "spitter") return "cactus";
   return BODY.get(kind) ?? "zombie";
 }

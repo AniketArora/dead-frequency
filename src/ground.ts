@@ -271,7 +271,8 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const concrete = texture(concreteMap(),xy.div(12).add(.125));
   const slabs = concrete.r;
   const asphalt = texture(look.pavement ?? map,xy.mul(vec2(.056,.05)).add(vec2(.49,.43))).rgb;
-  const pavement = asphalt.mul(1.52).add(vec3(.012,.017,.024)).mul(slabs.add(.23)).mul(vec3(.84,.78,.72));
+  // Slab staining stays subtle: at night broad pale patches read as snow rather than worn concrete.
+  const pavement = asphalt.mul(1.52).add(vec3(.012,.017,.024)).mul(slabs.mul(.42).add(.52)).mul(vec3(.84,.78,.72));
   base.assign(mix(base.mul(vec3(.78,.78,.85)),pavement,road));
   const r = p.length();
   base.assign(mix(pavement,base,smoothstep(8,15,r)));
@@ -403,7 +404,7 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const glint = halfVector.dot(waterNormal).max(0).pow(96).mul(wet).add(halfVector.dot(normalLocal).max(0).pow(62).mul(runoffMask).mul(.46));
   const grazing = view.y.clamp(0,1).oneMinus().pow(3);
   base.mulAssign(puddle.mul(.41).add(runoffMask.mul(.24)).oneMinus());
-  base.addAssign(vec3(.077,.125,.23).mul(grazing).mul(puddle));
+  base.addAssign(vec3(.026,.04,.075).mul(grazing).mul(puddle));
   base.addAssign(vec3(.55,.35,.21).mul(glint).mul(puddle.add(.25)));
   const specular = vec3(0).toVar();
   const checkpoint = xy.sub(vec2(0, 12)).length();
@@ -560,7 +561,8 @@ export function groundMaterial(map: string, crypt: boolean, photo: THREE.Texture
     else if (map === "yard") {
       const splat = texture(look.trails!,xy.div(span).add(.5)).toVar();
       const shadow = splat.b.mul(floorState.rain.mul(.66).oneMinus());
-      const shade=mix(vec3(1),vec3(.43,.54,.69),shadow);
+      // Moonlight casts only faint shadows, so the old daylight shadow splat barely shows at night.
+      const shade=mix(vec3(.5,.53,.58),vec3(.42,.47,.56),shadow);
       const surface = yardSurface(photo, ink, look, splat);
       lit.assign(mix(surface.base,ink,stamp.a).mul(lighting).mul(shade));
       highlights.assign(surface.specular);

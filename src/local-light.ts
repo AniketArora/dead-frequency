@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { cameraPosition, cubeTexture, float, normalize, positionWorld, reflect, texture, uniform, vec2 } from "three/tsl";
+import { cameraPosition, cubeTexture, float, normalize, positionWorld, reflect, texture, uniform, vec2, vec4 } from "three/tsl";
+import { blocksFor } from "./sim/yard";
 import type { Node } from "three/webgpu";
 
 const amber = [.48, .17, .044] as const;
@@ -91,11 +92,75 @@ function bakeLightmap(interior: boolean) {
   return map;
 }
 
+/** Sodium wall packs that stayed on after the evacuation, two per facility wall face, plus the four searchlight masts. */
+export type SiteLamp = { x: number; z: number; y: number; nx: number; nz: number; reach: number; color: readonly [number, number, number] };
+const SITE_SPAN = 136;
+const sodium = [.62, .3, .085] as const;
+const failing = [.5, .09, .035] as const;
+let siteLamps: SiteLamp[] | undefined;
+export function stationLamps(): SiteLamp[] {
+  if (siteLamps) return siteLamps;
+  siteLamps = [];
+  let n = 0;
+  for (const b of blocksFor("yard")) {
+    if (b.kind !== "wall" || Math.max(Math.abs(b.x), Math.abs(b.z)) > SITE_SPAN / 2 - 6) continue;
+    // The checkpoint gate has its own fixtures.
+    if (Math.abs(b.z - 12) < 1 && Math.abs(b.x) < 16) continue;
+    const alongX = b.width > b.depth, length = Math.max(b.width, b.depth);
+    const count = length > 14 ? 2 : 1;
+    for (const face of [-1, 1]) for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0 : (i ? .3 : -.3) * length;
+      const thick = (alongX ? b.depth : b.width) / 2 + .12;
+      const x = alongX ? b.x + t : b.x + face * thick, z = alongX ? b.z + face * thick : b.z + t;
+      // Every seventh fixture has failed to a red emergency lamp.
+      siteLamps.push({ x, z, y: (b.roof ?? 2.4) - .22, nx: alongX ? 0 : face, nz: alongX ? face : 0, reach: 7.5, color: n++ % 7 === 3 ? failing : sodium });
+    }
+  }
+  for (const [x, z] of [[-9, 29], [9, 29]]) siteLamps.push({ x, z, y: 7.4, nx: 0, nz: -1, reach: 9, color: [.36, .3, .22] });
+  return siteLamps;
+}
+
+function bakeSiteLightmap() {
+  const size = 512, scale = size / SITE_SPAN;
+  const light = new Float32Array(size * size * 3);
+  for (const lamp of stationLamps()) {
+    // The pool sits a little out from the wall, in the direction the fixture faces.
+    const cx = lamp.x + lamp.nx * lamp.reach * .32, cz = lamp.z + lamp.nz * lamp.reach * .32;
+    const c0 = Math.max(0, Math.floor((cx - lamp.reach) * scale + size / 2)), c1 = Math.min(size - 1, Math.ceil((cx + lamp.reach) * scale + size / 2));
+    const r0 = Math.max(0, Math.floor((cz - lamp.reach) * scale + size / 2)), r1 = Math.min(size - 1, Math.ceil((cz + lamp.reach) * scale + size / 2));
+    for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
+      const x = (col + .5) / scale - SITE_SPAN / 2, z = (row + .5) / scale - SITE_SPAN / 2;
+      const dx = x - lamp.x, dz = z - lamp.z;
+      // Nothing lands behind the wall the lamp is fixed to.
+      if (dx * lamp.nx + dz * lamp.nz < -.15) continue;
+      const d2 = ((x - cx) ** 2 + (z - cz) ** 2) / lamp.reach ** 2;
+      if (d2 >= 1) continue;
+      const t = (1 - d2) ** 2 * (1 + .6 * Math.exp(-d2 * 9));
+      const i = (row * size + col) * 3;
+      light[i] += lamp.color[0] * t; light[i + 1] += lamp.color[1] * t; light[i + 2] += lamp.color[2] * t;
+    }
+  }
+  const pixels = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    for (let k = 0; k < 3; k++) pixels[i * 4 + k] = 255 * Math.min(1, light[i * 3 + k]);
+    pixels[i * 4 + 3] = 0;
+  }
+  const map = new THREE.DataTexture(pixels, size, size);
+  map.name = "Station 07 site lightmap";
+  map.minFilter = map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+let siteMap: THREE.DataTexture | undefined;
+
 export function localLight(interior: boolean) {
   const { center, span } = interior ? lab : gate;
   let map = maps.get(interior);
   if (!map) maps.set(interior, map = bakeLightmap(interior));
-  return texture(map, positionWorld.xz.sub(vec2(0, center)).div(span).add(.5));
+  const local = texture(map, positionWorld.xz.sub(vec2(0, center)).div(span).add(.5));
+  if (interior) return local;
+  const site = texture(siteMap ??= bakeSiteLightmap(), positionWorld.xz.div(SITE_SPAN).add(.5));
+  return vec4(local.rgb.add(site.rgb.mul(2.2)), local.a);
 }
 
 // A rough reflection bake of the room and gate. Large shapes and practical lights are enough at this probe resolution.
@@ -118,7 +183,8 @@ function probeColor(out: THREE.Color, direction: THREE.Vector3, interior: boolea
     if (y > .46 && Math.abs(x) < .55 && Math.abs(z - .32) < .095) out.setRGB(.64, .75, .69);
   } else {
     const horizon = 1 - Math.abs(y);
-    out.setRGB(.19 + .33 * horizon, .23 + .24 * horizon, .28 + .11 * horizon);
+    // A night sky: deep navy overhead, a faint sodium glow on the horizon from the site's own lamps.
+    out.setRGB(.05 + .1 * horizon, .06 + .07 * horizon, .1 + .05 * horizon);
     if (y < -.03) out.setRGB(.067, .081, .097);
     if (z > .3 && y > -.03) {
       const height = 3.6 * y / z, across = 3.6 * x / z;

@@ -167,7 +167,7 @@ Secrets that wake a boss need a press of Use, and the button reads WAKE. Other s
 | --- | --- | --- |
 | Common upgrade | Warhead Primer +0.08 damage, Cyclic Rate +0.075 attack speed, Blast Radius +0.10 size | |
 | Offer rarity | Common × 1.0, Uncommon × 1.2, Rare × 1.4, Epic × 1.6, Legendary × 2.0 | |
-| [Overdrive](docs/field/preflight/REPORT.md) | Damage × 1.5, 2, 3 and 4 when a weapon and a tome both reach level 3, 6, 9 and 12 | Yes |
+| Overdrive | Damage × 1.5, 2, 3 and 4 when a weapon and a tome both reach level 3, 6, 9 and 12 | Yes |
 | Poison and burn | Poison ticks twice a second, burn once | |
 | Contact weapons | Roll on-hit items at most once per enemy every 0.2 s | Yes |
 | Toxin Flask | Pool radius 2.2 × Size and 3 stacks per hit. Lasts 3 s × Duration, at most 5 s | Radius, stacks |
@@ -234,7 +234,7 @@ Combat uses chance, so each test starts from a fixed seed. `SEED=7 npm test` tri
 
 The browser scripts read `PORT` and `CHROME_PATH`. Compare timings only on the same machine and graphics backend.
 
-Further reading: the [design brief](DESIGN.md), the [rendering brief](docs/rendering.md), the [Station 07 revision](docs/field/PERIMETER.md), the [mobile combat pass](docs/tuning/REPORT.md) and the [visual comparison](docs/playtest/comparison.html) with its [measurements](docs/playtest/REPORT.md).
+Further reading: the [design brief](DESIGN.md) and the [art direction](ART_DIRECTION.md).
 
 ## Assets and licences
 
@@ -248,4 +248,4 @@ Further reading: the [design brief](DESIGN.md), the [rendering brief](docs/rende
 | Anton and Barlow Condensed | SIL Open Font License |
 | Lucide icons | ISC |
 
-[Art direction](docs/field/DIRECTION.md#provenance) lists where each CC0 file came from. The [asset manifest](docs/field/assets.json) holds file hashes.
+[Asset licences](assets/LICENSES.md) lists where each file came from. The [asset manifest](assets/manifest.json) holds file hashes.

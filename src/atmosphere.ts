@@ -27,7 +27,7 @@ export type Look = {
 export const LOOKS: Record<"yard" | "dune" | "fog" | "crypt", Look> = {
   yard: {
     haze: 0x283951, top: 0x080f1c, near: 11, far: 57,
-    sky: 0xa6c8ed, earth: 0x35283b, ambient: 1.16,
+    sky: 0xa6c8ed, earth: 0x35283b, ambient: .62,
     sun: 0xffce98, sunPower: 2.9, sunFrom: [11, 16, 24],
     fill: 0xf48e60, fillPower: .63,
     lamp: 0xffbf93, lampPower: 23, lampReach: 22,
@@ -78,7 +78,7 @@ const sunset = {
 };
 const moonlight = {
   haze: new THREE.Color(0x243b53), top: new THREE.Color(0x0b1021),
-  sun: new THREE.Color(0x86b9ff), sky: new THREE.Color(0x86a8e8),
+  sun: new THREE.Color(0x9fb8dc), sky: new THREE.Color(0x8794aa),
   floor: new THREE.Vector3(.41, .61, .98),
 };
 const ember = new THREE.Color(LOOKS.yard.motes.color);
@@ -371,8 +371,9 @@ export class Atmosphere {
     const event = activeEvent(g);
     const progress = final || event === "blackout" || event === "blood" ? 1 : g.stageT / timers[g.stage - 1];
     const smooth = THREE.MathUtils.smoothstep;
-    const evening = smooth(progress, .26, .55);
-    const night = smooth(progress, .63, .94);
+    // Station 07 is always fought at night. The stage clock only deepens it towards a moonless dark.
+    const evening = 1;
+    const night = .78 + .22 * smooth(progress, .4, .94);
     const clouds = final ? 0 : smooth(progress,.46,.61) - smooth(progress,.76,.93);
     dawn.value=(1-night)*(1-clouds*.84);
     if(!this.blind) clear.value=1-clouds*.54;
@@ -388,8 +389,8 @@ export class Atmosphere {
     }
     blend(lights.sun.color, "sun");
     blend(lights.hemi.color, "sky");
-    lights.sun.intensity = (1.84 - night * .35) * (1 - clouds * .46);
-    lights.lamp.intensity = 9 + night * 13 + clouds * 6;
+    lights.sun.intensity = (1.5 - night * .62) * (1 - clouds * .46);
+    lights.lamp.intensity = 20 + night * 16 + clouds * 6;
     floor.lerpVectors(daylight.floor, sunset.floor, evening).lerp(moonlight.floor, night).multiplyScalar(1 - clouds * .27);
     if (event === "blackout") {
       clear.value = 0;

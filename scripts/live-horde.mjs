@@ -46,6 +46,6 @@ try {
   });
   assert.deepEqual(errors,[]);
   assert.ok(rows.at(-1).shots>rows[0].shots&&rows.at(-1).kills>rows[0].kills);
-  fs.writeFileSync("docs/playtest/live.json",JSON.stringify(rows,null,2));
+  fs.writeFileSync("captures/live.json",JSON.stringify(rows,null,2));
   console.table(rows);
 }finally{await browser.close();await server.close()}

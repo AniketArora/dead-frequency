@@ -26,6 +26,7 @@ import { outfitOf } from "./outfits";
 import { cloneRig, playAnim } from "./rig";
 import { Strikes } from "./strikes";
 import { gradeWith } from "./tone";
+import { wallLamps } from "./wall-lamps";
 import { Visibility } from "./visibility";
 import { SpatialPipeline, FrameTimer } from "./upscale";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
@@ -898,6 +899,9 @@ export class View {
     for(const {x,z,color} of stations) {
       for(const s of [-1,1]) pool(x+s*9,z-3,6,color+"99");
     }
+    const fixtures = wallLamps((x,z)=>terrainY(g,x,z));
+    this.paint.push(...fixtures.map(mesh => mesh.geometry));
+    this.world.add(...fixtures);
     const debris=apronDebris((x,z)=>terrainY(g,x,z),c);
     this.world.add(debris);
     this.paint.push(debris.geometry);
@@ -1184,7 +1188,9 @@ export class View {
     if (surface > ground) this.playerShadow.rotation.set(-Math.PI/2,0,0);
     this.playerShadow.scale.setScalar(Math.max(0.55, 1 - air * 0.18));
     this.slideRing.geometry.setDrawRange(0, Math.round(g.slide * 48) * 6);
-    this.lamp.position.set(g.px, g.py + 4.4, g.pz);
+    // The operator's lamp hangs a little behind them, towards the camera, so the side the player sees is lit.
+    const back = Math.hypot(this.camera.position.x - g.px, this.camera.position.z - g.pz) || 1;
+    this.lamp.position.set(g.px + (this.camera.position.x - g.px) / back * 1.6, g.py + 3.6, g.pz + (this.camera.position.z - g.pz) / back * 1.6);
     const [sx, sy, sz] = LOOKS[g.inVault ? "crypt" : g.map].sunFrom;
     this.sun.position.set(g.px + sx, ground + sy, g.pz + sz);
     this.sun.target.position.set(g.px, ground, g.pz);

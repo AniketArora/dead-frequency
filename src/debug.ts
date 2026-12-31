@@ -34,6 +34,8 @@ const scenes = [
   "lab",
 ] as const;
 type Scene = (typeof scenes)[number];
+// Station 07's own roster, weighted towards the common walkers as in a real wave.
+const YARD_MIX = ["shambler", "runner", "shambler", "bonewalker", "ghoul", "shambler", "crawler", "brute"];
 const idle = { mx: 0, mz: 0, jump: false, slam: false, flex: false };
 const raf = () =>
   new Promise<number>((resolve) => requestAnimationFrame(resolve));
@@ -111,7 +113,7 @@ function setup(name: Scene, seed: number, save: SaveData) {
       g,
       boss
         ? "stageboss"
-        : ["shambler", "crawler", "bonewalker", "mummy"][i % 4],
+        : YARD_MIX[i % YARD_MIX.length],
       breach ? 75 : name === "early" ? 25 : 100000,
       name === "early" ? 5 : 0,
       boss ? 3 : 2,

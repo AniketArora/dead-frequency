@@ -11,8 +11,8 @@ try {
   mkdirSync("public/portraits",{recursive:true});
   await page.exposeFunction("output",(name,data)=>writeFileSync("public/portraits/"+name+".webp",Buffer.from(data.split(",")[1],"base64")));
   await page.exposeFunction("sheet",(name,data)=>{
-    mkdirSync("docs/field/ready-room",{recursive:true});
-    writeFileSync("docs/field/ready-room/"+name+".png",Buffer.from(data.split(",")[1],"base64"));
+    mkdirSync("captures/ready-room",{recursive:true});
+    writeFileSync("captures/ready-room/"+name+".png",Buffer.from(data.split(",")[1],"base64"));
   });
   await page.evaluate(async ({hatsOnly,lineup})=>{
     const {three:T,GLTFLoader}=await import("/scripts/portrait-deps.ts");

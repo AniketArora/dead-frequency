@@ -33,6 +33,6 @@ for(const file of readdirSync("public",{recursive:true}).sort()){
   }
   rows.push(record);
 }
-writeFileSync("docs/field/assets.json",JSON.stringify(rows,null,2));
+writeFileSync("assets/manifest.json",JSON.stringify(rows,null,2));
 console.log("shipped without a source:",rows.filter(r=>r.shipped&&r.source==="unresolved").map(r=>r.file));
 console.log(rows.length,"files",rows.filter(r=>r.invalidJoints?.length||r.missingImages?.length).map(r=>r.file));
