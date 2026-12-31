@@ -14,13 +14,6 @@
     "bytes": 12371
   },
   {
-    "file": "models/Textures/colormap.png",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "a94b4dc4f77a4b8aec96bde94f63912a1ce12aa98eec2c1e9a37c89e20a5f091",
-    "bytes": 10965
-  },
-  {
     "file": "models/Textures/commercial.png",
     "shipped": false,
     "source": "https://cdn.cinevva.com/assets/packs/kenney/city-kit-commercial/Textures/colormap.png",
@@ -72,17 +65,6 @@
     "source": "https://cdn.cinevva.com/assets/packs/kenney/city-kit-roads/construction-barrier.glb",
     "sha256": "2911efeb1ac71e335cbb4c95b4df4eab42ea4dca1f49b4d382df471fab4b4f3b",
     "bytes": 6512,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
-    "file": "models/barrier_apoc.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "9733029e3016ef3507d60468d3d8ffd55e1700bd1ccbac20245bc06ca1b584b1",
-    "bytes": 46204,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
@@ -211,39 +193,6 @@
     "source": "https://cdn.cinevva.com/assets/packs/kenney/city-kit-roads/construction-cone.glb",
     "sha256": "19cd07208451945dff4e01f4da1f1ca2e226a066acba685872baa04e315e4fb4",
     "bytes": 7036,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
-    "file": "models/container.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "64fd353d8c3d9dba72cee4fe158de9a8d18495bee2c429118dac950497f7f619",
-    "bytes": 101876,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
-    "file": "models/container_red.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "870137a621279eb28841d1761934c6216a380696e269bf2dd37c709b3f9f9707",
-    "bytes": 81524,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
-    "file": "models/couch.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "e2436ce08ccc0eab75cc42eb9457a5a55c5be7c3de189196a8ad9ab345deb533",
-    "bytes": 125432,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
@@ -528,28 +477,6 @@
     "missingImages": []
   },
   {
-    "file": "models/house_q1.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "ace9761b9b481e544ba5f72ad3befe9e60244d45c9816d8d45fb78794e6f2cad",
-    "bytes": 1202412,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
-    "file": "models/house_q2.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "e00fd2b3d0c0f6f6d6a4f5695c77a560d2fa76c29edfb90727602262fc553361",
-    "bytes": 837360,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
     "file": "models/hydrant.glb",
     "shipped": false,
     "source": "https://cdn.cinevva.com/assets/packs/quaternius/zombie-apocalypse-kit/FireHydrant.glb",
@@ -661,6 +588,127 @@
     "missingImages": []
   },
   {
+    "file": "models/ph/ammo_box.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "69098925f0a7b2ffe1219739a90f55a4338d86e506391030be7760f1496fc018",
+    "bytes": 130388,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/barrier_concrete.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "e14c8d45b08b944cc591b38e4302ab2b4c1fa64d88774aba533d0a7181fd1da7",
+    "bytes": 554036,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/crate_military.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "1ed52e09f28918ebfca763e9be922414a2ec6b17681d02cdcd848aa2be88a176",
+    "bytes": 191136,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/drum_blue.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "9995c5b36e4cc1eec3c32c2f9943e8cf504635740437de449ab0aa5d0e816895",
+    "bytes": 129520,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/drum_hazard.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "aebe463dc0f8679efe1cb50187d692cc64d8338675ae282924dbf5fdd21cf4c3",
+    "bytes": 187768,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/floodlight.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "79af9cac166366180e8d9880eec13d728b37aff4bc2d2eb2d5bb556e9e057103",
+    "bytes": 468884,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/generator.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "45873234fbda899c79a521cab0a0ceee60c5dd392eb058e26520cc38602646a1",
+    "bytes": 764888,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/jerrycan.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "e9782f97abf173dfa55083e1b3523be988a26a0b42db55cbb8e71fa580a84b37",
+    "bytes": 192344,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/propane.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "e05cb9e90f4dc4c3cab6889aae98def4ec964bfc97db5b31e52ec471bf0bcbab",
+    "bytes": 164328,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/trashbag.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "06fe11910514f8293321ae2d7b53efc572726502c391ae3a5d69a4793f82957b",
+    "bytes": 147020,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/tyre.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "0665087419a96c21428154a3482bb984dda20b070a7be09211ee254898fe5848",
+    "bytes": 166748,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
     "file": "models/pickup.glb",
     "shipped": false,
     "source": "https://cdn.cinevva.com/assets/packs/quaternius/zombie-apocalypse-kit/Vehicle_Pickup.glb",
@@ -721,28 +769,6 @@
     "source": "project: scripts/make_relay.py",
     "sha256": "f5e6720847d7475ddc24d0c665099e49f7451690a8d30811d729eaecb189cdde",
     "bytes": 1177004,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
-    "file": "models/road.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "499775b8922caced9bb0a2eb0be15d4154b3d9b2258173973bda9fafc75dc2ea",
-    "bytes": 20724,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
-    "file": "models/road_cross.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "fdb73978a3d8045abd1d69b71e2e4be01cff14a8a44ee8ab6ad21a7a2089533b",
-    "bytes": 20796,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
@@ -1181,17 +1207,6 @@
     "missingImages": []
   },
   {
-    "file": "models/sports.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "41e8c31774119f64eb6b7b476b0768fdc189ce48de377a1bae3a916edc30cb1e",
-    "bytes": 257504,
-    "meshes": 6,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
     "file": "models/streetlight.glb",
     "shipped": false,
     "source": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/street_pack/Streetlight_Single.glb",
@@ -1208,17 +1223,6 @@
     "source": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_medieval_buildings_pack/Watchtower.glb",
     "sha256": "8e5e88330bdce0d63e61ad09f482d4ec34a8f391c83ff9692b8afa510bfa07be",
     "bytes": 19708,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
-    "file": "models/trashbag.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "4a6a2a4726b9c03d7ebbe63db487817a8dc4fa7915bb79c647ab0c6b6078ef7e",
-    "bytes": 45296,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
@@ -1269,17 +1273,6 @@
     "missingImages": []
   },
   {
-    "file": "models/truck_apoc.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "c422a752b8e8a53e3d6ba781397fc183bba8182c79ee5fd3539d2c1a346f8dd8",
-    "bytes": 331660,
-    "meshes": 6,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
     "file": "models/wall.glb",
     "shipped": false,
     "source": "https://cdn.cinevva.com/assets/packs/kenney/graveyard-kit/brick-wall.glb",
@@ -1296,17 +1289,6 @@
     "source": "https://cdn.cinevva.com/assets/packs/quaternius/zombie-apocalypse-kit/WaterTower.glb",
     "sha256": "b075d6e1d37c2d482bee90cd1c6e76d781e03d0ba5b6e15bb225ed6b68552fc8",
     "bytes": 65676,
-    "meshes": 1,
-    "animations": [],
-    "invalidJoints": [],
-    "missingImages": []
-  },
-  {
-    "file": "models/wheels.glb",
-    "shipped": false,
-    "source": "unresolved",
-    "sha256": "1fa6319a7f382755dd14ad5a4ccb925d6407791692dcce81681fa9822ee495ee",
-    "bytes": 71584,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
@@ -3699,6 +3681,20 @@
     "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/gravel_concrete/gravel_concrete_diff_1k.jpg",
     "sha256": "056c7fe6dfd94c722a84eb8a27185536752ed2736f6ccef1f4f24ea0d06a1196",
     "bytes": 287106
+  },
+  {
+    "file": "textures/runtime/ivy.webp",
+    "shipped": true,
+    "source": "unresolved",
+    "sha256": "5da2bfa7ed9ce5b3261e1a1fbc03bf839691f766f579c6fac20214897bda1153",
+    "bytes": 739020
+  },
+  {
+    "file": "textures/runtime/rain.webp",
+    "shipped": true,
+    "source": "unresolved",
+    "sha256": "e7cdc64711c621636097e4384d39874014e784e5a0bfba458d2db27f042942dc",
+    "bytes": 374532
   },
   {
     "file": "textures/runtime/yard.webp",

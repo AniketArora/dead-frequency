@@ -11,3 +11,4 @@ dist
 .clerk/
 .convex/
 captures/
+assets/.cache/

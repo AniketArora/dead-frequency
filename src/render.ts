@@ -57,6 +57,7 @@ import type { GameState, Interact } from "./sim/types";
 import { FINAL_RING, GIRTH, SPIT_WINDUP, STRIKE_WINDUP, lavaHot, terrainY, floorY } from "./sim/game";
 import { chart } from "./sim/navigation";
 import { rehearsal } from "./rehearsal";
+import { propSurface, yardClutter, type Piece } from "./yard-props";
 import { trails } from "./sim/trails";
 
 function hash2(x: number, y: number, seed: number): number {
@@ -907,6 +908,22 @@ export class View {
     for(const {x,z,color} of stations) {
       for(const s of [-1,1]) pool(x+s*9,z-3,6,color+"99");
     }
+    const placed = new THREE.Matrix4(), part = new THREE.Matrix4(), turn = new THREE.Quaternion(), spin = new THREE.Euler(0, 0, 0, "YXZ");
+    const scan = (p: Piece) => {
+      const src = this.models[`ph/${p.name}`];
+      if (!src) return;
+      src.updateMatrixWorld(true);
+      turn.setFromEuler(spin.set(p.roll ?? 0, p.yaw, 0));
+      placed.compose(new THREE.Vector3(p.x, terrainY(g, p.x, p.z) + (p.y ?? 0) - .02, p.z), turn, new THREE.Vector3(1, 1, 1));
+      src.traverse(child => {
+        if (!(child instanceof THREE.Mesh)) return;
+        const mesh = new THREE.Mesh(child.geometry, propSurface(child.material));
+        part.multiplyMatrices(placed, child.matrixWorld).decompose(mesh.position, mesh.quaternion, mesh.scale);
+        this.world.add(this.props.add(mesh));
+      });
+      if (!p.y) pool(p.x, p.z, p.name === "barrier_concrete" ? 1.6 : .9, "#010512b8");
+    };
+    for (const piece of yardClutter(g.interact)) scan(piece);
     const fixtures = wallLamps((x,z)=>terrainY(g,x,z));
     this.paint.push(...fixtures.map(mesh => mesh.geometry));
     this.world.add(...fixtures);
@@ -963,9 +980,16 @@ export class View {
       } else if (kind === "prop") {
         if (z < 0) {
           const side = Math.sign(x);
-          place("crate",x-.2*side,z,1.15,.12);
-          place("barrel",x-1.5*side,z,1.25);
-          place("crate",x+1.3*side,z,.9,-.08);
+          if (this.models["ph/crate_military"]) {
+            scan({ name: "crate_military", x: x-.2*side, z, yaw: .12 });
+            scan({ name: "crate_military", x: x-.18*side, z, yaw: .2, y: .26 });
+            scan({ name: "drum_hazard", x: x-1.5*side, z: z+.1, yaw: side });
+            scan({ name: "generator", x: x+1.3*side, z, yaw: Math.PI - .08 });
+          } else {
+            place("crate",x-.2*side,z,1.15,.12);
+            place("barrel",x-1.5*side,z,1.25);
+            place("crate",x+1.3*side,z,.9,-.08);
+          }
         }
       } else {
         this.world.add(...facility(block));
@@ -1512,6 +1536,16 @@ export class View {
 
   private makeLoot(it: Interact, yard: boolean): THREE.Object3D {
     if (it.kind === "chest") return supplyCase(it.vault ? (it.x < 0 ? 1 : 2) : it.free ? 2 : 0);
+    // Station 07's fuel points are the scanned hazard drum, a little oversized so they read as something to use.
+    const drum = yard && it.kind === "device" && it.system === "fuel" && this.models["ph/drum_hazard"]?.getObjectByProperty("type", "Mesh");
+    if (drum instanceof THREE.Mesh) {
+      const fresh = propSurface(drum.material) as THREE.MeshStandardMaterial, drained = fresh.clone();
+      drained.color.multiplyScalar(.38);
+      const mesh = new THREE.Mesh(drum.geometry, fresh);
+      mesh.scale.setScalar(1.35);
+      mesh.userData.scan = { fresh, drained };
+      return mesh;
+    }
     const mark = landmark(it, yard);
     if (mark) return mark;
     // Only a relay gets this far. Its model is loaded with the map.

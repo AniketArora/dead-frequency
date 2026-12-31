@@ -7,6 +7,7 @@ const made=[
   [/^models\/(runtime\/)?(yard|dune|fog)_/,"project: scripts/make_map_kits.py"],
   [/^models\/(runtime\/)?relay\.glb$/,"project: scripts/make_relay.py"],
   [/^models\/colt_/,"project: scripts/make_colt_props.py"],
+  [/^models\/ph\//,"Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py"],
   [/zombie-lod\.bin$/,"project: scripts/optimize-models.mjs, a shorter triangle list for zombie.glb"],
   [/^portraits\//,"project: scripts/portraits.mjs, pictures of the game's own models"],
   [/^dead-frequency\.mp3$/,"project: generated from an original prompt, 26 Dec 2026"],

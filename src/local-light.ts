@@ -285,6 +285,9 @@ function reflectionProbe(interior: boolean) {
   return probe;
 }
 
+/** The Station 07 night-sky probe, for PBR props that need something to reflect. */
+export const outdoorProbe = () => reflectionProbe(false);
+
 export function localReflection(interior: boolean, normal: Node<"vec3">, mip: Node<"float"> | number) {
   const ray = normalize(positionWorld.sub(cameraPosition));
   return cubeTexture(reflectionProbe(interior), reflect(ray, normal), typeof mip === "number" ? float(mip) : mip).rgb.mul(probeStrength);

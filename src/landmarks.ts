@@ -472,6 +472,10 @@ function geometryFor(it: Interact) {
 /** Dims a used prop and shuts its gate. A boombox does the opposite: using it is what starts it. */
 export function setUsed(mesh: THREE.Object3D, used: boolean, kind: Interact["kind"]) {
   if (!(mesh instanceof THREE.Mesh)) return;
+  if (mesh.userData.scan) {
+    mesh.material = used ? mesh.userData.scan.drained : mesh.userData.scan.fresh;
+    return;
+  }
   mesh.material = used && kind !== "boom" && kind !== "control" ? cold : lit;
   const gate = mesh.getObjectByName("gate");
   if (gate) gate.visible = !used;

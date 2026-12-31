@@ -16,6 +16,9 @@ The [asset manifest](manifest.json) covers every model, picture and sound under 
 | `zribcage`, `barrel`, `watertower` | [Quaternius Zombie Apocalypse Kit](https://quaternius.com/packs/zombieapocalypsekit.html) | CC0, stated on the pack page |
 | `crate`, `rubble` and their two colour maps | Kenney Survival Kit and Graveyard Kit | CC0, stated by [Kenney](https://kenney.nl/support) |
 | Ground photos | [Poly Haven](https://polyhaven.com/license) | CC0, stated on the licence page |
+| `ph/*`: Station 07 drums, crates, jerrycans, generator, propane, concrete barriers, tyres, floodlights, ammo box, rubbish bags | [Poly Haven](https://polyhaven.com/models) scans listed in [`polyhaven.json`](polyhaven.json), reduced by `scripts/polyhaven-props.py` | CC0, stated on the [licence page](https://polyhaven.com/license) |
+
+To rebuild the Poly Haven props, run `node scripts/polyhaven-fetch.mjs` (downloads the 1k sources into the ignored `assets/.cache`), then `blender -b -P scripts/polyhaven-props.py`. Each entry in `polyhaven.json` sets the triangle budget and texture size.
 
 The Quaternius and Kenney files came from a mirror. They carry no licence text of their own, so the pack pages are the evidence. Keep the notices for the bundled fonts (SIL Open Font License), Lucide icons (ISC) and three.js (MIT) with any release.
 

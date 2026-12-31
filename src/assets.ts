@@ -4,10 +4,13 @@ import type { MapId } from "./data/maps";
 /** Drawn on every map: the operator and all bosses, the common dead, and the relays. */
 export const CORE = ["trooper", "zombie", "relay"];
 
+/** Photoscanned CC0 clutter from Poly Haven for Station 07, made by scripts/polyhaven-props.py. */
+export const YARD_PROPS = ["drum_hazard", "drum_blue", "crate_military", "jerrycan", "generator", "propane", "barrier_concrete", "tyre", "floodlight", "ammo_box", "trashbag"].map(name => `ph/${name}`);
+
 /** What each map adds. Nothing outside these lists is ever downloaded, or copied into a build. */
 export const KIT: Record<MapId, { models: string[]; ground: string[] }> = {
   yard: {
-    models: ["zribcage", "ghost", "yard_barricade", "crate", "barrel"],
+    models: ["zribcage", "ghost", "yard_barricade", "crate", "barrel", ...YARD_PROPS],
     ground: ["asphalt", "yard", "ivy", "rain"],
   },
   dune: {
