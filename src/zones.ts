@@ -18,6 +18,10 @@ import { fireMap } from "./yard-art";
 type Laid = "warning" | "lamp";
 
 const SPOKES = 36, RINGS = [.3, .56, .78, .92, 1];
+const directions = Array.from({ length: SPOKES + 1 }, (_, i) => {
+  const angle = Math.fround(i / SPOKES) * Math.PI * 2;
+  return { x: Math.sin(angle), z: Math.cos(angle) };
+});
 /** Puffs of flame in one burst of the Flamethrower, and half the angle it covers. */
 const PUFFS = 60, THROW = 1.02;
 
@@ -41,7 +45,7 @@ class Drape {
       }
     });
     geometry.setIndex(index);
-    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
     geometry.setAttribute("uv", new THREE.BufferAttribute(polar, 2));
     geometry.boundingSphere = new THREE.Sphere();
     this.mesh = new THREE.Mesh(geometry);
@@ -55,11 +59,14 @@ class Drape {
     const { position, uv } = this.mesh.geometry.attributes, middle = floor(x, z) + .1;
     position.setXYZ(0, x, middle, z);
     for (let i = 1; i < position.count; i++) {
-      const out = uv.getX(i) * r, a = uv.getY(i) * Math.PI * 2, u = x + Math.sin(a) * out, v = z + Math.cos(a) * out;
+      const dir = directions[(i - 1) % (SPOKES + 1)];
+      const out = uv.getX(i) * r, u = x + dir.x * out, v = z + dir.z * out;
       position.setXYZ(i, u, floor(u, v) + .1, v);
     }
     position.needsUpdate = true;
-    this.mesh.geometry.boundingSphere!.set(new THREE.Vector3(x, middle, z), r + 2);
+    const bounds = this.mesh.geometry.boundingSphere!;
+    bounds.center.set(x, middle, z);
+    bounds.radius = r + 2;
   }
 }
 

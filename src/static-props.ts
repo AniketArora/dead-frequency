@@ -29,7 +29,7 @@ export class StaticProps {
 
   update(camera?: THREE.Vector3, lean = false) {
     for (const { mesh, sources, ids, distant } of this.batches) {
-      let count = 0, changed = false;
+      let count = 0, first = Infinity, end = 0;
       for (const source of sources) {
         if (!source.visible) continue;
         if (source.material !== mesh.material) {
@@ -45,13 +45,17 @@ export class StaticProps {
         if (ids[count] !== source.id) {
           ids[count] = source.id;
           mesh.setMatrixAt(count, source.matrix);
-          changed = true;
+          first = Math.min(first, count);
+          end = count + 1;
         }
         count++;
       }
       mesh.visible = count > 0;
       mesh.count = count;
-      if (changed) mesh.instanceMatrix.needsUpdate = true;
+      if (end) {
+        mesh.instanceMatrix.addUpdateRange(first * 16, (end - first) * 16);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
     }
   }
 

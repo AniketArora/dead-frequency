@@ -157,15 +157,14 @@ class Dust {
 export class HitEffects {
   private capacity = 420;
   private points = new Float32Array(this.capacity * 3);
-  private colors = new Float32Array(this.capacity * 3);
   private velocities = new Float32Array(this.capacity * 3);
   /** The colour each spark starts with, and how long it has left. */
   private heat = new Float32Array(this.capacity * 3);
   private life = new Float32Array(this.capacity);
   private cursor = 0;
-  private sparkPositions = new THREE.InstancedBufferAttribute(this.points, 3);
-  private sparkVelocity = new THREE.InstancedBufferAttribute(this.velocities, 3);
-  private sparkColors = new THREE.InstancedBufferAttribute(this.colors, 3);
+  private sparkPositions = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3), 3);
+  private sparkVelocity = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3), 3);
+  private sparkColors = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3), 3);
   private position = new THREE.Vector3();
   private tint = new THREE.Color();
   private activeUntil = 0;
@@ -207,7 +206,6 @@ export class HitEffects {
     this.stains.clear();
     this.dust.clear();
     this.life.fill(0);
-    this.colors.fill(0);
     this.activeUntil = this.collected = this.trail = 0;
     this.aloft = false;
     this.sparks.visible = this.loot.visible = false;
@@ -253,10 +251,16 @@ export class HitEffects {
       const i = this.cursor;
       this.cursor = (i + 1) % this.capacity;
       this.life[i] = seconds * (.5 + Math.random());
-      this.points.set([x, y, z], i * 3);
-      const core = n % 4 === 0 ? 3.5 : 0;
-      this.heat.set([r * level + core, g * level + core, b * level + core], i * 3);
-      this.velocities.set([(Math.random() - .5) * speed, Math.random() * speed * .78, (Math.random() - .5) * speed], i * 3);
+      const j = i * 3, core = n % 4 === 0 ? 3.5 : 0;
+      this.points[j] = x;
+      this.points[j+1] = y;
+      this.points[j+2] = z;
+      this.heat[j] = r * level + core;
+      this.heat[j+1] = g * level + core;
+      this.heat[j+2] = b * level + core;
+      this.velocities[j] = (Math.random() - .5) * speed;
+      this.velocities[j+1] = Math.random() * speed * .78;
+      this.velocities[j+2] = (Math.random() - .5) * speed;
     }
   }
 
@@ -310,18 +314,37 @@ export class HitEffects {
     g.impacts.length = 0;
     this.sparks.visible = preferences.effects && this.activeUntil > 0;
     if (!this.sparks.visible) return;
+    // Keep the simulation ring intact and submit only live sparks in slot order.
+    let count = 0;
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i] <= 0) continue;
       const j = i * 3;
       this.velocities[j+1] -= 18 * dt;
-      const t = Math.max(0, this.life[i] -= dt);
+      const t = this.life[i] -= dt;
+      if (t <= 0) continue;
+      const brightness = Math.min(.45, t);
+      const offset = count++ * 3;
       for (let axis = 0; axis < 3; axis++) {
-        this.points[j+axis] += this.velocities[j+axis] * dt;
-        this.colors[j+axis] = this.heat[j+axis] * Math.min(.45, t);
+        const velocity = this.velocities[j+axis];
+        this.points[j+axis] += velocity * dt;
+        this.sparkPositions.array[offset+axis] = this.points[j+axis];
+        this.sparkVelocity.array[offset+axis] = velocity;
+        this.sparkColors.array[offset+axis] = this.heat[j+axis] * brightness;
       }
     }
-    this.sparkVelocity.needsUpdate = this.sparkPositions.needsUpdate = true;
-    this.sparkColors.needsUpdate = true;
+    // Keep Three on the instanced shader when the last spark fades.
+    if (count === 1) {
+      this.sparkColors.setXYZ(1, 0, 0, 0);
+      count = 2;
+    }
+    this.sparks.count = count;
+    this.sparks.visible = count > 0;
+    if (!count) return;
+    for (const attr of [this.sparkPositions, this.sparkVelocity, this.sparkColors]) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, count * 3);
+      attr.needsUpdate = true;
+    }
   }
 }
 

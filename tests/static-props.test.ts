@@ -25,6 +25,7 @@ test("static batches follow culling and leave faded props and child lights indep
     });
   };
   assert.deepEqual(positions(), [1, 2, 3]);
+  batch.instanceMatrix.clearUpdateRanges();
   const version = batch.instanceMatrix.version;
   props.update();
   assert.equal(batch.instanceMatrix.version, version);
@@ -32,6 +33,7 @@ test("static batches follow culling and leave faded props and child lights indep
   sources[0].visible = false;
   sources[1].material = solid.clone();
   assert.deepEqual(positions(), [3]);
+  assert.deepEqual(batch.instanceMatrix.updateRanges, [{ start: 0, count: 16 }]);
   assert.ok(sources[1].layers.isEnabled(0));
   sources[1].material = solid;
   assert.deepEqual(positions(), [2, 3]);

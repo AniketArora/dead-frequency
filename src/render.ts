@@ -296,6 +296,9 @@ export class View {
   constructor(canvas: HTMLCanvasElement) {
     const params = new URLSearchParams(location.search);
     this.aa = params.get("aa");
+    // These identity parents never move. Rebuilding them forces every static
+    // descendant to recompute its world matrix, even with local updates off.
+    this.scene.matrixAutoUpdate = this.world.matrixAutoUpdate = false;
     this.renderer = new GameRenderer(canvas, params.get("renderer"));
     // Each kind of GPU failure is reported once, as the opt-in "graphics" error code.
     watchGpuErrors(this.renderer, { get: getConsoleFunction, set: setConsoleFunction }, () => reportError("graphics"));
