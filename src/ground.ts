@@ -235,6 +235,8 @@ export const floorState = {
   rain: uniform(0),
   wetness: uniform(.24),
   yardLight: uniform(new THREE.Vector3(1,1,1)),
+  /** 1 on presets that can afford per-pixel relief lighting, glints and mirrored lamps on the floor. */
+  detail: uniform(1),
   /** Moves the patching, puddles and stains for each run's seed, so no two Station 07 floors match. */
   seed: uniform(new THREE.Vector2()),
   /** 0 to 1 as the Burn Grid floor heats up. */
@@ -491,7 +493,7 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const waterNormal = vec3(ripples.x.add(gritSlope.x.mul(.3)).add(bump.x), 1, ripples.y.add(gritSlope.y.mul(.3)).add(bump.y)).normalize();
   const surfaceNormal = vec3(bump.x.mul(2.4), 1, bump.y.mul(2.4)).normalize();
   // Relief: stones and cracks face towards or away from the nearest lamp pool, and the operator's lamp.
-  If(siteLit.greaterThan(0), () => {
+  If(siteLit.greaterThan(0).and(floorState.detail.greaterThan(0)), () => {
     const here = sitePools(xy).dot(vec3(.3,.59,.11));
     const slope = vec2(sitePools(xy.add(vec2(.7,0))).dot(vec3(.3,.59,.11)).sub(here), sitePools(xy.add(vec2(0,.7))).dot(vec3(.3,.59,.11)).sub(here));
     const towards = slope.div(slope.length().max(.004)).mul(smoothstep(.0,.05,slope.length()));
@@ -508,7 +510,7 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const eye = cameraPosition.sub(positionWorld).normalize();
   const gloss = albedo.a.oneMinus().mul(.7).add(wetness.mul(.3)).add(puddle.mul(.5)).saturate();
   const lampGlint = surfaceNormal.dot(L.add(eye).normalize()).max(0).pow(gloss.mul(90).add(12)).mul(gloss.mul(gloss)).mul(near);
-  const lampSpecular = lampColor.mul(lampGlint).mul(.055).toVar();
+  const lampSpecular = lampColor.mul(lampGlint).mul(.055).mul(floorState.detail).toVar();
   const glint = halfVector.dot(waterNormal).max(0).pow(96).mul(wet).add(halfVector.dot(normalLocal).max(0).pow(62).mul(runoffMask).mul(.46));
   const grazing = view.y.clamp(0,1).oneMinus().pow(3);
   base.mulAssign(puddle.mul(.3).add(runoffMask.mul(.2)).oneMinus());
@@ -517,7 +519,7 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const specular = vec3(0).toVar();
   const checkpoint = xy.sub(vec2(0, 12)).length();
   const standing = puddle.add(wet.mul(.28)).add(runoffMask.mul(.4)).saturate();
-  If(siteLit.greaterThan(0).and(standing.greaterThan(.01)), () => {
+  If(siteLit.greaterThan(0).and(floorState.detail.greaterThan(0)).and(standing.greaterThan(.01)), () => {
     const blur = mix(.4, 3.2, grit.mul(4).add(ripples.length().mul(6)).saturate());
     specular.addAssign(siteReflection(waterNormal, blur).mul(standing).mul(grazing.mul(1.6).add(.35)).mul(wetness.add(.5)));
   });

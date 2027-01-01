@@ -917,17 +917,23 @@ export class View {
     for(const {x,z,color} of stations) {
       for(const s of [-1,1]) pool(x+s*9,z-3,6,color+"99");
     }
-    const placed = new THREE.Matrix4(), part = new THREE.Matrix4(), turn = new THREE.Quaternion(), spin = new THREE.Euler(0, 0, 0, "YXZ");
+    const placed = new THREE.Matrix4(), local = new THREE.Matrix4(), turn = new THREE.Quaternion(), spin = new THREE.Euler(0, 0, 0, "YXZ");
     const scan = (p: Piece) => {
       const src = this.models[`ph/${p.name}`];
       if (!src) return;
       src.updateMatrixWorld(true);
+      // The far model keeps the near one's primitives in order, so the two pair up by position in the tree.
+      const far: THREE.BufferGeometry[] = [];
+      this.models[`ph/${p.name}-far`]?.traverse(child => { if (child instanceof THREE.Mesh) far.push(child.geometry); });
+      let part = 0;
       turn.setFromEuler(spin.set(p.roll ?? 0, p.yaw, 0));
       placed.compose(new THREE.Vector3(p.x, terrainY(g, p.x, p.z) + (p.y ?? 0) - .02, p.z), turn, new THREE.Vector3(1, 1, 1));
       src.traverse(child => {
         if (!(child instanceof THREE.Mesh)) return;
         const mesh = new THREE.Mesh(child.geometry, propSurface(child.material));
-        part.multiplyMatrices(placed, child.matrixWorld).decompose(mesh.position, mesh.quaternion, mesh.scale);
+        if (far[part]) mesh.userData.distant = far[part];
+        part++;
+        local.multiplyMatrices(placed, child.matrixWorld).decompose(mesh.position, mesh.quaternion, mesh.scale);
         this.world.add(this.props.add(mesh));
       });
       if (!p.y) pool(p.x, p.z, p.name === "barrier_concrete" ? 1.6 : .9, "#010512b8");
@@ -1244,6 +1250,7 @@ export class View {
     }
     this.outerSun.shadow.needsUpdate = cascaded;
     probeStrength.value = graphics.reflections === "off" ? 0 : 1;
+    floorState.detail.value = preferences.economy || graphics.reflections === "off" ? 0 : 1;
     this.checkpointReflection.value = g.map === "yard" && !g.inVault
       ? 1 - THREE.MathUtils.smoothstep(Math.hypot(g.px, g.pz - 12), 9, 21) : 0;
     if (g.map === "yard") floorBounce(this.bounce.value, g.inVault, g.px, g.pz);

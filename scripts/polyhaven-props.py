@@ -60,3 +60,12 @@ for entry in json.load(open(os.path.join(ROOT, "assets/polyhaven.json"))):
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_image_format="WEBP", export_image_quality=82,
                               export_yup=True, export_apply=True, use_selection=False, export_animations=False)
     print("PROP", entry["name"], before, "->", triangles([body]), "tris,", round(os.path.getsize(path) / 1024), "KB")
+    # A quarter of the triangles for the far distance. Same materials and primitive order, no textures of its own.
+    mod = body.modifiers.new("far", "DECIMATE")
+    mod.ratio = .25
+    mod.use_collapse_triangulate = True
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    far = os.path.join(OUT, entry["name"] + "-far.glb")
+    bpy.ops.export_scene.gltf(filepath=far, export_format="GLB", export_image_format="NONE", export_materials="PLACEHOLDER",
+                              export_yup=True, export_apply=True, use_selection=False, export_animations=False)
+    print("FAR", entry["name"], triangles([body]), "tris,", round(os.path.getsize(far) / 1024), "KB")

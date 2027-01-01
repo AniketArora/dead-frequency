@@ -441,6 +441,18 @@ export function installDebug(
         gpuMs: gpu.length ? gpu.reduce((a, b) => a + b, 0) / gpu.length : null,
       };
     },
+    /** Every instanced draw with its live count and triangles per instance, heaviest first. */
+    instanced() {
+      check();
+      const rows: { name: string; material: string; count: number; triangles: number }[] = [];
+      view.scene.traverse((node) => {
+        if (!(node instanceof THREE.InstancedMesh) || !node.visible || !node.count) return;
+        const g = node.geometry, per = (g.index ? g.index.count : g.attributes.position.count) / 3;
+        const material = Array.isArray(node.material) ? node.material[0] : node.material;
+        rows.push({ name: node.name, material: material?.name || material?.type, count: node.count, triangles: per * node.count });
+      });
+      return rows.sort((a, b) => b.triangles - a.triangles);
+    },
     /** Meshes whose bounds come within `radius` metres of a point (the player by default), largest first. */
     near(radius = 4, x?: number, z?: number) {
       check();

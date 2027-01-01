@@ -13,7 +13,7 @@ export const GROUND_SCANS = ["asphalt-albedo", "asphalt-relief", "potholes-albed
 /** What each map adds. Nothing outside these lists is ever downloaded, or copied into a build. */
 export const KIT: Record<MapId, { models: string[]; ground: string[] }> = {
   yard: {
-    models: ["zribcage", "ghost", "yard_barricade", "crate", "barrel", ...YARD_PROPS],
+    models: ["zribcage", "ghost", "yard_barricade", "crate", "barrel", ...YARD_PROPS.flatMap(name => [name, `${name}-far`])],
     ground: ["asphalt", "yard", "ivy", ...GROUND_SCANS],
   },
   dune: {

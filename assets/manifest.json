@@ -588,11 +588,33 @@
     "missingImages": []
   },
   {
+    "file": "models/ph/ammo_box-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "90ea70867e6a790fc0cd64c8e678f71d489e3293eadb6b42a55072d9dbb70a99",
+    "bytes": 27944,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
     "file": "models/ph/ammo_box.glb",
     "shipped": true,
     "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
-    "sha256": "69098925f0a7b2ffe1219739a90f55a4338d86e506391030be7760f1496fc018",
+    "sha256": "4913b4bf0f86775364416180a96d6b642b80d79ccd23b51f797d455d286b91a8",
     "bytes": 130388,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/barrier_concrete-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "722e9be808661d3c9fa343cb9d4a60fad1294ad3adedc993a2970bf5e84fd49a",
+    "bytes": 20168,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
@@ -610,11 +632,33 @@
     "missingImages": []
   },
   {
+    "file": "models/ph/crate_military-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "9becf868f8cc5a82486a099289f5ba90e219a9a1586223a2195425c3c2a94d45",
+    "bytes": 36748,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
     "file": "models/ph/crate_military.glb",
     "shipped": true,
     "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
-    "sha256": "1ed52e09f28918ebfca763e9be922414a2ec6b17681d02cdcd848aa2be88a176",
+    "sha256": "d6c23b6003aa57a445c47a0bb0a028817181f82e0112799db5cd7fcf57b2afe5",
     "bytes": 191136,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/drum_blue-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "51545b2fa11ecf5eb66d19ba8eb70ba5ddc6d6bd383099d0e9050cce11060f63",
+    "bytes": 15628,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
@@ -632,11 +676,33 @@
     "missingImages": []
   },
   {
+    "file": "models/ph/drum_hazard-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "e59869695528cc6abe1c953464ae179a496a2f693dd7d33cd55da316353d7951",
+    "bytes": 25644,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
     "file": "models/ph/drum_hazard.glb",
     "shipped": true,
     "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
     "sha256": "aebe463dc0f8679efe1cb50187d692cc64d8338675ae282924dbf5fdd21cf4c3",
     "bytes": 187768,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/floodlight-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "4bcf9048d7d3fee36b6f1a2f4a4a2d5f38e06eb07c87eb0be09808e6235f3053",
+    "bytes": 81172,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
@@ -654,11 +720,33 @@
     "missingImages": []
   },
   {
+    "file": "models/ph/generator-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "c5c2a8d55aa56960aaa519e1c19c02f41e6cdc53151ee3d5142f7d563d029124",
+    "bytes": 102044,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
     "file": "models/ph/generator.glb",
     "shipped": true,
     "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
     "sha256": "45873234fbda899c79a521cab0a0ceee60c5dd392eb058e26520cc38602646a1",
     "bytes": 764888,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/jerrycan-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "16ef38fdd03a6b2acfc5233fc090a8a00e9bc4f09dbea0b374b48a721c4c7d25",
+    "bytes": 21068,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
@@ -676,6 +764,17 @@
     "missingImages": []
   },
   {
+    "file": "models/ph/propane-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "5ddd712e9e3c79fbf8154a07ac399e7e9acf88e5e606b9fb64a3864f0c668800",
+    "bytes": 23916,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
     "file": "models/ph/propane.glb",
     "shipped": true,
     "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
@@ -687,11 +786,33 @@
     "missingImages": []
   },
   {
+    "file": "models/ph/trashbag-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "4e0972aac54cd4fed4b2708880365a2b7e5fb8992ea063073490bba210f7bdb6",
+    "bytes": 15700,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
     "file": "models/ph/trashbag.glb",
     "shipped": true,
     "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
     "sha256": "06fe11910514f8293321ae2d7b53efc572726502c391ae3a5d69a4793f82957b",
     "bytes": 147020,
+    "meshes": 1,
+    "animations": [],
+    "invalidJoints": [],
+    "missingImages": []
+  },
+  {
+    "file": "models/ph/tyre-far.glb",
+    "shipped": true,
+    "source": "Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py",
+    "sha256": "dcd8d7907656c893dc4020695ef3b3dee2e8d1c0ac7fc3c1d5d927ae079eb7ae",
+    "bytes": 19756,
     "meshes": 1,
     "animations": [],
     "invalidJoints": [],
