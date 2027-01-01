@@ -18,3 +18,10 @@ work.
 
 <!-- To turn this off, run npx convex ai-files disable. -->
 <!-- END:convex-agent-rules -->
+
+## Rules and what enforces them
+
+| Rule | Enforced by |
+| --- | --- |
+| A panel that opens by itself guards presses with `holdPresses()` (catches `.click()` too), never `inert` | `tests/lint.test.ts` rule `inert-guard` |
+| Refresh, Skip and Banish always render; locked or spent ones are disabled and say why | `rationed()` in `src/main.ts` returns `HTMLButtonElement`, never `null` |
