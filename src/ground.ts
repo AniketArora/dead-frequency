@@ -343,24 +343,38 @@ export function groundVariation(seed: number) {
     h = Math.imul(h ^ (h >>> 13), 1103515245);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
   };
-  const noise = (x: number, z: number, k: number) => {
-    const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
-    const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
-    const a = lattice(ix, iz, k), b = lattice(ix + 1, iz, k), c = lattice(ix, iz + 1, k), e = lattice(ix + 1, iz + 1, k);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;
-  };
-  const fbm = (x: number, z: number, k: number, octaves: number) => {
-    let sum = 0, amp = .5, norm = 0;
-    for (let o = 0; o < octaves; o++) { sum += noise(x, z, k + o * 17) * amp; norm += amp; x *= 2.03; z *= 2.03; amp *= .5; }
-    return sum / norm;
-  };
+  // The axes share the same coordinates. Compute the interpolation weights once
+  // per axis and hash only the lattice points covered by each octave.
   const data = new Uint8Array(size * size * 4);
-  for (let row = 0; row < size; row++) for (let col = 0; col < size; col++) {
-    const x = (col + .5) * cell - VARIATION_SPAN / 2, z = (row + .5) * cell - VARIATION_SPAN / 2, i = (row * size + col) * 4;
-    data[i] = 255 * fbm(x / 23, z / 23, 1, 3);
-    data[i + 1] = 255 * fbm(x / 11, z / 11, 5, 3);
-    data[i + 2] = 255 * fbm(x / 7, z / 7, 9, 3);
-    data[i + 3] = 255 * fbm(x / 15, z / 15, 13, 3);
+  const sum = new Float64Array(size * size);
+  const cols = new Int32Array(size), weights = new Float64Array(size);
+  function addOctave(scale: number, octave: number, key: number) {
+    const amplitude = .5 ** (octave + 1);
+    for (let i = 0; i < size; i++) {
+      let x = ((i + .5) * cell - VARIATION_SPAN / 2) / scale;
+      for (let j = 0; j < octave; j++) x *= 2.03;
+      cols[i] = Math.floor(x);
+      const t = x - cols[i];
+      weights[i] = t * t * (3 - 2 * t);
+    }
+    const start = cols[0], width = cols[size - 1] - start + 2;
+    const grid = new Float64Array(width * width);
+    for (let z = 0; z < width; z++) for (let x = 0; x < width; x++) {
+      grid[z * width + x] = lattice(start + x, start + z, key);
+    }
+    for (let row = 0; row < size; row++) {
+      const offset = (cols[row] - start) * width - start, v = weights[row];
+      for (let col = 0; col < size; col++) {
+        const i = offset + cols[col], u = weights[col];
+        const a = grid[i], b = grid[i + 1], c = grid[i + width], d = grid[i + width + 1];
+        sum[row * size + col] += (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * amplitude;
+      }
+    }
+  }
+  for (const [channel, scale] of [23, 11, 7, 15].entries()) {
+    sum.fill(0);
+    for (let i = 0; i < 3; i++) addOctave(scale, i, 1 + channel * 4 + i * 17);
+    for (let i = 0; i < sum.length; i++) data[i * 4 + channel] = 255 * (sum[i] / .875);
   }
   const map = new THREE.DataTexture(data, size, size);
   map.name = `Station 07 floor variation ${seed}`;
