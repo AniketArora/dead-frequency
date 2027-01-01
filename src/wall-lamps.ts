@@ -47,7 +47,7 @@ export function wallLamps(height: (x: number, z: number) => number) {
   };
   const place = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (const lamp of stationLamps()) {
-    if (lamp.y > 5) continue;
+    if (lamp.y > 5 || lamp.fire) continue;
     const y = height(lamp.x, lamp.z) + lamp.y;
     turn.setFromAxisAngle(up, Math.atan2(lamp.nx, lamp.nz));
     place.compose(new THREE.Vector3(lamp.x, y, lamp.z), turn, new THREE.Vector3(1, 1, 1));

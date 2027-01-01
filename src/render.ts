@@ -31,7 +31,8 @@ import { Visibility } from "./visibility";
 import { SpatialPipeline, FrameTimer } from "./upscale";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { NativeAA, Smaa, TemporalUpscale } from "./antialiasing";
-import { floorBounce, localReflection, probeStrength, siteLit, actorPools, reseedSite } from "./local-light";
+import { floorBounce, localReflection, probeStrength, siteLit, actorPools, reseedSite, stationLamps } from "./local-light";
+import { barrelFires, flickerFires } from "./barrel-fire";
 import { AdaptiveResolution, pixelRatio } from "./resolution";
 import { graphics } from "./graphics";
 import { checkpointPuddle } from "./puddle";
@@ -223,6 +224,7 @@ export class View {
   private visibility?: Visibility;
   private coverBoxes: THREE.Box3[] = [];
   private props = new StaticProps();
+  private fireGlows: THREE.Sprite[] = [];
   private scenery: { object: THREE.Object3D; box: THREE.Box3 }[] = [];
   private sight = new THREE.Ray();
   private frustum = new THREE.Frustum();
@@ -643,6 +645,7 @@ export class View {
     this.visibility?.dispose();
     this.visibility = undefined;
     this.props.clear();
+    this.fireGlows = [];
     this.scenery.length = 0;
     this.ground?.geometry.dispose();
     this.ground?.material.dispose();
@@ -938,7 +941,15 @@ export class View {
       });
       if (!p.y) pool(p.x, p.z, p.name === "barrier_concrete" ? 1.6 : .9, "#010512b8");
     };
-    for (const piece of yardClutter(g.interact, g.seed)) scan(piece);
+    const fires = stationLamps().filter(lamp => lamp.fire);
+    for (const piece of yardClutter([...g.interact, ...fires], g.seed)) scan(piece);
+    if (fires.length) {
+      for (const [i, f] of fires.entries()) scan({ name: "drum_hazard", x: f.x, z: f.z, yaw: i * 2.3 + g.seed });
+      const { fire, glows } = barrelFires(fires.map(f => ({ x: f.x, y: terrainY(g, f.x, f.z) + .8, z: f.z })));
+      this.paint.push(fire.geometry);
+      this.world.add(fire, ...glows);
+      this.fireGlows = glows;
+    }
     const fixtures = wallLamps((x,z)=>terrainY(g,x,z));
     this.paint.push(...fixtures.map(mesh => mesh.geometry));
     this.world.add(...fixtures);
@@ -1312,6 +1323,7 @@ export class View {
       else this.updateVisibility(object, box, from);
     }
     this.props.update(this.camera.position);
+    if (this.fireGlows.length) flickerFires(this.fireGlows, g.realT);
     this.fill.position.set(g.px - 10, ground + 16, g.pz - 14);
 
     const live = g.enemies.filter(e => {

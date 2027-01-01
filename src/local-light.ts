@@ -93,7 +93,7 @@ function bakeLightmap(interior: boolean) {
 }
 
 /** Sodium wall packs that stayed on after the evacuation, two per facility wall face, plus the four searchlight masts. */
-export type SiteLamp = { x: number; z: number; y: number; nx: number; nz: number; reach: number; color: readonly [number, number, number]; dead?: boolean };
+export type SiteLamp = { x: number; z: number; y: number; nx: number; nz: number; reach: number; color: readonly [number, number, number]; dead?: boolean; fire?: boolean };
 const SITE_SPAN = 136;
 const sodium = [.62, .3, .085] as const;
 const failing = [.5, .09, .035] as const;
@@ -124,6 +124,16 @@ export function stationLamps(): SiteLamp[] {
     }
   }
   for (const [x, z] of [[-9, 29], [9, 29]]) siteLamps.push({ x, z, y: 7.4, nx: 0, nz: -1, reach: 9, color: [.36, .3, .22] });
+  // Survivors left a few fires burning in drums by the walls. Where, and how many, changes with the run.
+  // Not in the gate corridor, where a drum would stand in the only lane.
+  const walls = siteLamps.filter(lamp => lamp.reach === 7.5 && !(Math.abs(lamp.x) < 6 && lamp.z > 13 && lamp.z < 25));
+  const fires = 2 + Math.floor(roll(900) * 3);
+  for (let i = 0; i < fires && walls.length; i++) {
+    const wall = walls.splice(Math.floor(roll(901 + i) * walls.length), 1)[0];
+    // Set to one side of the fixture, so its own light shaft doesn't swallow the fire.
+    const along = (roll(950 + i) < .5 ? -1 : 1) * (2.6 + roll(970 + i) * 1.8);
+    siteLamps.push({ x: wall.x + wall.nx * 1.3 + wall.nz * along, z: wall.z + wall.nz * 1.3 + wall.nx * along, y: 1.1, nx: 0, nz: 0, reach: 5.2, color: [.78, .32, .07], fire: true });
+  }
   return siteLamps;
 }
 
