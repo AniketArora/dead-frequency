@@ -27,14 +27,22 @@ The three concept frames supplied with the brief set the target: a night compoun
 | Fix the yard's day-to-night cycle at night | The brief and the references call for night. The stage clock still deepens the dark. | `atmosphere.ts` (`yard`) |
 | Show Station 07 bonewalkers as suited lab crew on the shared walker body | Removes the white skeletons from the facility and drops one model download from the yard | `outfits.ts` (`hazmat`), `assets.ts` |
 | Run the research lab on emergency power: lower ambient, sun and fill | The vats and alarm lamps carry the room | `render.ts` (`buildMap`) |
+| Mirror the lamps in wet ground with a second baked "lens" map, sampled along the reflected ray at lamp heights and smeared along the view | The probe alone can't show 74 sources. 8 texture reads give streaked sodium reflections, and low presets skip them | `local-light.ts` (`siteReflection`), `ground.ts` |
+| Additive haze cones under each lamp, faded at their silhouettes | Volumetric light at the cost of one merged draw | `wall-lamps.ts` (`shaftMaterial`) |
+| Ground from CC0 Poly Haven scans (asphalt, potholed road, cracked concrete) at real scale, each packed into colour+roughness and normal+AO+height | The old pavement was a sourceless blob texture at 18 m per tile and read as flat. Close-up scans average to grey at this camera distance, so the potholes and cracks provide the readable macro detail | `scripts/ground-pbr.sh`, `ground.ts` (`yardSurface`) |
+| Normal-mapped ground lit per pixel by the lamp-pool gradient and the operator's lamp, with glints scaled by roughness | The floor is unlit and baked, so this relief is what makes the scan read as a surface | `ground.ts` |
+| Bake a seeded variation map per run: tar tone, repair patches, pothole zones, puddle basins | One texture read instead of four noise evaluations per pixel, and no two runs share a floor | `ground.ts` (`groundVariation`) |
+| The seed also picks the dead and failing lamps, 2–4 drum fires, prop clusters, ivy and debris. The lightmaps are rebaked in place | Cosmetic variety without touching the walls, pathing or simulation | `local-light.ts` (`reseedSite`), `yard-props.ts`, `barrel-fire.ts` |
+| Photoscanned CC0 props reduced in Blender to game budgets, with quarter-resolution far LODs, instanced through `StaticProps` | Replaces the primitive blocks with real surfaces, and adds no draw calls per copy | `scripts/polyhaven-props.py`, `yard-props.ts` |
+| A drizzle that never stops, lit by the lamp pools | Rain only shows where it crosses light, as in the references | `atmosphere.ts` |
 
 ## Visual test scenarios
 
-`window.__GAME_DEBUG__` (dev builds only) loads deterministic scenes: `exploration`, `camera`, `animation`, `early`, `breach`, `horde100`, `horde250`, `horde500`, `boss`, `upgrade`, `touch`, `stress` and `lab`. All take a seed, and the default is 42. `camera(yaw, pitch)` fixes the view. `step`, `fastForward` and `benchmark` advance the actual simulation with real inputs. `inspect()` reports player, camera, animation, AI, wave, loadout, draw calls, triangles and memory.
+`window.__GAME_DEBUG__` (dev builds only) loads deterministic scenes: `exploration`, `camera`, `animation`, `early`, `breach`, `horde100`, `horde250`, `horde500`, `boss`, `upgrade`, `touch`, `stress` and `lab`. All take a seed, and the default is 42. `camera(yaw, pitch)` fixes the view. `step`, `fastForward` and `benchmark` advance the actual simulation with real inputs. `inspect()` reports player, camera, animation, AI, wave, loadout, draw calls, triangles and memory. `near(radius)` lists the meshes around the player, and `instanced()` lists every instanced draw with its live count and triangles.
 
 ```bash
 npx vite --port 5191 --strictPort            # dev server
-node scripts/visual-capture.mjs <label> [scenes]  # captures/<label>/*.png + metrics.json; VIEWPORTS=desktop,phone
+node scripts/visual-capture.mjs <label> [scenes]  # captures/<label>/*.png + metrics.json; VIEWPORTS=desktop,phone SEED=42 PLAYER=x,z
 node scripts/horde-bench.mjs 60                # 100 / 250 / 500 enemies -> captures/horde-bench.json
 ```
 
@@ -47,6 +55,8 @@ Compare labels at the same seed, yaw and viewport. `captures/` is not tracked by
 | horde100 | 100 | 1.35 | 163 | 0.70 M | 182 MB |
 | horde250 | 250 | 1.66 | 164 | 0.78 M | 210 MB |
 | horde500 | 500 | 3.73 | 164 | 0.83 M | 197 MB |
+| horde250, after props, ground and fires | 250 | 0.99 | 170 | 1.02 M | 209 MB |
+| horde500, after props, ground and fires | 500 | 2.10 | 170 | 1.07 M | 220 MB |
 
 Software rasterisation runs at about 1.4 FPS, so frame-rate figures from this machine say nothing about phones or gaming PCs. Simulation cost and draw calls are valid. Draw calls stay flat as the horde grows. The night pass added 4 draw calls and about 3 k triangles. GPU frame times still need measuring on real hardware with `scripts/frame-times.js`.
 
@@ -54,4 +64,6 @@ Software rasterisation runs at about 1.4 FPS, so frame-rate figures from this ma
 
 - **Characters.** The operator and the infected share stylized CC0 low-poly bodies. To reach realistic anatomy and tactical clothing, a new rigged character source is needed: a licensed pack, a Mixamo account, or Blender sculpts made for this project. That decision belongs to the project owner.
 - **Exterior detail.** Distant facility blocks are still simple kit geometry. Doors, roofs and signage need modelling to the same standard as the gate.
+- **Layout variety.** Walls, containers and lanes are still the same every run. Seeding them would change pathing and the simulation, which is a design decision.
+- **Ground cost on phones.** The scan surface takes about 11 texture reads before the optional relief and reflections. It needs a GPU timing on a real phone.
 - **Effects and HUD.** Muzzle and hit effects and the HUD are unchanged in this pass.
