@@ -40,7 +40,7 @@ try {
     await page.waitForFunction(() => window.__GAME_DEBUG__ && window.__df?.().ready, { timeout: 120000 });
     for (const [scene, yaws, frames] of plan) {
       const t0 = Date.now();
-      await page.evaluate((s) => window.__GAME_DEBUG__.scene(s, 42), scene);
+      await page.evaluate(([s, seed]) => window.__GAME_DEBUG__.scene(s, seed), [scene, Number(process.env.SEED ?? 42)]);
       if (frames) await page.evaluate((n) => window.__GAME_DEBUG__.step(n), frames);
       for (const [i, yaw] of yaws.entries()) {
         await page.evaluate((y) => window.__GAME_DEBUG__.camera(y, 0), yaw);

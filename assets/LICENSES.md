@@ -17,8 +17,11 @@ The [asset manifest](manifest.json) covers every model, picture and sound under 
 | `crate`, `rubble` and their two colour maps | Kenney Survival Kit and Graveyard Kit | CC0, stated by [Kenney](https://kenney.nl/support) |
 | Ground photos | [Poly Haven](https://polyhaven.com/license) | CC0, stated on the licence page |
 | `ph/*`: Station 07 drums, crates, jerrycans, generator, propane, concrete barriers, tyres, floodlights, ammo box, rubbish bags | [Poly Haven](https://polyhaven.com/models) scans listed in [`polyhaven.json`](polyhaven.json), reduced by `scripts/polyhaven-props.py` | CC0, stated on the [licence page](https://polyhaven.com/license) |
+| `textures/runtime/{asphalt,potholes,slab}-{albedo,relief}.webp` | Poly Haven [asphalt_02](https://polyhaven.com/a/asphalt_02), [road_damaged](https://polyhaven.com/a/road_damaged) and [cracked_concrete](https://polyhaven.com/a/cracked_concrete), packed by `scripts/ground-pbr.sh` | CC0, stated on the [licence page](https://polyhaven.com/license) |
 
-To rebuild the Poly Haven props, run `node scripts/polyhaven-fetch.mjs` (downloads the 1k sources into the ignored `assets/.cache`), then `blender -b -P scripts/polyhaven-props.py`. Each entry in `polyhaven.json` sets the triangle budget and texture size.
+To rebuild the Poly Haven props, run `node scripts/polyhaven-fetch.mjs` (downloads the 1k sources into the ignored `assets/.cache`), then `blender -b -P scripts/polyhaven-props.py`. Each entry in `polyhaven.json` sets the triangle budget and texture size. `scripts/ground-pbr.sh` fetches and packs the ground sets.
+
+`textures/runtime/ivy.webp` and `rain.webp` arrived in commit 62b72fc without a recorded source. Station 07 no longer uses `rain.webp`, so builds stop shipping it. `ivy.webp` still needs a source before release.
 
 The Quaternius and Kenney files came from a mirror. They carry no licence text of their own, so the pack pages are the evidence. Keep the notices for the bundled fonts (SIL Open Font License), Lucide icons (ISC) and three.js (MIT) with any release.
 

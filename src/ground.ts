@@ -6,7 +6,7 @@ import {
   smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
 } from "three/tsl";
 import { concreteMap } from "./yard-art";
-import { localLight, localReflection, probeStrength, siteLit, siteReflection } from "./local-light";
+import { localLight, localReflection, probeStrength, siteLit, sitePools, siteReflection } from "./local-light";
 import { rippleSlope } from "./puddle";
 import { bakeYardShade } from "./yard-shade";
 import { far, LOOKS } from "./atmosphere";
@@ -224,6 +224,8 @@ export type GroundLook = {
   /** Second photo, for maps that mix two surfaces. */
   cover?: THREE.Texture;
   pavement?: THREE.Texture;
+  /** Scanned asphalt and concrete: colour with roughness in alpha, and normal, occlusion and height. */
+  detail?: { asphalt: THREE.Texture; asphaltRelief: THREE.Texture; potholes: THREE.Texture; potholesRelief: THREE.Texture; slab: THREE.Texture; slabRelief: THREE.Texture; variation: THREE.Texture };
   haze: THREE.Color;
   actorShadow: Node<"float">;
 };
@@ -233,6 +235,8 @@ export const floorState = {
   rain: uniform(0),
   wetness: uniform(.24),
   yardLight: uniform(new THREE.Vector3(1,1,1)),
+  /** Moves the patching, puddles and stains for each run's seed, so no two Station 07 floors match. */
+  seed: uniform(new THREE.Vector2()),
   /** 0 to 1 as the Burn Grid floor heats up. */
   heat: uniform(0),
   /** 1 while the final boss arena is closed. */
@@ -251,7 +255,62 @@ function lampImage(x: number, height: number, z: number, width: number, spread: 
   return transverseSq.add(along.mul(along)).negate().exp();
 }
 
-const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node<"vec4">) => {
+const r0 = (xy: Node<"vec2">) => xy.length();
+
+let flat: GroundLook["detail"];
+/** Mid-grey stand-ins, for a floor built before the scans arrive. */
+function flatDetail() {
+  const one = (rgba: number[]) => {
+    const map = new THREE.DataTexture(new Uint8Array(rgba), 1, 1);
+    map.needsUpdate = true;
+    return map;
+  };
+  return flat ??= { asphalt: one([60, 60, 62, 180]), asphaltRelief: one([128, 128, 230, 220]), potholes: one([60, 60, 62, 180]), potholesRelief: one([128, 128, 230, 220]),
+    slab: one([90, 90, 90, 200]), slabRelief: one([128, 128, 230, 220]), variation: one([128, 100, 128, 0]) };
+}
+
+/** Metres covered by the variation map: the whole fenced compound and its approaches. */
+export const VARIATION_SPAN = 256;
+/**
+ * Low-frequency noise for one run, baked once so the floor shader needs a single fetch.
+ * Red: old and new tar. Green: where concrete repair patches sit. Blue: where puddles gather. Alpha: where the tar has broken up.
+ */
+export function groundVariation(seed: number) {
+  const size = 512, cell = VARIATION_SPAN / size;
+  const lattice = (ix: number, iz: number, k: number) => {
+    let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(k + seed, 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1103515245);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+  };
+  const noise = (x: number, z: number, k: number) => {
+    const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+    const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+    const a = lattice(ix, iz, k), b = lattice(ix + 1, iz, k), c = lattice(ix, iz + 1, k), e = lattice(ix + 1, iz + 1, k);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;
+  };
+  const fbm = (x: number, z: number, k: number, octaves: number) => {
+    let sum = 0, amp = .5, norm = 0;
+    for (let o = 0; o < octaves; o++) { sum += noise(x, z, k + o * 17) * amp; norm += amp; x *= 2.03; z *= 2.03; amp *= .5; }
+    return sum / norm;
+  };
+  const data = new Uint8Array(size * size * 4);
+  for (let row = 0; row < size; row++) for (let col = 0; col < size; col++) {
+    const x = (col + .5) * cell - VARIATION_SPAN / 2, z = (row + .5) * cell - VARIATION_SPAN / 2, i = (row * size + col) * 4;
+    data[i] = 255 * fbm(x / 23, z / 23, 1, 3);
+    data[i + 1] = 255 * fbm(x / 11, z / 11, 5, 3);
+    data[i + 2] = 255 * fbm(x / 7, z / 7, 9, 3);
+    data[i + 3] = 255 * fbm(x / 15, z / 15, 13, 3);
+  }
+  const map = new THREE.DataTexture(data, size, size);
+  map.name = `Station 07 floor variation ${seed}`;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
+const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node<"vec4">, lampAt: Node<"vec3">, lampColor: Node<"vec3">) => {
   const base = materialColor.rgb.toVar();
   const xy = positionWorld.xz;
   const p = xy.abs(), side = p.x.min(p.y), along = p.x.max(p.y);
@@ -268,12 +327,37 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const wear = smoothstep(.045,.19,grit).mul(.27).add(.14);
   const perimeter = smoothstep(161,173,along.add(grit.mul(5)));
   const road = smoothstep(4,4.65,side.add(grit.mul(.36))).oneMinus().mul(perimeter.oneMinus());
-  const concrete = texture(concreteMap(),xy.div(12).add(.125));
+  const concrete = texture(concreteMap(),xy.div(12).add(.125).add(floorState.seed));
   const slabs = concrete.r;
-  const asphalt = texture(look.pavement ?? map,xy.mul(vec2(.056,.05)).add(vec2(.49,.43))).rgb;
-  // Slab staining stays subtle: at night broad pale patches read as snow rather than worn concrete.
-  const pavement = asphalt.mul(1.52).add(vec3(.012,.017,.024)).mul(slabs.mul(.42).add(.52)).mul(vec3(.84,.78,.72));
-  base.assign(mix(base.mul(vec3(.78,.78,.85)),pavement,road));
+  // Scanned asphalt at its real scale, sampled twice at unrelated periods so the tile never repeats visibly.
+  const d = look.detail ?? flatDetail();
+  const seed = floorState.seed.mul(97);
+  const vary = texture(d.variation, xy.div(VARIATION_SPAN).add(.5));
+  const drift = vary.r, patchNoise = vary.g.mul(2).sub(1);
+  const ua = xy.div(3.1), ub = xy.div(4.27).add(vec2(.37,.61));
+  const swap = smoothstep(.38,.62,drift);
+  // Sound tar, and zones broken into potholes that move with each run's seed.
+  const up = xy.div(3.3).add(vec2(.19,.83));
+  const broken = smoothstep(.5,.64,vary.a.add(drift.sub(.5).mul(.2))).toVar();
+  const holes = texture(d.potholes,up);
+  const holeColor = vec4(mix(vec3(holes.rgb.dot(vec3(.3,.59,.11))), holes.rgb, .4).mul(vec3(.92,.95,1.04)).mul(1.1), holes.a);
+  const tarColor = mix(mix(texture(d.asphalt,ua), texture(d.asphalt,ub), swap), holeColor, broken);
+  const tarRelief = mix(mix(texture(d.asphaltRelief,ua), texture(d.asphaltRelief,ub), swap), texture(d.potholesRelief,up), broken);
+  const us = xy.div(3).add(seed.mul(.01));
+  const us2 = xy.div(4.1).add(vec2(.53,.29));
+  const slabColor = mix(texture(d.slab,us), texture(d.slab,us2), swap), slabRelief = mix(texture(d.slabRelief,us), texture(d.slabRelief,us2), swap);
+  // Poured concrete on the helipad, and repair patches that change from run to run.
+  const pad = smoothstep(15,13,r0(xy));
+  const patch = smoothstep(.34,.46,patchNoise.add(slabRelief.a.mul(.1))).mul(road.oneMinus()).max(pad).toVar();
+  const albedo = mix(tarColor, slabColor.mul(vec4(.82,.82,.84,1)), patch);
+  const relief = mix(tarRelief, slabRelief, patch).toVar();
+  // Old and new tar: broad tone changes, then the photo's own stones and cracks.
+  const tone = drift.mul(.34).add(.82).mul(slabs.mul(.16).add(.92));
+  // Lift the aggregate against the binder, so the stones read at night.
+  const pavement = albedo.rgb.mul(albedo.rgb.dot(vec3(.3,.59,.11)).mul(13).add(.8)).mul(tone).add(vec3(.004,.006,.009)).toVar();
+  // Everything inside the fence is paved; past it the scans only tint the old ground.
+  const paved = road.max(patch).max(smoothstep(66,58,along.add(drift.mul(6)))).toVar();
+  base.assign(mix(base.mul(vec3(.78,.78,.85)).mul(albedo.rgb.mul(1.6).add(.35)),pavement,paved));
   const r = p.length();
   base.assign(mix(pavement,base,smoothstep(8,15,r)));
   If(r.lessThan(6.6), () => {
@@ -387,23 +471,47 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const view = cameraPosition.sub(positionWorld).normalize();
   const halfVector = view.add(vec3(.363,.528,.792)).normalize();
   const wetness = floorState.wetness;
-  const wet = smoothstep(.03,.16,grit).oneMinus().mul(road).mul(wetness.mul(.57).add(.43));
+  const wet = smoothstep(.55,.9,albedo.a).oneMinus().mul(paved).mul(wetness.mul(.57).add(.43));
   const flat = smoothstep(.991,.999,normalLocal.y);
   const downhill = normalLocal.xz;
   const flow = xy.mul(vec2(5.1, 1.2)).sub(downhill.mul(time.mul(2.4)));
   const runoff = texture(look.trails!, flow.mul(.048).fract()).g.mul(.72).add(flow.x.mul(11).sin().mul(.1));
   const runoffMask = smoothstep(.22,.6,runoff).mul(flat.oneMinus()).mul(wetness).mul(road);
-  const pooling = concrete.g.add(grit.mul(.61)).add(wetness.mul(.195));
-  const puddle = smoothstep(.24,.48,pooling).mul(road).mul(flat).mul(wetness.mul(.6).add(.4));
+  // Water settles in the scan's own hollows first, then spreads with the rain.
+  const basin = vary.b;
+  const pooling = relief.a.oneMinus().mul(.55).add(basin.mul(.55)).add(concrete.g.mul(.18)).add(wetness.mul(.2));
+  const puddle = smoothstep(.64,.84,pooling).mul(paved).mul(flat).mul(wetness.mul(.6).add(.4));
   const ripples = vec2(0).toVar();
   If(floorState.rain.greaterThan(0).and(puddle.greaterThan(0)), () => {
     ripples.assign(rippleSlope(xy, floorState.rain).mul(puddle));
   });
   const gritSlope = texture(map,xy.mul(.79)).rg.sub(.12).mul(.18);
-  const waterNormal = vec3(ripples.x.add(gritSlope.x), 1, ripples.y.add(gritSlope.y)).normalize();
+  // The scan's normal, flattened under standing water.
+  const bump = relief.rg.mul(2).sub(1).mul(vec2(1,-1)).mul(puddle.mul(.9).oneMinus());
+  const waterNormal = vec3(ripples.x.add(gritSlope.x.mul(.3)).add(bump.x), 1, ripples.y.add(gritSlope.y.mul(.3)).add(bump.y)).normalize();
+  const surfaceNormal = vec3(bump.x.mul(2.4), 1, bump.y.mul(2.4)).normalize();
+  // Relief: stones and cracks face towards or away from the nearest lamp pool, and the operator's lamp.
+  If(siteLit.greaterThan(0), () => {
+    const here = sitePools(xy).dot(vec3(.3,.59,.11));
+    const slope = vec2(sitePools(xy.add(vec2(.7,0))).dot(vec3(.3,.59,.11)).sub(here), sitePools(xy.add(vec2(0,.7))).dot(vec3(.3,.59,.11)).sub(here));
+    const towards = slope.div(slope.length().max(.004)).mul(smoothstep(.0,.05,slope.length()));
+    base.mulAssign(surfaceNormal.xz.dot(towards).mul(here.min(1).mul(1.4).add(.25)).add(1).clamp(.55,1.6));
+  });
+  const moonFacing = surfaceNormal.dot(vec3(-.34,.86,-.38)).sub(.86).mul(2.2).add(1);
+  // Occlusion and depth: cracks and pothole floors sit in their own shadow.
+  base.mulAssign(moonFacing.clamp(.6,1.4).mul(relief.b.mul(.6).add(.4)).mul(smoothstep(.05,.6,relief.a).mul(.45).add(.55)));
+  // The operator's lamp rakes the surface around them: relief in the diffuse, and wet glints off every stone.
+  const toLamp = lampAt.sub(positionWorld), lampDistance = toLamp.length();
+  const L = toLamp.div(lampDistance);
+  const near = smoothstep(16, 4, lampDistance);
+  base.mulAssign(mix(float(1), surfaceNormal.dot(L).div(L.y.max(.25)).clamp(.35,1.9), near.mul(.85)));
+  const eye = cameraPosition.sub(positionWorld).normalize();
+  const gloss = albedo.a.oneMinus().mul(.7).add(wetness.mul(.3)).add(puddle.mul(.5)).saturate();
+  const lampGlint = surfaceNormal.dot(L.add(eye).normalize()).max(0).pow(gloss.mul(90).add(12)).mul(gloss.mul(gloss)).mul(near);
+  const lampSpecular = lampColor.mul(lampGlint).mul(.055).toVar();
   const glint = halfVector.dot(waterNormal).max(0).pow(96).mul(wet).add(halfVector.dot(normalLocal).max(0).pow(62).mul(runoffMask).mul(.46));
   const grazing = view.y.clamp(0,1).oneMinus().pow(3);
-  base.mulAssign(puddle.mul(.41).add(runoffMask.mul(.24)).oneMinus());
+  base.mulAssign(puddle.mul(.3).add(runoffMask.mul(.2)).oneMinus());
   base.addAssign(vec3(.026,.04,.075).mul(grazing).mul(puddle));
   base.addAssign(vec3(.55,.35,.21).mul(glint).mul(puddle.add(.25)));
   const specular = vec3(0).toVar();
@@ -413,20 +521,22 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
     const blur = mix(.4, 3.2, grit.mul(4).add(ripples.length().mul(6)).saturate());
     specular.addAssign(siteReflection(waterNormal, blur).mul(standing).mul(grazing.mul(1.6).add(.35)).mul(wetness.add(.5)));
   });
-  If(probeStrength.greaterThan(0).and(puddle.greaterThan(0)).and(checkpoint.lessThan(24)), () => {
+  If(probeStrength.greaterThan(0).and(puddle.add(wet).greaterThan(0)).and(checkpoint.lessThan(24)), () => {
     const region = smoothstep(13, 24, checkpoint).oneMinus();
     const probe = localReflection(false, waterNormal, mix(1.3, 3.8, grit.mul(5).saturate()));
-    specular.addAssign(probe.mul(region).mul(puddle).mul(grazing.mul(.35).add(.055)));
+    // A film of water over all the wet tar reflects too, just blurrier than the puddles.
+    specular.addAssign(probe.mul(region).mul(puddle.add(wet.mul(.5)).saturate()).mul(grazing.mul(.35).add(.055)));
     const broken = texture(brushMap(),xy.mul(vec2(.21,.65))).r;
     const fragments = broken.add(gritSlope.x.mul(8)).add(ripples.x.mul(2))
       .add(texture(map,xy.mul(vec2(.73,1.54))).g.sub(.13).mul(1.4));
-    const sheenMask = smoothstep(.49,.81,fragments).mul(puddle.mul(.81).add(.19));
+    const sheenMask = smoothstep(.49,.81,fragments).mul(puddle.mul(.81).add(wet.mul(.35)).add(.12));
     const lamps = lampImage(-4.68,6.51,10.71,.37,3.8).add(lampImage(4.68,6.51,10.71,.37,3.8));
     const cold = lampImage(-4.3,3.6,16.4,.78,3.7).add(lampImage(4.3,3.6,16.4,.78,3.7));
     specular.addAssign(vec3(.07,.17,.39).mul(cold).mul(sheenMask).mul(region));
     specular.addAssign(vec3(2.4,.79,.24).mul(lamps).mul(sheenMask).mul(wetness.add(.36)).mul(region));
   });
   base.mulAssign(grain.mul(1.75).add(.78).clamp(.76,1.48));
+  specular.addAssign(lampSpecular);
   return { base, specular };
 };
 
@@ -568,7 +678,7 @@ export function groundMaterial(map: string, crypt: boolean, photo: THREE.Texture
       const shadow = splat.b.mul(floorState.rain.mul(.66).oneMinus());
       // Moonlight casts only faint shadows, so the old daylight shadow splat barely shows at night.
       const shade=mix(vec3(.5,.53,.58),vec3(.42,.47,.56),shadow);
-      const surface = yardSurface(photo, ink, look, splat);
+      const surface = yardSurface(photo, ink, look, splat, spot, lampLight as unknown as Node<"vec3">);
       lit.assign(mix(surface.base,ink,stamp.a).mul(lighting).mul(shade));
       highlights.assign(surface.specular);
     }

@@ -7,11 +7,14 @@ export const CORE = ["trooper", "zombie", "relay"];
 /** Photoscanned CC0 clutter from Poly Haven for Station 07, made by scripts/polyhaven-props.py. */
 export const YARD_PROPS = ["drum_hazard", "drum_blue", "crate_military", "jerrycan", "generator", "propane", "barrier_concrete", "tyre", "floodlight", "ammo_box", "trashbag"].map(name => `ph/${name}`);
 
+/** Scanned CC0 Poly Haven ground sets for Station 07, packed by scripts/ground-pbr.sh. */
+export const GROUND_SCANS = ["asphalt-albedo", "asphalt-relief", "potholes-albedo", "potholes-relief", "slab-albedo", "slab-relief"];
+
 /** What each map adds. Nothing outside these lists is ever downloaded, or copied into a build. */
 export const KIT: Record<MapId, { models: string[]; ground: string[] }> = {
   yard: {
     models: ["zribcage", "ghost", "yard_barricade", "crate", "barrel", ...YARD_PROPS],
-    ground: ["asphalt", "yard", "ivy", "rain"],
+    ground: ["asphalt", "yard", "ivy", ...GROUND_SCANS],
   },
   dune: {
     models: ["mummy", "scorpion", "ghost", "dune_sandbag", "dune_barrier", "dune_cactus", "dune_aqueduct", "rubble", "watertower"],
@@ -31,7 +34,7 @@ const PACKED = new Set(["trooper", "zombie", "zribcage", "scorpion", "relay"]);
 
 export const modelFile = (name: string) =>
   `/models/${PACKED.has(name) || /^(yard|dune|fog)_/.test(name) ? "runtime/" : ""}${name}.glb`;
-export const compressedGround = (name: string) => name !== "ivy" && name !== "rain";
+export const compressedGround = (name: string) => name !== "ivy" && !GROUND_SCANS.includes(name);
 export const groundFile = (name: string) => `/textures/runtime/${name}.webp`;
 /** A shorter triangle list for walkers in the distance. */
 export const DISTANT_WALKER = "/models/runtime/zombie-lod.bin";

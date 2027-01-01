@@ -3662,6 +3662,20 @@
     "bytes": 1058972
   },
   {
+    "file": "textures/runtime/asphalt-albedo.webp",
+    "shipped": true,
+    "source": "Poly Haven CC0 asphalt_02, road_damaged and cracked_concrete, packed by scripts/ground-pbr.sh",
+    "sha256": "4fb3dbafdc43b5eb05225f2ffe3130be723c581951b641fcae07b7932e22ebec",
+    "bytes": 1145380
+  },
+  {
+    "file": "textures/runtime/asphalt-relief.webp",
+    "shipped": true,
+    "source": "Poly Haven CC0 asphalt_02, road_damaged and cracked_concrete, packed by scripts/ground-pbr.sh",
+    "sha256": "9832eb241cd4ea98f7df8e139275543e67a931bdc9dc6cc26b841e8dba3eea07",
+    "bytes": 733022
+  },
+  {
     "file": "textures/runtime/asphalt.webp",
     "shipped": true,
     "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_02/asphalt_02_diff_1k.jpg",
@@ -3690,11 +3704,39 @@
     "bytes": 739020
   },
   {
-    "file": "textures/runtime/rain.webp",
+    "file": "textures/runtime/potholes-albedo.webp",
     "shipped": true,
+    "source": "Poly Haven CC0 asphalt_02, road_damaged and cracked_concrete, packed by scripts/ground-pbr.sh",
+    "sha256": "f19f624bbe3b059cafac10e7aba5c87ab59a329507e840e734e12d38dc4c53ca",
+    "bytes": 827138
+  },
+  {
+    "file": "textures/runtime/potholes-relief.webp",
+    "shipped": true,
+    "source": "Poly Haven CC0 asphalt_02, road_damaged and cracked_concrete, packed by scripts/ground-pbr.sh",
+    "sha256": "b40a3f5dc97dcc413692f22b935785c1fafabdabc92b30d8a26e91c254807e84",
+    "bytes": 565670
+  },
+  {
+    "file": "textures/runtime/rain.webp",
+    "shipped": false,
     "source": "unresolved",
     "sha256": "e7cdc64711c621636097e4384d39874014e784e5a0bfba458d2db27f042942dc",
     "bytes": 374532
+  },
+  {
+    "file": "textures/runtime/slab-albedo.webp",
+    "shipped": true,
+    "source": "Poly Haven CC0 asphalt_02, road_damaged and cracked_concrete, packed by scripts/ground-pbr.sh",
+    "sha256": "5004d3bd2bf856965f1fdbc2d03d0237013b24c5ab977850ab285af3b46e551a",
+    "bytes": 821920
+  },
+  {
+    "file": "textures/runtime/slab-relief.webp",
+    "shipped": true,
+    "source": "Poly Haven CC0 asphalt_02, road_damaged and cracked_concrete, packed by scripts/ground-pbr.sh",
+    "sha256": "247ff36e8a39a7c1129d97afbb71e37a3bb4c0f229ffab6487429bf3bf858777",
+    "bytes": 490260
   },
   {
     "file": "textures/runtime/yard.webp",

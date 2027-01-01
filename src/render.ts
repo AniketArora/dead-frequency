@@ -19,7 +19,7 @@ import { supplyBatches, supplyCase } from "./supplies";
 import { BUILT, walker, wraith } from "./bodies";
 import { Armory } from "./armory";
 import { ACTOR_SHADOW_LAYER, MAX_ACTOR_SHADOWS, AnimatedCrowd, HUMANOID, swingPose, type Swing } from "./crowd";
-import { bodyOf, compressedGround, CORE, DISTANT_WALKER, GAITS, groundFile, isGhost, KIT, modelFile, VARIANTS, wraithLight } from "./assets";
+import { bodyOf, compressedGround, CORE, GROUND_SCANS, DISTANT_WALKER, GAITS, groundFile, isGhost, KIT, modelFile, VARIANTS, wraithLight } from "./assets";
 import { bossLook, BossRigs, expectedLooks } from "./bosses";
 import { Falls, remainsOf, risen, skinTint, stature } from "./enemies";
 import { outfitOf } from "./outfits";
@@ -31,7 +31,7 @@ import { Visibility } from "./visibility";
 import { SpatialPipeline, FrameTimer } from "./upscale";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { NativeAA, Smaa, TemporalUpscale } from "./antialiasing";
-import { floorBounce, localReflection, probeStrength, siteLit, actorPools } from "./local-light";
+import { floorBounce, localReflection, probeStrength, siteLit, actorPools, reseedSite } from "./local-light";
 import { AdaptiveResolution, pixelRatio } from "./resolution";
 import { graphics } from "./graphics";
 import { checkpointPuddle } from "./puddle";
@@ -40,7 +40,7 @@ import { Zones } from "./zones";
 import { arenaRadius, stations, reactorFootprint, blocks, blocksFor, trees, type Block } from "./sim/yard";
 import { Atmosphere, LOOKS } from "./atmosphere";
 import { ChaseCamera } from "./camera";
-import { floorRadius, floorState, groundMaterial, GroundMesh, Marks, marksSpan, trailMap } from "./ground";
+import { floorRadius, floorState, groundMaterial, groundVariation, GroundMesh, Marks, marksSpan, trailMap } from "./ground";
 import { frogMesh, landmark, setUsed, Signals, stir } from "./landmarks";
 import { StaticProps } from "./static-props";
 import { CONIFER_HEIGHT, conifer, GroundCover, lampPost, lamps, setPiece, vaultWalls, wires } from "./scenery";
@@ -462,7 +462,8 @@ export class View {
     }
     map ??= await new THREE.TextureLoader().loadAsync(file);
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.colorSpace = THREE.SRGBColorSpace;
+    // Normals, occlusion and height are data, not colour.
+    map.colorSpace = name.endsWith("-relief") ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     map.anisotropy = this.groundAnisotropy();
     this.groundMaps[name] = map;
   }
@@ -638,6 +639,7 @@ export class View {
     this.fill.position.set(g.px - 10, floorY + 16, g.pz - 14);
     this.resetRunVisuals(g);
     siteLit.value = !g.inVault && g.map === "yard" ? 1 : 0;
+    if (g.map === "yard") reseedSite(g.seed);
     this.visibility?.dispose();
     this.visibility = undefined;
     this.props.clear();
@@ -689,6 +691,13 @@ export class View {
     const trails = !g.inVault ? trailMap(g.map, g.seed, posts) : undefined;
     this.paint.push(stamp, ...trails ? [trails] : []);
     const photo = this.groundMaps[g.map === "yard" ? "asphalt" : g.map] ?? null;
+    const scans = this.groundMaps;
+    const detail = g.map === "yard" && GROUND_SCANS.every(name => scans[name])
+      ? { asphalt: scans["asphalt-albedo"], asphaltRelief: scans["asphalt-relief"], potholes: scans["potholes-albedo"], potholesRelief: scans["potholes-relief"],
+        slab: scans["slab-albedo"], slabRelief: scans["slab-relief"], variation: groundVariation(g.seed) }
+      : undefined;
+    floorState.seed.value.set((g.seed * .6180339) % 1, (g.seed * .4142135) % 1);
+    if (detail) this.paint.push(detail.variation);
     const shadowMap = shadow(this.sun);
     const outerMap = shadow(this.outerSun);
     const center = uniform(this.sun.target.position);
@@ -706,7 +715,7 @@ export class View {
       return factor;
     })();
     this.ground = new THREE.Mesh(floor.geometry, groundMaterial(g.map, g.inVault, photo,
-      { lamp: this.lamp, marks: stamp, trails, cover: this.groundMaps.yard, pavement: this.groundMaps.rain, haze: new THREE.Color(look.haze), actorShadow }));
+      { lamp: this.lamp, marks: stamp, trails, cover: this.groundMaps.yard, haze: new THREE.Color(look.haze), actorShadow, detail }));
     this.ground.material.addEventListener("dispose", () => { shadowMap.dispose(); outerMap.dispose(); });
     this.ground.userData.camSkip = true;
     // Let opaque scenery occlude the expensive terrain shader before drawing the sky.
@@ -923,11 +932,11 @@ export class View {
       });
       if (!p.y) pool(p.x, p.z, p.name === "barrier_concrete" ? 1.6 : .9, "#010512b8");
     };
-    for (const piece of yardClutter(g.interact)) scan(piece);
+    for (const piece of yardClutter(g.interact, g.seed)) scan(piece);
     const fixtures = wallLamps((x,z)=>terrainY(g,x,z));
     this.paint.push(...fixtures.map(mesh => mesh.geometry));
     this.world.add(...fixtures);
-    const debris=apronDebris((x,z)=>terrainY(g,x,z),c);
+    const debris=apronDebris((x,z)=>terrainY(g,x,z),c,g.seed);
     this.world.add(debris);
     this.paint.push(debris.geometry);
     const core=reactorFootprint;
@@ -938,7 +947,7 @@ export class View {
     this.dish.position.set(11,terrainY(g,11,124),124);
     this.world.add(this.dish, this.puddle, ...containment());
     if (this.groundMaps.ivy) {
-      const growth = reclamation((x,z)=>terrainY(g,x,z), this.groundMaps.ivy);
+      const growth = reclamation((x,z)=>terrainY(g,x,z), this.groundMaps.ivy, g.seed);
       this.paint.push(growth.geometry);
       this.world.add(growth);
     }

@@ -7,6 +7,7 @@ const made=[
   [/^models\/(runtime\/)?(yard|dune|fog)_/,"project: scripts/make_map_kits.py"],
   [/^models\/(runtime\/)?relay\.glb$/,"project: scripts/make_relay.py"],
   [/^models\/colt_/,"project: scripts/make_colt_props.py"],
+  [/^textures\/runtime\/(asphalt|potholes|slab)-(albedo|relief)\.webp$/,"Poly Haven CC0 asphalt_02, road_damaged and cracked_concrete, packed by scripts/ground-pbr.sh"],
   [/^models\/ph\//,"Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py"],
   [/zombie-lod\.bin$/,"project: scripts/optimize-models.mjs, a shorter triangle list for zombie.glb"],
   [/^portraits\//,"project: scripts/portraits.mjs, pictures of the game's own models"],

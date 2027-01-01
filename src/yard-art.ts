@@ -184,8 +184,8 @@ export function roadFinish(c:CanvasRenderingContext2D) {
 const rubble = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
 
 /** Broken spall, glazing and spent brass in the fighting lanes. */
-export function apronDebris(height:(x:number,z:number)=>number, marks:CanvasRenderingContext2D) {
-  const rand=mulberry32(7705);
+export function apronDebris(height:(x:number,z:number)=>number, marks:CanvasRenderingContext2D, seed=0) {
+  const rand=mulberry32(7705+seed*53);
   const position:number[]=[], colors:number[]=[];
   const point=new THREE.Vector3(), tint=new THREE.Color();
   const chip=new THREE.DodecahedronGeometry(1);

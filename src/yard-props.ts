@@ -45,8 +45,8 @@ const CLUSTERS: Cluster[] = [
 function xz([x, z]: [number, number]) { return { x, z }; }
 
 /** Clutter against the Station 07 walls: where it can't block a lane, but still catches the lamp pools. */
-export function yardClutter(avoid: { x: number; z: number }[]): Piece[] {
-  const random = mulberry32(7007), pieces: Piece[] = [];
+export function yardClutter(avoid: { x: number; z: number }[], seed: number): Piece[] {
+  const random = mulberry32(7007 + seed * 7919), pieces: Piece[] = [];
   for (const b of blocksFor("yard")) {
     if (b.kind !== "wall" || Math.max(Math.abs(b.x), Math.abs(b.z)) > 62) continue;
     if (Math.abs(b.z - 12) < 1 && Math.abs(b.x) < 16) continue;

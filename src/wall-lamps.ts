@@ -57,6 +57,11 @@ export function wallLamps(height: (x: number, z: number) => number) {
     const lens = new THREE.BoxGeometry(.44, .05, .26).translate(0, -.06, .19);
     const bracket = new THREE.BoxGeometry(.08, .34, .08).translate(0, .24, .04);
     housings.push(colour(hood.applyMatrix4(place), [.09, .095, .09]), colour(bracket.applyMatrix4(place), [.07, .07, .07]));
+    if (lamp.dead) {
+      // A dead fixture: cracked dark glass, no glow and no beam.
+      housings.push(colour(lens.applyMatrix4(place), [.05, .05, .045]));
+      continue;
+    }
     lenses.push(colour(lens.applyMatrix4(place), red ? [3.2, .5, .2] : [3.4, 1.9, .75]));
     const glow = new THREE.PlaneGeometry(red ? 1.4 : 2.1, red ? 1.4 : 1.7).rotateX(-.35).translate(0, -.2, .42);
     halos.push(colour(glow.applyMatrix4(place), red ? [.75, .1, .04] : [.9, .5, .2]));

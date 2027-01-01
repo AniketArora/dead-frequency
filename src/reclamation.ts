@@ -7,9 +7,9 @@ const foliage = new THREE.MeshBasicMaterial({
   vertexColors: true, side: THREE.DoubleSide, alphaTest: .24,
 });
 
-export function reclamation(height: (x: number, z: number) => number, atlas: THREE.Texture) {
+export function reclamation(height: (x: number, z: number) => number, atlas: THREE.Texture, seed = 0) {
   foliage.map = atlas;
-  const random = mulberry32(4707);
+  const random = mulberry32(4707 + seed * 131);
   const positions: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = [];
 
   // Crossed grass cards and wall-aligned vines share a draw call. Fade the roots into the soil.
