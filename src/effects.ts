@@ -118,7 +118,8 @@ class Dust {
 
   clear() {
     this.busy = 0;
-    this.strength.fill(0);
+    this.age.fill(1);
+    this.at.array.fill(0);
     this.sprites.visible = false;
   }
 
@@ -138,7 +139,13 @@ class Dust {
     this.sprites.visible = (this.busy -= dt) > 0;
     if (!this.sprites.visible) return;
     for (let i = 0; i < this.capacity; i++) {
+      if (this.age[i] >= 1) continue;
       const age = this.age[i] = Math.min(1, this.age[i] + dt / .55), j = i * 3;
+      // Transparent quads still run the fragment shader. Collapse expired puffs.
+      if (age === 1) {
+        this.at.setW(i, 0);
+        continue;
+      }
       this.paint.setW(i, this.strength[i] * (1 - age) ** 1.2);
       this.at.setXYZW(i, this.at.getX(i) + this.drift[j] * dt, this.at.getY(i) + this.drift[j + 1] * dt,
         this.at.getZ(i) + this.drift[j + 2] * dt, this.at.getW(i) + dt * 2.1);

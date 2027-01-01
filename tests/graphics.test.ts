@@ -3,6 +3,14 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { graphics, graphicsControls, graphicsKeys, graphicsPreset, presets, setGraphicsControl, setGraphicsPreset } from "../src/graphics.ts";
 
+test("fresh settings use adaptive resolution without full-screen effects", () => {
+  assert.equal(graphicsPreset(), "auto");
+  assert.equal(graphics.resolution, "adaptive");
+  assert.equal(graphics.aa, "off");
+  assert.equal(graphics.bloom, "off");
+  assert.equal(graphics.reflections, "off");
+});
+
 test("presets round trip and custom upscalers survive invalid settings", () => {
   for (const [key, values] of Object.entries(presets)) {
     setGraphicsPreset(key);

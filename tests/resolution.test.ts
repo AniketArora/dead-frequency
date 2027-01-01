@@ -37,3 +37,28 @@ test("adaptive rendering responds to GPU pressure when presentation still looks 
   for (let i=0; i<152; i++) scale.sample(16, false, 12);
   assert.ok(scale.scale > .85);
 });
+
+test("sustained severe stalls go directly to the minimum buffer size", () => {
+  for (const economy of [false, true]) {
+    const adaptive = new AdaptiveResolution();
+    let changes = 0;
+    for (let i = 0; i < 32; i++) if (adaptive.sample(85, economy)) changes++;
+    assert.equal(changes, 1);
+    assert.equal(adaptive.scale, economy ? .72 : .62);
+  }
+});
+
+test("a failed resolution increase delays the next attempt", () => {
+  const adaptive = new AdaptiveResolution();
+  const run = (frames: number, ms: number) => {
+    for (let i = 0; i < frames; i++) adaptive.sample(ms, false);
+  };
+  run(8, 60);
+  run(152, 16);
+  assert.ok(adaptive.scale > .62);
+  run(8, 33);
+  run(152, 16);
+  assert.equal(adaptive.scale, .62);
+  run(152, 16);
+  assert.ok(adaptive.scale > .62);
+});

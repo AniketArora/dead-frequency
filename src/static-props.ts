@@ -27,7 +27,7 @@ export class StaticProps {
     }
   }
 
-  update(camera?: THREE.Vector3) {
+  update(camera?: THREE.Vector3, lean = false) {
     for (const { mesh, sources, ids, distant } of this.batches) {
       let count = 0, changed = false;
       for (const source of sources) {
@@ -38,7 +38,7 @@ export class StaticProps {
         }
         source.layers.disable(0);
         if (source.userData.distant && camera) {
-          const threshold = source.userData.far ? 44 : 50;
+          const threshold = (lean ? 32 : 50) - (source.userData.far ? 6 : 0);
           source.userData.far = source.position.distanceToSquared(camera) > threshold ** 2;
           if (distant !== source.userData.far) continue;
         } else if (distant) continue;

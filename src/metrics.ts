@@ -68,6 +68,9 @@ export function measure(
     overlay.textContent =
       Math.round((1000 * count) / total) +
       " FPS · " +
+      view.renderer.backendLabel +
+      (view.gpuMilliseconds > 0 ? " · GPU " + view.gpuMilliseconds.toFixed(1) + " ms" : "") +
+      " · " + view.renderer.domElement.width + "×" + view.renderer.domElement.height + " · " +
       game.enemies.length +
       " enemies · " +
       view.renderer.info.render.drawCalls +

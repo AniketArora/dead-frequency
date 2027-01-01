@@ -893,7 +893,7 @@ async function tuneIn(run: GameState, partial: boolean, again: (partial?: boolea
     if (!current()) return false;
     const renderer = await startEngine();
     if (!current()) return false;
-    await renderer.prepare(map, partial, current, run, "launch");
+    await renderer.prepare(map, partial, current, run);
     return current();
   } catch {
     if (!current()) return false;

@@ -68,3 +68,22 @@ test("a tree switches batches only after crossing the near and far thresholds", 
   assert.deepEqual(counts(43), [1,1]);
   props.clear();
 });
+
+test("under load, props switch to distant geometry sooner and can recover", () => {
+  const props = new StaticProps(), world = new THREE.Group();
+  const geometry = new THREE.BoxGeometry(), far = new THREE.ConeGeometry(), material = new THREE.MeshBasicMaterial();
+  for (const x of [18, 38]) {
+    const source = props.add(new THREE.Mesh(geometry, material));
+    source.position.x = x;
+    source.userData.distant = far;
+  }
+  props.build(world);
+  const counts = (lean: boolean) => {
+    props.update(new THREE.Vector3(), lean);
+    return world.children.map(mesh => (mesh as THREE.InstancedMesh).count);
+  };
+  assert.deepEqual(counts(false), [2, 0]);
+  assert.deepEqual(counts(true), [1, 1]);
+  assert.deepEqual(counts(false), [2, 0]);
+  props.clear();
+});

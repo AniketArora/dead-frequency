@@ -56,10 +56,16 @@ export class FrameTimer {
   private pending = false;
   private frames = 0;
   private supported = true;
+  private generation = 0;
   ms = 0;
 
   constructor(renderer: WebGPURenderer) {
     this.timer = new GPUTimer(renderer);
+  }
+
+  reset() {
+    this.generation++;
+    this.ms = 0;
   }
 
   begin() {
@@ -70,8 +76,10 @@ export class FrameTimer {
 
   end() {
     this.pending = true;
+    const generation = this.generation;
     this.timer.end().then(result => {
-      if (!result) this.supported = false;
+      if (this.generation !== generation) return;
+      if (!result) { this.supported = false; this.ms = 0; }
       else if (result.delta > 0) this.ms = result.delta;
     }).catch(() => { this.supported = false; this.ms = 0; }).finally(() => { this.pending = false; });
   }

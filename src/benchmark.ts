@@ -76,7 +76,7 @@ export async function benchmark(view: View, hud: HTMLElement) {
           cpu += performance.now() - start;
           elapsed += now - last;
         } else warm += now - last;
-        view.sync(g);
+        view.sync(g, now - last);
         last = now;
         if (times.length >= 5 && elapsed >= 5000) break;
       }

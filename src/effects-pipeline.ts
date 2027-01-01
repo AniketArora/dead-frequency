@@ -7,7 +7,7 @@ import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { smaa } from "three/addons/tsl/display/SMAANode.js";
 
-export type EffectsOptions = { bloom: boolean; reflections: boolean; occlusion: boolean; aa: "smaa" | "fxaa" };
+export type EffectsOptions = { bloom: boolean; reflections: boolean; occlusion: boolean; aa: "off" | "smaa" | "fxaa" };
 
 /**
  * The full-quality frame: screen-space reflections on wet ground, ambient occlusion, a restrained bloom on
@@ -55,6 +55,10 @@ export class EffectsPipeline {
       this.resources.push(glow);
     }
     const graded = options.occlusion ? lit.mul(mix(vec3(.95, 1, 1.04), vec3(1.04, 1, .96), luminance(lit).smoothstep(.06, .68))) : lit;
+    if (options.aa === "off") {
+      this.pipeline = new RenderPipeline(renderer, vec4(graded, color.a));
+      return;
+    }
     // Antialiasing samples its input, so the tone-mapped frame goes through a texture first.
     const display = rtt(renderOutput(vec4(graded, color.a)), null, null, { depthBuffer: false });
     this.resources.push(display);

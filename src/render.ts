@@ -53,7 +53,8 @@ import * as THREE from "three";
 import { getConsoleFunction, setConsoleFunction } from "three";
 import { watchGpuErrors } from "./gpu-errors";
 import { reportError } from "./metrics";
-import { WebGPURenderer, type MeshBasicNodeMaterial, type Node } from "three/webgpu";
+import { GameRenderer } from "./game-renderer";
+import { type MeshBasicNodeMaterial, type Node } from "three/webgpu";
 import { Fn, If, float, materialColor, normalWorld, positionGeometry, positionWorld, texture, vec2, shadow, smoothstep, uniform } from "three/tsl";
 import { edgeLight, glow, halo, HitEffects, radioMast, showThrough } from "./effects";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -162,7 +163,7 @@ function magnetFlight(p: Pickup, g: GameState): { lift: number; up: number; spin
 const variant = (map: MapId, run?: GameState) => map === "yard" && run && !run.plan ? "yard authored" : map;
 
 export class View {
-  renderer: WebGPURenderer;
+  renderer: GameRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(52, 1, 0.12, 260);
   player: THREE.Group;
@@ -295,7 +296,7 @@ export class View {
   constructor(canvas: HTMLCanvasElement) {
     const params = new URLSearchParams(location.search);
     this.aa = params.get("aa");
-    this.renderer = new WebGPURenderer({ canvas, forceWebGL: params.get("renderer") === "webgl", powerPreference: "high-performance" });
+    this.renderer = new GameRenderer(canvas, params.get("renderer"));
     // Each kind of GPU failure is reported once, as the opt-in "graphics" error code.
     watchGpuErrors(this.renderer, { get: getConsoleFunction, set: setConsoleFunction }, () => reportError("graphics"));
     this.gpuTimer = new FrameTimer(this.renderer);
@@ -390,21 +391,20 @@ export class View {
     return kit;
   }
 
-  async prepare(map: MapId, partial = false, current = () => true, run?: GameState, mode: "launch" | "rehearsal" = "rehearsal"): Promise<void> {
+  async prepare(map: MapId, partial = false, current = () => true, run?: GameState): Promise<void> {
     await this.preload(map, partial);
     const job = this.rehearsals.then(async () => {
       if (!current() || this.live || this.rehearsed.has(variant(map, run))) return;
-      const openingOnly = mode === "launch" && !!run && "isWebGLBackend" in this.renderer.backend;
-      if (!openingOnly) this.mountOperator();
+      this.mountOperator();
       await this.prepareBodies(map,current);
-      await this.rehearse(map,current,run,openingOnly);
+      await this.rehearse(map,current,run);
     });
     this.rehearsals = job.catch(() => {});
     await job;
   }
 
   /** Compile combat materials without submitting a throwaway frame to the GPU. */
-  private async rehearse(map: MapId, current: () => boolean, run: GameState | undefined, openingOnly: boolean): Promise<void> {
+  private async rehearse(map: MapId, current: () => boolean, run: GameState | undefined): Promise<void> {
     if (!current() || this.live || this.rehearsed.has(variant(map, run))) return;
     this.rehearsing++;
     try {
@@ -415,15 +415,6 @@ export class View {
         await pause(0);
         if (!current()) return;
         if (map !== "fog") chart(map, girth, FINAL_RING);
-      }
-      // On WebGL the first draw already compiles the visible materials. Leave the
-      // synthetic boss, weapon and vault scenes out of the launch path.
-      if (openingOnly && run) {
-        this.built = .5;
-        this.buildMap(run);
-        this.preparedMap = run;
-        await pause(0);
-        return;
       }
       // Rehearse on the destination's seed, so the throwaway run lays out the same cover and the charts above stay valid.
       const scenes = rehearsal(map, this.operatorId, run?.seed);
@@ -555,7 +546,8 @@ export class View {
   }
 
   private groundAnisotropy() {
-    if (graphics.resolution === "adaptive" && this.adaptive.scale <= .62) return 1;
+    // Keep the sampler stable across scale changes to avoid reuploading every terrain scan.
+    if (graphics.aa === "off" && graphics.resolution === "adaptive") return 2;
     if (preferences.economy || graphics.resolution === "reduced") return 2;
     return graphics.resolution === "full" ? 8 : 4;
   }
@@ -656,6 +648,7 @@ export class View {
     const h = window.innerHeight;
     const ratio = pixelRatio(w, h, window.devicePixelRatio, graphics.resolution, this.adaptive.scale,
       preferences.economy, ["temporal","fsr"].includes(this.antialiasMode()));
+    this.gpuTimer.reset();
     this.renderer.setDrawingBufferSize(w, h, ratio);
     const anisotropy = this.groundAnisotropy();
     for (const map of Object.values(this.groundMaps)) {
@@ -1394,14 +1387,16 @@ export class View {
 
   private effectsPipeline(mode: typeof graphics.aa) {
     // Bloom, screen-space reflections and AO share one pipeline. Temporal and FSR keep their own paths.
-    const fx: EffectsOptions | null = preferences.economy || mode === "temporal" || mode === "fsr" ? null : {
+    const enabled = !preferences.economy && mode !== "temporal" && mode !== "fsr" &&
+      (graphics.bloom === "subtle" || graphics.reflections === "ssr");
+    const fx: EffectsOptions | null = enabled ? {
       bloom: graphics.bloom === "subtle", reflections: graphics.reflections === "ssr", occlusion: mode === "cinematic",
-      aa: mode === "smaa" || mode === "adaptive" || mode === "native" ? "smaa" : "fxaa",
-    };
+      aa: mode === "off" ? "off" : mode === "smaa" || mode === "adaptive" || mode === "native" ? "smaa" : "fxaa",
+    } : null;
     // Adaptive resolution that has had to drop this far is a device that cannot afford the extra passes either.
     // The pipeline is kept rather than rebuilt, so a scale hovering at the line does not recompile it.
     const shed = mode === "adaptive" && this.renderScale() <= .86;
-    if (fx && (fx.bloom || fx.reflections) && !shed) {
+    if (fx && !shed) {
       const key = JSON.stringify(fx);
       if (this.post?.key !== key) {
         this.post?.dispose();
@@ -1584,7 +1579,8 @@ export class View {
       if (mask && !mask[i] && !object.userData.wall) object.visible = false;
       else this.updateVisibility(object, box, from);
     }
-    this.props.update(this.camera.position);
+    const lean = preferences.economy || graphics.resolution === "reduced" || this.renderScale() <= .86;
+    this.props.update(this.camera.position, lean);
     if (this.fireGlows.length) flickerFires(this.fireGlows, g.realT);
     this.fill.position.set(g.px - 10, ground + 16, g.pz - 14);
 
@@ -1627,9 +1623,9 @@ export class View {
     const normal = new THREE.Vector3();
     const slope = (x: number, z: number) => normal.set(terrainY(g,x-.5,z)-terrainY(g,x+.5,z), 1,
       terrainY(g,x,z-.5)-terrainY(g,x,z+.5)).normalize();
-    const shadow = (e: LiveEnemy, hover: number) => {
+    const shadow = (e: LiveEnemy, hover: number, floor: number) => {
       if (this.shadows.count >= this.shadows.instanceMatrix.count) return;
-      shade.position.set(e.x, terrainY(g, e.x, e.z) + 0.05, e.z);
+      shade.position.set(e.x, floor + 0.05, e.z);
       shade.quaternion.setFromUnitVectors(up,slope(e.x,e.z));
       shade.scale.setScalar(e.elite ? 1.12 : hover ? 0.72 : 0.92);
       shade.updateMatrix();
@@ -1642,6 +1638,8 @@ export class View {
     let fallbackCount = 0;
     this.bosses?.begin();
     this.frogs.count = 0;
+    const nearRange = lean ? 4 ** 2 : 6 ** 2;
+    const farRange = lean ? 11 ** 2 : 17 ** 2;
     for (const e of live) {
       const dist = (e.x-cam.x)**2 + (e.z-cam.z)**2;
       if (dist <= 1.7**2 || dist >= 45**2) continue;
@@ -1667,7 +1665,7 @@ export class View {
         shade.updateMatrix();
         this.pace(e, dt);
         if (this.frogs.count < this.frogs.instanceMatrix.count) this.frogs.setMatrixAt(this.frogs.count++, shade.matrix);
-        shadow(e, hop);
+        shadow(e, hop, floor);
         continue;
       }
       const costume = e.boss || e.miniboss ? bossLook(e, g.map) : null;
@@ -1679,7 +1677,7 @@ export class View {
           setActorShadow(boss, casts);
           boss.userData.castsShadow = casts;
         }
-        if (!casts) shadow(e,0);
+        if (!casts) shadow(e,0,floor);
         const gait = this.pace(e, dt);
         const swing = this.swing(e, g.realT);
         boss.position.set(e.x + Math.sin(yaw) * swing.reach, e.y - buried, e.z + Math.cos(yaw) * swing.reach);
@@ -1694,7 +1692,8 @@ export class View {
       const crowd = this.crowds.get(model) ?? this.crowds.get("zombie");
       const hover = ghost ? .18 + .12*Math.sin(g.realT*7 + e.id) : 0;
       if (crowd) {
-        const detailed = !preferences.economy && (elite || (g.px-e.x)**2 + (g.pz-e.z)**2 < 6**2);
+        const range = (g.px-e.x)**2 + (g.pz-e.z)**2;
+        const detailed = !preferences.economy && (elite || range < nearRange);
         const feet = !e.airborne && (model === "scorpion" || model === "zribcage") ? floor : e.y;
         const build = e.kind === "bloater" || e.kind === "tank" ? 1.32 : e.kind === "runner" ? .86 : 1.08;
         this.pace(e, dt);
@@ -1715,7 +1714,7 @@ export class View {
         const roll = posture ? asymmetry * ((attacking ? swing.lean * .42 : .032 + Math.sin(cycle * Math.PI * 2) * .044) - recoil) : 0;
         const brace = posture && attacking ? 1 + swing.glow * (run ? -.13 : .18) : 1;
         crowd.add(e.x + Math.sin(yaw) * swing.reach, feet+hover-buried, e.z + Math.cos(yaw) * swing.reach, yaw,scale,light,ghost ? g.realT : cycle*crowd.duration,
-          e.id,detailed,obscures(e),tilt,build * (1 + .24 * swell),attacking ? 2 : run ? 1 : 0, attacking ? swing.clip : undefined, outfitOf(e.kind, g.map, e.id),casters.has(e), shoulders * brace, roll, !elite && (g.px-e.x)**2 + (g.pz-e.z)**2 > (preferences.economy || graphics.resolution === "reduced" ? 11 : 17)**2);
+          e.id,detailed,obscures(e),tilt,build * (1 + .24 * swell),attacking ? 2 : run ? 1 : 0, attacking ? swing.clip : undefined, outfitOf(e.kind, g.map, e.id),casters.has(e), shoulders * brace, roll, !elite && range > farRange);
       } else if (fallbackCount < this.fallbackEnemies.length) {
         const mesh = this.fallbackEnemies[fallbackCount++];
         mesh.visible = true;
@@ -1726,7 +1725,7 @@ export class View {
         if (mesh.castShadow) mesh.layers.enable(ACTOR_SHADOW_LAYER);
         else mesh.layers.disable(ACTOR_SHADOW_LAYER);
       }
-      if (!casters.has(e)) shadow(e,hover);
+      if (!casters.has(e)) shadow(e,hover,floor);
     }
     const floor = (x: number, z: number) => terrainY(g, x, z);
     this.armory.begin();

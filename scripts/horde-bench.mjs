@@ -5,13 +5,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 const frames = Number(process.argv[2] ?? 60), port = process.env.PORT ?? "5191";
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/bin/chromium-browser",
-  args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-dev-shm-usage", ...(process.env.GPU ? [] : [])],
+  args: ["--no-sandbox", "--disable-dev-shm-usage", ...(process.env.GPU ? [] : ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])],
 });
 const rows = [];
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 720 });
-  await page.goto(`http://127.0.0.1:${port}/?renderer=${process.env.BACKEND ?? "webgl"}`, { timeout: 90000 });
+  await page.goto(`http://127.0.0.1:${port}/?renderer=${process.env.BACKEND ?? (process.env.GPU ? "auto" : "webgl")}`, { timeout: 90000 });
   await page.waitForFunction(() => window.__GAME_DEBUG__ && window.__df?.().ready, { timeout: 120000 });
   for (const scene of ["horde100", "horde250", "horde500"]) {
     await page.evaluate((s) => window.__GAME_DEBUG__.scene(s, 42), scene);
