@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Node } from "three/webgpu";
-import { abs, clamp, length, luminance, mix, positionGeometry, positionView, smoothstep, step, texture, uniformArray, varying, vec2, vec3 } from "three/tsl";
+import { abs, clamp, float, length, luminance, mix, positionGeometry, positionView, smoothstep, step, texture, uniformArray, varying, vec2, vec3 } from "three/tsl";
 
 /** Headgear baked into the walker. Each enemy shows the one its outfit names and folds the rest away. */
 export const GEAR = { none: 0, helmet: 1, hardhat: 2, hood: 3, ribs: 4, swollen: 5, charred: 6, smock: 7, jacket: 8, longHair: 9 } as const;
@@ -180,6 +180,11 @@ export function outfit(map: THREE.Texture, worn: Node<"float">) {
   color = mix(color, vec3(.113,.026,.026), decay.mul(.63));
   // Cracks run along the edges of the coarse noise.
   const sores = smoothstep(.075, .015, abs(patch.sub(.52))).mul(thread.mul(.8).add(.4)).mul(eyes.w).mul(step(up, 1.55)).mul(boots.oneMinus());
+  // Clammy skin, soaked cloth, worn leather, and blood that is still wet.
+  let roughness: Node<"float"> = mix(float(.56), float(.86), covered).add(rough.sub(.5).mul(.16));
+  roughness = mix(roughness, float(.42), boots.max(belt));
+  roughness = mix(roughness, float(.2), stain.max(smoothstep(.082,.045,mouth).mul(face)).max(weep.mul(face)));
+  roughness = mix(roughness, float(.3), smoothstep(.054,.025,socket).mul(ahead));
   // Read while the body is still being placed, so it cannot come from the varyings above.
-  return { color, glow: eyes.rgb.mul(gaze.add(sores.mul(.3))), gear: at(2).w };
+  return { color, roughness, glow: eyes.rgb.mul(gaze.add(sores.mul(.3))), gear: at(2).w };
 }

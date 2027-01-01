@@ -6,7 +6,7 @@ import { MeshStandardNodeMaterial, type MeshLambertNodeMaterial, type Node } fro
 import { attribute, bumpMap, float, mix, normalWorld, positionWorld, smoothstep, texture, uv, vec2 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type Block, stations, yardHeight } from "./sim/yard";
-import { localLight, outdoorProbe } from "./local-light";
+import { localLight, outdoorProbe, poolSheen } from "./local-light";
 
 const black = 0x101a22, iron = 0x283641, steel = 0x637681, edge = 0xadc2c0;
 const ivory = 0xd7d5bc, gold = 0xe7a137, red = 0xa53522, teal = 0x287a7d;
@@ -118,14 +118,16 @@ function surface() {
   const wet = normalWorld.y.max(0).mul(.5).add(grain.g.mul(.35)).add(.15).saturate();
   const bare = mix(paint, grain.b.mul(.08).add(.2), chipped.mul(.58));
   material.colorNode = bare.mul(wet.mul(-.2).add(1));
-  material.roughnessNode = mix(mix(.74, .26, chipped), .14, wet.mul(.7)).add(grain.b.mul(.12).sub(.06));
+  const roughness = mix(mix(.74, .26, chipped), .14, wet.mul(.7)).add(grain.b.mul(.12).sub(.06));
+  material.roughnessNode = roughness;
   material.metalnessNode = chipped.mul(.85);
   // Paint stands proud of the steel it has flaked from, and both carry the pitting.
   material.normalNode = bumpMap(grain.b.mul(.35).add(chipped.oneMinus().mul(.65)), float(.035));
   material.envMap = outdoorProbe();
   material.envMapIntensity = .75;
   // The moon barely reaches a vertical face, so a low sky fill stands in for the light the night bake would carry.
-  material.emissiveNode = bare.mul(.3).add(bare.sqrt().mul(checkpointLight()).mul(.95));
+  material.emissiveNode = bare.mul(.3).add(bare.sqrt().mul(checkpointLight()).mul(.95))
+    .add(poolSheen(normalWorld, roughness, mix(float(.04), float(.5), chipped), checkpointLight()));
   return material;
 }
 

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { MeshStandardNodeMaterial, type Node } from "three/webgpu";
 import { bumpMap, float, mix, normalWorld, positionWorld, smoothstep, texture, vec3 } from "three/tsl";
-import { outdoorProbe } from "./local-light";
+import { outdoorProbe, poolSheen, yardLamps } from "./local-light";
 
 let grit: THREE.DataTexture | undefined;
 
@@ -76,6 +76,9 @@ export function weathered(source: THREE.MeshStandardMaterial, wet: boolean): Mes
   }
   node.colorNode = color;
   node.roughnessNode = roughness.clamp(.05, 1);
+  // The baked lamp pools glint on it too, where the yard has them.
+  node.emissiveNode = vec3(source.emissive.r, source.emissive.g, source.emissive.b).mul(source.emissiveIntensity ?? 1)
+    .add(poolSheen(normalWorld, node.roughnessNode as Node<"float">, float(metal).mul(.5).add(.04), yardLamps()));
   node.metalnessNode = float(metal).mul(fine.r.mul(.3).add(.85)).clamp(0, 1);
   node.normalNode = bumpMap(fine.r.mul(.55).add(broad.b.mul(.45)), float(.025));
   node.envMap = outdoorProbe();

@@ -1,9 +1,9 @@
 import * as THREE from "three";
-import { MeshLambertNodeMaterial, type NodeBuilder } from "three/webgpu";
+import { MeshStandardNodeMaterial, type Node, type NodeBuilder } from "three/webgpu";
 import { float, texture, uv, vec2, vec3, vec4, abs, attribute, diffuseColor, luminance, mix, mrt, normalLocal, normalView, normalWorld, positionLocal, positionViewDirection, select, smoothstep, step, uniform, varying, vertexIndex } from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GEAR, outfit, walkerGear, walkerShapes } from "./outfits";
-import { actorPools } from "./local-light";
+import { actorPools, poolSheen, yardLamps } from "./local-light";
 
 const frames = 24;
 const capacity = 640;
@@ -119,7 +119,7 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
   const clothes = map && wears ? outfit(map, varying(worn)) : null;
   // Fittings carry a texture coordinate below zero: -1 is always on, and each step below that is one piece of headgear.
   const piece = uv().x.negate().sub(1);
-  class CrowdMaterial extends MeshLambertNodeMaterial {
+  class CrowdMaterial extends MeshStandardNodeMaterial {
     override setupPosition(builder: NodeBuilder) {
       // Apply the shared pose before Three transforms each instance into world space.
       const body = pose(0).toVar();
@@ -141,13 +141,17 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
   if (opacity < 1) material.setValues({ blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   const skin = step(0,uv().x);
   if(map) material.colorNode = mix(vec4(1),clothes ? vec4(clothes.color,1) : texture(map),skin);
+  // Physically shaded, so the lamps catch wet skin and fresh blood while the cloth stays matte. Fittings are dull gear.
+  material.roughnessNode = clothes ? mix(float(.7), clothes.roughness, skin) : float(.78);
+  material.metalnessNode = float(0);
   const edge = normalView.dot(positionViewDirection).saturate().oneMinus();
   // An elite's colour gathers at its outline, so the body keeps its detail. A hit or a tell is bright enough to reach the
   // rest of it, and even that brightens its own colours instead of painting over them.
   const fill = smoothstep(.12, .5, luminance(walk.rgb)).mul(diffuseColor.rgb.mul(.8).add(.04)).add(.09);
   const light = walk.rgb.mul(edge.mul(edge).mul(1.7).add(fill)).add(uniform(rim).mul(wears ? skin.mul(.7).add(.3) : 1).mul(edge.pow(3).add(smoothstep(.36,.5,edge).mul(.045))));
   // Wall lamps at Station 07 light whoever walks through their pools.
-  const pooled = light.add(diffuseColor.rgb.mul(actorPools(normalWorld.y)).mul(.9));
+  const pooled = light.add(diffuseColor.rgb.mul(actorPools(normalWorld.y)).mul(.9))
+    .add(poolSheen(normalWorld, material.roughnessNode as Node<"float">, undefined, yardLamps()));
   material.emissiveNode = clothes ? pooled.add(clothes.glow.mul(skin)) : pooled;
   return material;
 }
