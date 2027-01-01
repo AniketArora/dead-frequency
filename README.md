@@ -71,11 +71,22 @@ Camera shake and Combat effects start off if your system asks for reduced motion
 
 Choose **Run setup → Dead Air → Deploy** for endless rounds on Station 07. Kill the last infected to start a 15-second break. Press Use away from a machine or tap Next to skip the break. Every third round gives a stat choice. The Yard Warden joins every tenth round.
 
-Kills pay credits automatically. Follow the markers on the radar.
+You start in the courtyard with a working Mystery Box. Kills pay credits automatically. Use a road gate to buy access for the run. Opening all four removes the perimeter and restores every zip line.
 
-- **Gold diamond** — Spend 950 credits at the Mystery Box. Take the weapon, replace one you carry, or leave it without a refund. Duplicates strengthen the existing weapon. The box moves after 4–8 spins. A Signal Surge power-up drops the price to 10 credits for 30 seconds.
+| Gate | Credits | Access |
+|---|---:|---|
+| Barracks | 1,000 | Iron Blood and Overclock |
+| Generator room | 1,250 | Main breaker and Scavenger |
+| Rooftops | 1,500 | Rooftop cable, Adrenaline and Dead Signal |
+| Research lab | 2,000 | Double Feed and the underground lift |
+
+Follow the blue diamond to the generator gate and then the breaker. Use the breaker to power the perk machines and enable the lab gate. Take the lift between rounds to pause the countdown. In the lab, the red console starts an optional 2,500-credit containment fight once per run. Defeat all five elites to reopen the exit and guarantee an experimental weapon on your next paid spin.
+
+Follow the markers on the radar.
+
+- **Gold diamond** — Spend 950 credits at the Mystery Box. Take the weapon, replace one you carry, or leave it without a refund. Duplicates strengthen the existing weapon. The box moves between accessible locations after 4–8 spins. A Signal Surge power-up drops the price to 10 credits for 30 seconds.
 - **Cyan triangles** — Pick up to four of the six perks for the rest of the run.
-- **Violet diamond** — Amplify each weapon up to three times for 5,000, 15,000 and 30,000 credits.
+- **Violet diamond** — Take the lab lift, then amplify each weapon up to three times for 5,000, 15,000 and 30,000 credits.
 
 Save and quit from Pause to resume later. Run setup shows your highest round reached and best kill count across completed attempts.
 

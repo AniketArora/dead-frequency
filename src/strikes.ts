@@ -47,7 +47,11 @@ function streakPaint() {
   const side = end.xyz.sub(start.xyz).normalize().cross(cameraPosition.sub(spine)).normalize();
   // Lightning kinks anew a couple of dozen times a second, and stays pinned at both ends.
   const joint = along.mul(24).round().add(play.z.mul(64)), beat = time.mul(26).floor().mod(512).mul(89);
-  const kink = side.mul(hash(joint.add(beat)).sub(.5)).add(vec3(0, 1, 0).mul(hash(joint.add(beat).add(4099)).sub(.5)));
+  // Combine a broad bend with fine branches instead of displacing every joint independently.
+  const key = joint.add(beat);
+  const bend = sin(along.mul(13).add(hash(play.z).mul(TURN))).mul(.32);
+  const kink = side.mul(hash(key).sub(.5).mul(.56).add(bend))
+    .add(vec3(0, 1, 0).mul(hash(key.add(4099)).sub(.5).mul(.42)));
   // Pin the centre vertex too, so a fork can leave the arc without a gap.
   const free = smoothstep(0, .12, along).mul(smoothstep(1, .88, along)).mul(smoothstep(0,.08,abs(along.sub(.5))));
   material.positionNode = spine.add(side.mul(across).mul(start.w)).add(kink.mul(end.w).mul(free));
@@ -171,19 +175,20 @@ export class Strikes {
       case "arc": {
         const t = (age - s.turn * .035) / .24;
         if (t < 0 || t >= 1 || !s.to) break;
-        const seed = index + 1, jag = Math.min(1.1, .32 + s.reach * .054);
+        const seed = index + 1, jag = Math.min(.76, s.reach * .107);
+        const width = Math.min(.092, .035 + s.reach * .014) / (1 + s.turn * .15);
         const charge = 1 - t * .83;
         const violet = s.weapon === "lightning" || s.weapon === "thunderhead";
-        this.streak(s, s.to, violet ? 0xda9aff : color, charge, { width: .145, jag, seed, white: 3.4 });
+        this.streak(s, s.to, violet ? 0xda9aff : color, charge, { width, jag, seed, white: 2.8 });
         if (!preferences.effects || preferences.economy) break;
         const corona = violet ? 0x962dff : color;
-        this.streak(s, s.to, corona, .51 * charge, { width: .82, jag, seed, white: 0 });
-        if (index < 12 && s.reach > 1) {
+        this.streak(s, s.to, corona, .32 * charge, { width: width * 5, jag, seed, white: 0 });
+        if (index < 12 && s.reach > 2.5) {
           const mid = { x:(s.x+s.to.x)*.5, y:(s.y+s.to.y)*.5, z:(s.z+s.to.z)*.5 };
           const side = seed%2 ? .14 : -.14;
           const tip = { x:mid.x+(s.to.x-s.x)*.28+(s.to.z-s.z)*side,
             y:mid.y+Math.sin(s.at*47+seed)*.8, z:mid.z+(s.to.z-s.z)*.28-(s.to.x-s.x)*side };
-          this.streak(mid, tip, corona, charge, { width:.085, jag:jag*.43, seed:seed+31, white:1.6, head:1.06-t*.35 });
+          this.streak(mid, tip, corona, charge, { width:width*.52, jag:jag*.43, seed:seed+31, white:1.6, head:1.06-t*.35 });
         }
         break;
       }

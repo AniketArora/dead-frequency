@@ -139,7 +139,9 @@ function patchPaint() {
   const { material, flat, seed, solid } = slopePaint(THREE.AdditiveBlending);
   const boil = vec2(sin(flat.y.mul(7).add(time.mul(6.1)).add(seed)), cos(flat.x.mul(6).sub(time.mul(5.3)).add(seed))).mul(.035);
   const flicker = sin(time.mul(17).add(seed.mul(3))).mul(.12).add(.95);
-  material.colorNode = vec4(texture(fireMap(), uv().add(boil)).rgb.mul(vec3(.84, .66, .34)).mul(solid).mul(flicker), 1);
+  const flame = texture(fireMap(), uv().add(boil));
+  const falloff = smoothstep(.16, 1, length(flat)).oneMinus();
+  material.colorNode = vec4(flame.rgb.mul(flame.a).mul(falloff).mul(vec3(.84, .66, .34)).mul(solid).mul(flicker), 1);
   return material;
 }
 
@@ -296,8 +298,8 @@ export class Zones {
             const tip = { x:z.x+Math.sin(a)*spread, y:y+.3+lift*reach, z:z.z+Math.cos(a)*spread };
             const head = Math.min(1.08, .18 + t * (1.3 + lift));
             strikes.streak(base, tip, color, (1-t)**1.35, {
-              width: electric ? .14 : .055 + .19 * (1-t) * lift, white:2.6,
-              jag: electric ? .7 : .035, seed:i+seed, head, tail:head-.36-.3*(1-t),
+              width: electric ? .085 : .028 + .09 * (1-t) * lift, white:2.1,
+              jag: electric ? .7 : .035, seed:i+seed, head, tail:head-.12-.19*(1-t),
             });
           }
           break;
