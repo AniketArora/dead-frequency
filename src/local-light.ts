@@ -254,6 +254,29 @@ export function actorPools(up: Node<"float">) {
   return site.mul(2.2).mul(up.mul(.5).add(.5)).mul(siteLit);
 }
 
+/**
+ * The glint a lamp pool leaves on a surface of this roughness: a GGX highlight from fixtures overhead, with Schlick
+ * Fresnel on a dielectric. The pools are baked light, so without this they only ever light a surface diffusely.
+ */
+export function poolSheen(normal: Node<"vec3">, roughness: Node<"float">, reflectance: Node<"float"> = float(.04),
+  pools: Node<"vec3"> = sitePools(positionWorld.xz)) {
+  const view = normalize(cameraPosition.sub(positionWorld));
+  const light = normalize(vec3(.18, 1, .12));
+  const half = normalize(view.add(light));
+  const a = roughness.mul(roughness).max(.02), a2 = a.mul(a);
+  const nh = normal.dot(half).max(0), nl = normal.dot(light).max(0);
+  const d = nh.mul(nh).mul(a2.sub(1)).add(1);
+  const ggx = a2.div(d.mul(d).mul(Math.PI));
+  const fresnel = reflectance.add(float(1).sub(reflectance).mul(float(1).sub(view.dot(half).max(0)).pow(5)));
+  // Bounded so a mirror-smooth puddle of blood cannot flash brighter than the lamp that lights it.
+  return pools.mul(ggx.mul(fresnel).mul(nl).min(6));
+}
+
+/** The gate and site lamp light at a point on the open yard, as the walls and gate take it. Zero away from Station 07. */
+export function yardLamps() {
+  return localLight(false).rgb.mul(siteLit);
+}
+
 /** The Station 07 lamp pools at a ground point, for particles that have no surface of their own. */
 export function sitePools(xz: Node<"vec2">) {
   return texture(siteMap ??= bakeSiteLightmap(), xz.div(SITE_SPAN).add(.5)).rgb.mul(2.2).mul(siteLit);

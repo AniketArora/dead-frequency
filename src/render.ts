@@ -32,6 +32,7 @@ import { SpatialPipeline, FrameTimer } from "./upscale";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { NativeAA, Smaa, TemporalUpscale } from "./antialiasing";
 import { EffectsPipeline, type EffectsOptions } from "./effects-pipeline";
+import { weathered, weatherable } from "./weathered";
 import { floorBounce, localReflection, probeStrength, siteLit, actorPools, reseedSite, stationLamps } from "./local-light";
 import { barrelFires, flickerFires } from "./barrel-fire";
 import { AdaptiveResolution, pixelRatio } from "./resolution";
@@ -85,19 +86,29 @@ function plantOn(obj: THREE.Object3D, x: number, z: number, y: number): void {
 }
 
 const graded = new WeakMap<THREE.Material, Map<number, THREE.Material>>();
-/** Darkens a prop for the night maps. Props that share a material keep sharing the darker one. */
-function nightGrade(obj: THREE.Object3D, amount = 0.42): void {
+/**
+ * Darkens a prop for the night maps, and gives plain factor materials weathered PBR detail, wet on top under rain.
+ * Props that share a material keep sharing the graded one.
+ */
+function nightGrade(obj: THREE.Object3D, amount = 0.42, wet = false): void {
+  const key = amount + (wet ? 10 : 0);
   const dim = (raw: THREE.Material) => {
     let made = graded.get(raw);
     if (!made) graded.set(raw, made = new Map());
-    let mat = made.get(amount) as THREE.MeshStandardMaterial | undefined;
+    let mat = made.get(key) as THREE.MeshStandardMaterial | undefined;
     if (mat) return mat;
-    made.set(amount, mat = raw.clone() as THREE.MeshStandardMaterial);
+    made.set(key, mat = raw.clone() as THREE.MeshStandardMaterial);
     if (!mat.color) return mat;
     mat.color.multiplyScalar(1 - amount * 0.72);
     mat.color.lerp(new THREE.Color(0x1c221c), amount * 0.42);
     if ("roughness" in mat) mat.roughness = Math.min(1, (mat.roughness ?? 0.7) + 0.12);
     if (mat.emissive) mat.emissive.multiplyScalar(1 - amount * 0.4);
+    if (weatherable(mat)) {
+      const worn = weathered(mat, wet);
+      mat.dispose();
+      made.set(key, worn);
+      return worn;
+    }
     return mat;
   };
   obj.traverse((o) => {
@@ -785,7 +796,7 @@ export class View {
       if (span > .05) wall.scale[alongX ? "x" : "z"] *= want / span;
       wall.rotation.y = alongX ? a + Math.PI / 2 : a;
       plantOn(wall, x, z, terrainY(g, x, z));
-      nightGrade(wall, map === "fog" ? .62 : .48);
+      nightGrade(wall, map === "fog" ? .62 : .48, map === "yard");
       this.world.add(wall);
     }
   }
@@ -824,7 +835,7 @@ export class View {
       scaleToHeight(obj, height);
       obj.rotation.y = yaw;
       plantOn(obj, x, z, terrainY(g, x, z) - 0.04);
-      nightGrade(obj, grade);
+      nightGrade(obj, grade, g.map === "yard");
       this.world.add(obj);
     };
     const tile = (name: string, b: Block, height: number) => {
@@ -847,7 +858,7 @@ export class View {
         const x = alongX ? b.x + t : b.x;
         const z = alongX ? b.z : b.z + t;
         plantOn(obj, x, z, terrainY(g, x, z) - 0.04);
-        nightGrade(obj, night);
+        nightGrade(obj, night, g.map === "yard");
         this.world.add(obj);
       }
     };
@@ -1635,6 +1646,7 @@ export class View {
     // Only a relay gets this far. Its model is loaded with the map.
     const relay = new THREE.Group();
     const tower = this.models.relay?.clone(true) ?? this.mast.clone();
+    if (this.models.relay) nightGrade(tower, 0, yard);
     tower.scale.multiplyScalar(.77);
     tower.rotation.y = Math.PI;
     const lamp = glow(0xff4a17, .95);

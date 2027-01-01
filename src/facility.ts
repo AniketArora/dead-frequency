@@ -2,18 +2,18 @@ import { exposureWear } from "./containment";
 import { machinedBox } from "./machined";
 import { checkpoint } from "./town";
 import * as THREE from "three";
-import { MeshBasicNodeMaterial, type MeshLambertNodeMaterial, type Node } from "three/webgpu";
-import { attribute, mix, normalWorld, positionWorld, cameraPosition, smoothstep, texture, uv, vec2, vec3 } from "three/tsl";
+import { MeshStandardNodeMaterial, type MeshLambertNodeMaterial, type Node } from "three/webgpu";
+import { attribute, bumpMap, float, mix, normalWorld, positionWorld, smoothstep, texture, uv, vec2 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type Block, stations, yardHeight } from "./sim/yard";
-import { localLight } from "./local-light";
+import { localLight, outdoorProbe, poolSheen } from "./local-light";
 
 const black = 0x101a22, iron = 0x283641, steel = 0x637681, edge = 0xadc2c0;
 const ivory = 0xd7d5bc, gold = 0xe7a137, red = 0xa53522, teal = 0x287a7d;
 const lamp = 0xffda94, alert = 0xff4018;
 const signs = ["RELAY", "LAB 03", "INTAKE", "FREIGHT", "ISOLATION", "POWER", ...stations.map(s=>s.name),"STATION","DANGER","TRIAGE"];
 const cache = new WeakMap<Block, THREE.BufferGeometry[]>();
-let material: MeshBasicNodeMaterial;
+let material: MeshStandardNodeMaterial;
 let bunkerMaterial: MeshLambertNodeMaterial | undefined;
 
 function metalTrim() {
@@ -104,21 +104,30 @@ function surface() {
   }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  material = new MeshBasicNodeMaterial({ toneMapped: false });
+  // Painted steel under rain. The scene lights, the reflection probe and the screen-space reflections do the shading;
+  // the lamp pools the scene lights cannot carry are added as emission, as on the scanned props.
+  material = new MeshStandardNodeMaterial();
+  material.name = "Station 07 painted steel";
   const paint = texture(map, uv()).rgb.mul(attribute("color", "vec3")).mul(exposureWear().mul(.79).add(.24));
   const trim = attribute("trim", "vec3");
   const grain = texture(metalTrim(), vec2(positionWorld.x.add(positionWorld.z).mul(1.7), positionWorld.y.mul(1.3)));
   const rim = trim.xy.min(trim.xy.oneMinus());
   const edge = smoothstep(.008, .14, rim.x.min(rim.y)).oneMinus();
   const chipped = smoothstep(.67, .91, grain.r.add(edge.mul(.31))).mul(trim.z);
-  const roughness = mix(.76, grain.g.mul(.25).add(.24), chipped);
-  const eye = cameraPosition.sub(positionWorld).normalize();
-  const halfway = eye.add(vec3(.32,.68,-.66)).normalize();
-  const sheen = normalWorld.dot(halfway).max(0).pow(mix(42, 4, roughness)).mul(trim.z);
-  const materialColor = mix(paint, vec3(.24,.25,.24).mul(grain.b.mul(.32).add(.66)), chipped.mul(.58));
-  // Night: the moon leaves painted steel dim, so the gate fixtures carry the light.
-  material.colorNode = materialColor.mul(.82).add(materialColor.sqrt().mul(checkpointLight()).mul(.95))
-    .add(vec3(.25,.21,.17).mul(sheen).mul(chipped.mul(.7).add(.11)));
+  // Water sits on the tops and streaks down the faces in the brushed direction, darkening and glazing the paint.
+  const wet = normalWorld.y.max(0).mul(.5).add(grain.g.mul(.35)).add(.15).saturate();
+  const bare = mix(paint, grain.b.mul(.08).add(.2), chipped.mul(.58));
+  material.colorNode = bare.mul(wet.mul(-.2).add(1));
+  const roughness = mix(mix(.74, .26, chipped), .14, wet.mul(.7)).add(grain.b.mul(.12).sub(.06));
+  material.roughnessNode = roughness;
+  material.metalnessNode = chipped.mul(.85);
+  // Paint stands proud of the steel it has flaked from, and both carry the pitting.
+  material.normalNode = bumpMap(grain.b.mul(.35).add(chipped.oneMinus().mul(.65)), float(.035));
+  material.envMap = outdoorProbe();
+  material.envMapIntensity = .75;
+  // The moon barely reaches a vertical face, so a low sky fill stands in for the light the night bake would carry.
+  material.emissiveNode = bare.mul(.3).add(bare.sqrt().mul(checkpointLight()).mul(.95))
+    .add(poolSheen(normalWorld, roughness, mix(float(.04), float(.5), chipped), checkpointLight()));
   return material;
 }
 
