@@ -12,6 +12,10 @@ let noise: AudioBuffer;
 let desk: AudioNode | undefined;
 /** The player's own volume, after the compressor, and the same for the music. */
 let master: GainNode | undefined, bed: GainNode | undefined;
+/** A low-pass on the music alone. The title theme opens through it like a station being tuned in. */
+let tuner: BiquadFilterNode | undefined;
+/** What the music should be doing once the browser lets it play. */
+let wanted: "title" | "run" | undefined;
 let muted = readStored("df-muted") === "1";
 
 export function enableSound() {
@@ -24,14 +28,18 @@ export function enableSound() {
     desk = context.createDynamicsCompressor();
     master = context.createGain();
     bed = context.createGain();
+    tuner = context.createBiquadFilter();
+    tuner.type = "lowpass";
+    tuner.frequency.value = OPEN;
     desk.connect(master).connect(context.destination);
     // iOS ignores the volume of an audio element, so the music goes through the same graph.
-    context.createMediaElementSource(music).connect(bed).connect(context.destination);
+    context.createMediaElementSource(music).connect(tuner).connect(bed).connect(context.destination);
     music.volume = 1;
     setVolumes();
   }
   // iOS calls it "interrupted" after a phone call. It may refuse until the call is over, so the next tap asks again.
-  if (context.state !== "running") context.resume().catch(() => {});
+  if (context.state !== "running") context.resume().then(tuneTitle, () => {});
+  else tuneTitle();
 }
 
 export function toggleSound() {
@@ -39,6 +47,7 @@ export function toggleSound() {
   writeStored("df-muted", muted ? "1" : "0");
   if (!muted) enableSound();
   else still();
+  if (muted && wanted === "title") music.pause();
   setVolumes();
 }
 
@@ -117,6 +126,26 @@ function run(notes: number[], gap: number, seconds: number, volume: number, wave
 }
 
 export function clickSound() { voice({ wave: "noise", from: 1800, to: 360, seconds: .07, volume: .16 }); }
+
+/** The menu cursor stepping to another line: a dry tick off a tuning dial. */
+export function menuMoveSound() {
+  voice({ wave: "square", from: 1320, to: 980, seconds: .035, volume: .022 });
+  voice({ wave: "noise", from: 3600, to: 2200, seconds: .03, volume: .05 });
+}
+
+/** A menu line taken: a squelch as a channel opens. */
+export function menuSelectSound() {
+  voice({ wave: "noise", from: 2600, to: 520, seconds: .12, volume: .14 });
+  voice({ wave: "triangle", from: 660, to: 990, seconds: .11, volume: .07, at: .015 });
+}
+
+/** Deploy: a thump, a burst of static and the carrier locking on. */
+export function deploySound() {
+  voice({ wave: "sine", from: 140, to: 42, seconds: .42, volume: .32 });
+  voice({ wave: "noise", from: 5200, to: 380, seconds: .3, volume: .2 });
+  voice({ wave: "sawtooth", from: 220, to: 880, seconds: .26, volume: .05, at: .04 });
+  voice({ wave: "triangle", from: 1320, seconds: .22, volume: .05, at: .2 });
+}
 
 export function pulseSound() {
   duck(.3, .9);
@@ -339,13 +368,39 @@ let musicEnabled = readStored("df-music") !== "0";
 
 export function musicOn() { return musicEnabled; }
 
+const OPEN = 20000;
+
+/** The theme on the title screen. Browsers hold audio back until the first tap or key, so it may start later, from `enableSound`. */
+export function titleTrack() {
+  wanted = "title";
+  still();
+  music.playbackRate = 1;
+  tuneTitle();
+}
+
+function tuneTitle() {
+  if (wanted !== "title" || muted || !musicEnabled || !context || !tuner || context.state !== "running" || !music.paused) return;
+  const t = context.currentTime;
+  tuner.frequency.cancelScheduledValues(t);
+  tuner.frequency.setValueAtTime(380, t);
+  tuner.frequency.exponentialRampToValueAtTime(OPEN, t + 2.6);
+  voice({ wave: "noise", from: 3400, to: 700, seconds: 1.4, volume: .045 });
+  void music.play().catch(() => {});
+}
+
 export function playTrack(id: string) {
+  wanted = "run";
+  if (context && tuner) {
+    tuner.frequency.cancelScheduledValues(context.currentTime);
+    tuner.frequency.setValueAtTime(OPEN, context.currentTime);
+  }
   if (muted || !musicEnabled) return;
   music.playbackRate = id === "dust" ? 1.06 : id === "fog" ? .88 : id === "swarm" ? 1.16 : 1;
   void music.play().catch(() => {});
 }
 
 export function stopTrack() {
+  wanted = undefined;
   music.pause();
   still();
 }
@@ -354,6 +409,7 @@ export function toggleMusic() {
   musicEnabled = !musicEnabled;
   writeStored("df-music", musicEnabled ? "1" : "0");
   if (!musicEnabled) music.pause();
+  else tuneTitle();
 }
 
 export type Place = "yard" | "dune" | "fog" | "inside";

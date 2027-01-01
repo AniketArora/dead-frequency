@@ -15,13 +15,18 @@ const logo = `<h1 aria-label="Dead Frequency">
     <g fill="currentColor">
       <text x="1" y="106" font-size="121" textLength="250" lengthAdjust="spacingAndGlyphs">DEAD</text>
       <text x="1" y="210" font-size="113" textLength="502" lengthAdjust="spacingAndGlyphs">FREQUENCY</text>
-      <path fill="var(--signal)" d="M265 59l24-2 4-9 4 18 5-30 4 40 6-25 5 5 7-35 5 61 5-36 6 16 6-58 6 95 6-56 4 19 6-38 4 48 6-18 6 3 6-40 5 75 5-47 4 14 7-29 5 45 4-21 6 5 5-14 3 20 5-8 9 2 6-3 5 5 43 2-44 3-6 4-6-4-10 2-5 15-3-15-7 10-5-9-5 27-6-34-4 9-5-8-5 18-4-15-7 41-6-39-5 9-6-6-5 21-4-24-6 14-4-9-8 46-5-44-6 12-6-10-5 28-5-30-5 9-6-6-5 20-5-21-5 7-4-8z"/>
+      <path class="wave" fill="var(--signal)" d="M265 59l24-2 4-9 4 18 5-30 4 40 6-25 5 5 7-35 5 61 5-36 6 16 6-58 6 95 6-56 4 19 6-38 4 48 6-18 6 3 6-40 5 75 5-47 4 14 7-29 5 45 4-21 6 5 5-14 3 20 5-8 9 2 6-3 5 5 43 2-44 3-6 4-6-4-10 2-5 15-3-15-7 10-5-9-5 27-6-34-4 9-5-8-5 18-4-15-7 41-6-39-5 9-6-6-5 21-4-24-6 14-4-9-8 46-5-44-6 12-6-10-5 28-5-30-5 9-6-6-5 20-5-21-5 7-4-8z"/>
     </g>
   </svg>
 </h1>`;
 
-export function titleScreen(operator: string, map: string, tier: number, silver: number, showcase: string, challenge?: string, kept?: string, deadAir = false) {
-  return `<main class="title-screen">
+/** Embers lifting off the fires in the poster, and a CRT roll bar. Decoration only, so screen readers skip it. */
+const air = `<div class="ambience" aria-hidden="true">${Array.from({ length: 14 }, (_, i) =>
+  `<i style="--x:${(i * 37 + 11) % 100}%;--d:${7 + (i * 5) % 7}s;--t:-${(i * 1.7) % 9}s;--s:${(i % 3) * 18 - 18}px"></i>`).join("")}<b></b></div>`;
+
+/** `intro` plays the full opening once. A return from a menu page only staggers the lines back in. */
+export function titleScreen(operator: string, map: string, tier: number, silver: number, showcase: string, challenge?: string, kept?: string, deadAir = false, intro = false) {
+  return `<main class="title-screen${intro ? " intro" : ""}">${air}
     <div class="utilities">
       <span title="Silver">${Coins} ${Math.floor(silver).toLocaleString()} <small>Silver</small></span>
       <button id="account" title="Account and privacy" aria-label="Account and privacy">${UserRound}</button>
@@ -30,9 +35,9 @@ export function titleScreen(operator: string, map: string, tier: number, silver:
       <button id="help" aria-label="How to play" title="How to play">${CircleHelp}</button>
       ${document.fullscreenEnabled ? `<button id="fullscreen" aria-label="Toggle fullscreen" title="Toggle fullscreen">${Expand}</button>` : ""}
     </div>
-    <div class="title-stack">${logo}${showcase}
-      <nav aria-label="Main menu">${actions(kept).map(([id, name, icon]) =>
-        `<button id="${id}" class="action">${icon.trim()}${name}${id==="setup" ? `<small>${map} · ${deadAir ? "Dead Air" : "Tier " + tier}${challenge ? " · "+challenge : ""}</small>` : ""}</button>`).join("")}</nav>
+    <div class="title-stack">${logo}<p class="onair" aria-hidden="true"><i></i>On air <span>Emergency band</span></p>${showcase}
+      <nav aria-label="Main menu">${actions(kept).map(([id, name, icon], i) =>
+        `<button id="${id}" class="action${i ? "" : " on"}" style="--i:${i}">${icon.trim()}${name}${id==="setup" ? `<small>${map} · ${deadAir ? "Dead Air" : "Tier " + tier}${challenge ? " · "+challenge : ""}</small>` : ""}</button>`).join("")}</nav>
     </div>
     <footer>
       <div class="legend"><kbd>↑</kbd><kbd>↓</kbd> Navigate <kbd>Enter</kbd> Select</div>

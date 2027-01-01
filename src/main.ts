@@ -21,7 +21,7 @@ import { claimsShortcut, digit, held, input, keyName, worldMovement, pressKey, r
 import { countdown, fieldHint, swarmIn } from "./hints";
 import { cues, listen, type Cue, type Heard } from "./cues";
 import { onStorageRefused, readStored } from "./storage";
-import { breathe, chestSound, questSound, playTrack, stopTrack, combatSound, clickSound, pulseSound, enableSound, soundOff, toggleSound } from "./sound";
+import { breathe, chestSound, questSound, playTrack, stopTrack, combatSound, clickSound, pulseSound, enableSound, soundOff, toggleSound, menuMoveSound, menuSelectSound, deploySound, titleTrack } from "./sound";
 import { ArrowLeft, ChevronLeft, ChevronRight, ChevronsRight, Swords, BookOpen, Check, ClipboardList, LockKeyhole, Volume2, VolumeX, ChevronsUp, Coins, ChevronsDown, HeartPulse, Pause, RadioTower, Skull } from "lucide-static";
 import { illustration, kitRow } from "./kit";
 import { CHALLENGES } from "./data/challenges";
@@ -135,6 +135,7 @@ function setTouchUi(value: boolean): void {
 }
 coarseMq.addEventListener("change", (e) => setTouchUi(e.matches));
 window.addEventListener("pointerdown", (e) => {
+  if (!game) enableSound();
   if (e.pointerType === "touch" || e.pointerType === "pen") setTouchUi(true);
   else if (e.pointerType === "mouse") setTouchUi(coarseMq.matches);
 }, { capture: true });
@@ -164,6 +165,43 @@ function prefetch() {
   }
 }
 
+/** The title plays its full opening the first time it shows, and again after a run. */
+let opening = true;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** Moves the one menu cursor. Mouse, arrow keys and focus all steer the same highlight. */
+function select(action: HTMLButtonElement, quiet = false): void {
+  if (action.classList.contains("on")) return;
+  hud.querySelectorAll("nav .action.on").forEach(a => a.classList.remove("on"));
+  action.classList.add("on");
+  if (!quiet) menuMoveSound();
+}
+
+/** A short burst of static before the loading screen, so Deploy lands like a switch thrown. */
+let transmitting = false;
+function transmit(start: () => Promise<void>): void {
+  if (transmitting) return;
+  if (still.matches) { void start(); return; }
+  transmitting = true;
+  hud.classList.add("transmit");
+  setTimeout(() => {
+    transmitting = false;
+    hud.classList.remove("transmit");
+    void start();
+  }, 260);
+}
+
+// The poster leans away from the pointer a little, the operator towards it.
+let leanFrame = 0;
+hud.addEventListener("pointermove", e => {
+  if (e.pointerType !== "mouse" || !hud.classList.contains("home") || leanFrame) return;
+  leanFrame = requestAnimationFrame(() => {
+    leanFrame = 0;
+    hud.style.setProperty("--px", (e.clientX / innerWidth * 2 - 1).toFixed(3));
+    hud.style.setProperty("--py", (e.clientY / innerHeight * 2 - 1).toFixed(3));
+  });
+});
+
 let debugSession: { save: SaveData; touch: boolean } | undefined;
 function menu(): void {
   if (import.meta.env.DEV && debugSession) {
@@ -184,13 +222,25 @@ function menu(): void {
   syncTouchUi();
   releaseAll();
   resetTouch();
-  stopTrack();
+  titleTrack();
   const operator = CHARACTERS.find(c => c.id === charId)!;
   const map = MAPS.find(m => m.id === mapId)!;
   const left = kept && (kept.run.air ? `Dead Air · Round ${kept.run.air.round}` : `${MAP_BY_ID[kept.run.map].name} · LV ${kept.run.level} · ${format(kept.run.realT)}`);
-  hud.innerHTML = titleScreen(operator.name, map.name, mapId === "fog" ? 3 : tier, save.silver, showcase(save,charId), CHALLENGES.find(c => c.id === challengeId)?.name, left ?? undefined, deadAir);
+  hud.innerHTML = titleScreen(operator.name, map.name, mapId === "fog" ? 3 : tier, save.silver, showcase(save,charId), CHALLENGES.find(c => c.id === challengeId)?.name, left ?? undefined, deadAir, opening);
+  opening = false;
+  for (const action of hud.querySelectorAll<HTMLButtonElement>("nav .action")) {
+    action.addEventListener("pointerenter", e => {
+      if (e.pointerType !== "mouse") return;
+      // Enter then takes the line under the pointer, not one left focused by the keyboard.
+      const held = document.activeElement;
+      if (held instanceof HTMLElement && held !== action && held.closest("nav")) held.blur();
+      select(action);
+    });
+    // A tap focuses too, but it is already on its way to the click.
+    action.addEventListener("focus", () => { if (action.matches(":focus-visible")) select(action); });
+  }
   document.querySelector("#account")?.addEventListener("click",openAccount);
-  hud.querySelector("#go")!.addEventListener("click", () => void (kept ? resume() : deploy()));
+  hud.querySelector("#go")!.addEventListener("click", () => transmit(() => kept ? resume() : deploy()));
   const sound = hud.querySelector<HTMLButtonElement>("#sound")!;
   const updateSound = () => {
     sound.innerHTML = soundOff() ? VolumeX : Volume2;
@@ -235,13 +285,17 @@ function screen(title: string, page: string, body: string, bottom = "", back = m
   ] as const;
   const tabs = back===menu && sections.some(([id])=>id===page);
   const offset = hud.querySelector(`.${page} .field-body`)?.scrollTop ?? 0;
-  hud.innerHTML = `<main class="panel field-screen ${page}">
+  const fresh = !hud.querySelector(`.field-screen.${page}`);
+  const held = fresh ? undefined : locator(document.activeElement);
+  hud.innerHTML = `<main class="panel field-screen ${page}${fresh ? " enter" : ""}">
     <header><button id="back" aria-label="Back">${ArrowLeft}</button><h2>${title}</h2>
     <span>${Coins} ${Math.floor(save.silver)} <small>Silver</small></span></header>
-    ${tabs ? `<nav class="sections" aria-label="Progression">${sections.map(([id,label])=>
-      `<button data-section="${id}" ${id===page?'aria-current="page" disabled':""}>${label}</button>`).join("")}</nav>` : ""}
+    ${tabs ? `<nav class="sections" aria-label="Progression"><kbd aria-hidden="true">Q</kbd>${sections.map(([id,label])=>
+      `<button data-section="${id}" ${id===page?'aria-current="page" disabled':""}>${label}</button>`).join("")}<kbd aria-hidden="true">E</kbd></nav>` : ""}
     <section class="field-body"><div class="field-content">${body}</div></section>${bottom}
+    <div class="prompts" aria-hidden="true"><span><kbd>Esc</kbd>Back</span>${tabs ? "<span><kbd>Q</kbd><kbd>E</kbd>Tabs</span>" : ""}<span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>Move</span><span><kbd>Enter</kbd>Select</span></div>
   </main>`;
+  if (held) hud.querySelector<HTMLElement>(held)?.focus({ preventScroll: true });
   hud.querySelector("#back")!.addEventListener("click",back);
   if(tabs) for (const [id,,open] of sections) {
     hud.querySelector<HTMLButtonElement>(`[data-section="${id}"]`)!.onclick=open;
@@ -249,9 +303,67 @@ function screen(title: string, page: string, body: string, bottom = "", back = m
   return () => { hud.querySelector(".field-body")!.scrollTop = offset; };
 }
 
+/** A selector that finds the same control after its page redraws, so the keyboard cursor stays put. */
+function locator(el: Element | null): string | undefined {
+  if (!(el instanceof HTMLElement) || el === document.body) return;
+  if (el.id) return "#" + CSS.escape(el.id);
+  const data = [...el.attributes].find(a => a.name.startsWith("data-"));
+  return data && `${el.tagName.toLowerCase()}[${data.name}="${CSS.escape(data.value)}"]`;
+}
+
+/** Arrow keys walk a menu page by position, like a pad, and Q / E flip its tabs. */
+function pageKeys(e: KeyboardEvent): void {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  const page = hud.querySelector<HTMLElement>(".field-screen");
+  if (!page) return;
+  const key = e.key.toLowerCase();
+  if (key === "q" || key === "e") {
+    if (e.repeat) return;
+    const tabs = [...page.querySelectorAll<HTMLButtonElement>(".sections button")];
+    const at = tabs.findIndex(t => t.hasAttribute("aria-current"));
+    if (at >= 0) tabs[(at + (key === "q" ? -1 : 1) + tabs.length) % tabs.length].click();
+    return;
+  }
+  const dir = ({ ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] } as Record<string, number[]>)[e.key];
+  if (!dir) return;
+  const from = document.activeElement instanceof HTMLElement && page.contains(document.activeElement) ? document.activeElement : undefined;
+  if (from instanceof HTMLInputElement && from.type === "range" && dir[0]) return;
+  e.preventDefault();
+  const items = [...page.querySelectorAll<HTMLElement>("button:not(:disabled),summary,input,select")].filter(el => el.getClientRects().length);
+  let best: HTMLElement | undefined;
+  if (!from) best = items.find(el => !el.closest("header,.sections")) ?? items[0];
+  else {
+    const a = from.getBoundingClientRect();
+    let score = Infinity;
+    for (const el of items) {
+      if (el === from || el.contains(from) || from.contains(el)) continue;
+      const b = el.getBoundingClientRect();
+      const along = dir[0] ? (dir[0] > 0 ? b.left - a.right : a.left - b.right) : (dir[1] > 0 ? b.top - a.bottom : a.top - b.bottom);
+      if (along < -6) continue;
+      const gap = dir[0] ? Math.max(0, Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom)) : Math.max(0, Math.max(a.left, b.left) - Math.min(a.right, b.right));
+      const drift = dir[0] ? Math.abs(b.top + b.height / 2 - a.top - a.height / 2) : Math.abs(b.left + b.width / 2 - a.left - a.width / 2);
+      const total = Math.max(0, along) + gap * 4 + drift * .15;
+      if (total < score) { score = total; best = el; }
+    }
+  }
+  if (!best) return;
+  best.focus();
+  best.scrollIntoView({ block: "nearest", inline: "nearest" });
+  menuMoveSound();
+}
+
+// The pointer gets the same tick as the keyboard when it crosses onto another control on a page.
+let lastHover: Element | null = null;
+hud.addEventListener("pointerover", e => {
+  if (game || e.pointerType !== "mouse") return;
+  const over = (e.target as Element).closest(".field-screen :is(button:enabled,summary)");
+  if (over && over !== lastHover) menuMoveSound();
+  lastHover = over;
+});
+
 function operators(back:()=>void, preview=charId): void {
   const owned=(id:string)=>hasUnlock(save,"char:"+id);
-  const roster=CHARACTERS.map(c=>`<button data-operator="${c.id}" aria-label="${c.name}${owned(c.id)?"":", locked"}">
+  const roster=CHARACTERS.map(c=>`<button data-operator="${c.id}"${owned(c.id)?"":' class="locked"'} aria-label="${c.name}${owned(c.id)?"":", locked"}">
     ${portrait(c.id,save.skins[c.id])}<span>${c.name}</span>${owned(c.id)?c.id===charId?Check:"":LockKeyhole}
   </button>`).join("");
   screen("Operators","operators",`
@@ -306,7 +418,10 @@ function operators(back:()=>void, preview=charId): void {
     const i=CHARACTERS.findIndex(c=>c.id===preview);
     show(CHARACTERS[(i+step+CHARACTERS.length)%CHARACTERS.length].id);
   };
-  buttons.forEach(b=>b.onclick=()=>show(b.dataset.operator!));
+  buttons.forEach(b=>{
+    b.onclick=()=>show(b.dataset.operator!);
+    b.onfocus=()=>{ if(b.matches(":focus-visible") && preview!==b.dataset.operator) show(b.dataset.operator!); };
+  });
   hud.querySelector("#prevOp")!.addEventListener("click",()=>cycle(-1));
   hud.querySelector("#nextOp")!.addEventListener("click",()=>cycle(1));
   strip.onkeydown=e=>{
@@ -432,18 +547,38 @@ function missionRow(q: QuestDef, tick = "", tracked?:string): string {
   return `<div class="mission" data-mission="${q.id}"><i>${rewardArt(q.unlock)}</i><span>${tick}${q.name}${opens ? `<small>${opens}</small>` : ""}</span><aside><b>${Coins} ${q.reward}</b>${track}</aside></div>`;
 }
 
+/** Quest rewards sorted into the shelves a player thinks in. */
+const QUEST_KINDS = [["all","All"],["char","Operators"],["wep","Weapons"],["item","Items"],["tome","Tomes"],["more","Other"]] as const;
+const questKind = (q: QuestDef) => {
+  const kind = q.unlock.split(":")[0];
+  return QUEST_KINDS.some(([id]) => id === kind) ? kind : "more";
+};
+let questShelf = "all";
+
 function quests(back = menu, focus?:string): void {
-  const restore = screen("Quests","quests",`<h3>${save.quests.length} / ${QUESTS.length} completed</h3>
-    <progress max="${QUESTS.length}" value="${save.quests.length}"></progress>
-    <div class="filters"><button class="card sel">Active</button><button class="card">Completed</button></div>
+  const finished = save.quests.length;
+  if (focus) questShelf = "all";
+  const restore = screen("Quests","quests",`<h3>${finished} / ${QUESTS.length} completed</h3>
+    <progress max="${QUESTS.length}" value="${finished}"></progress>
+    <div class="filters"><button class="card sel">Active <small>${QUESTS.length - finished}</small></button><button class="card">Completed <small>${finished}</small></button></div>
+    <div class="kinds" role="group" aria-label="Reward">${QUEST_KINDS.map(([id,label])=>`<button data-kind="${id}" aria-pressed="${id===questShelf}">${label}</button>`).join("")}</div>
     <div class="row" id="list"></div>`, "", back);
   const filters = hud.querySelectorAll<HTMLButtonElement>(".filters button");
+  const kinds = hud.querySelectorAll<HTMLButtonElement>(".kinds button");
+  let showing = false;
   const show = (done: boolean) => {
+    showing = done;
     filters.forEach((b,i)=>{
       b.classList.toggle("sel",Boolean(i)===done);
       b.setAttribute("aria-pressed",String(Boolean(i)===done));
     });
-    const rows = QUESTS.filter(q=>save.quests.includes(q.id)===done);
+    const listed = QUESTS.filter(q=>save.quests.includes(q.id)===done);
+    kinds.forEach(b=>{
+      const count = b.dataset.kind==="all" ? listed.length : listed.filter(q=>questKind(q)===b.dataset.kind).length;
+      b.innerHTML = `${QUEST_KINDS.find(([id])=>id===b.dataset.kind)![1]} <small>${count}</small>`;
+      b.setAttribute("aria-pressed",String(b.dataset.kind===questShelf));
+    });
+    const rows = listed.filter(q=>questShelf==="all" || questKind(q)===questShelf);
     const tracking=done ? undefined : featuredQuest(save)?.id;
     hud.querySelector("#list")!.innerHTML = rows.map(q=>
       missionRow(q, done ? "✓ " : "",tracking)).join("") ||
@@ -462,6 +597,7 @@ function quests(back = menu, focus?:string): void {
     });
   };
   filters.forEach((b,i)=>b.onclick=()=>show(Boolean(i)));
+  kinds.forEach(b=>b.onclick=()=>{ questShelf=b.dataset.kind!; show(showing); });
   show(false);
   restore();
   if (focus) {
@@ -673,9 +809,12 @@ function locker(): void {
 }
 
 hud.addEventListener("click", event => {
-  if (!(event.target as Element).closest("button")) return;
+  const button = (event.target as Element).closest("button");
+  if (!button) return;
   enableSound();
-  clickSound();
+  if (button.id === "go" && button.classList.contains("action")) deploySound();
+  else if (button.classList.contains("action")) menuSelectSound();
+  else clickSound();
 }, true);
 
 function firePulse() {
@@ -784,6 +923,7 @@ async function resume(partial = false): Promise<void> {
 
 /** Puts a run on screen. `since` is what the save held when it began. */
 function enter(view: View, run: GameState, since: typeof before): void {
+  opening = true;
   hud.className = "playing";
   syncTouchUi();
   view.live = true;
@@ -1536,6 +1676,7 @@ window.addEventListener("blur", lookAway);
 document.addEventListener("visibilitychange", () => { if (document.hidden) lookAway(); });
 window.addEventListener("focus", () => {
   if (game && !game.over && game.overlay.kind !== "pause") playTrack(save.music);
+  else if (!game && hud.classList.contains("home")) titleTrack();
 });
 window.addEventListener("keydown", (e) => {
   if(document.querySelector("dialog[open]")) return;
@@ -1544,13 +1685,17 @@ window.addEventListener("keydown", (e) => {
   if (!game) {
     const actions = [...hud.querySelectorAll<HTMLButtonElement>("nav .action")];
     if (e.key === "Escape") hud.querySelector<HTMLButtonElement>("#back")?.click();
-    if (!actions.length) return;
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    enableSound();
+    if (!actions.length) return pageKeys(e);
+    const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+    if (step && !(e.target instanceof HTMLInputElement)) {
       e.preventDefault();
-      const index = Math.max(0, actions.indexOf(document.activeElement as HTMLButtonElement));
-      actions[(index + (e.key === "ArrowUp" ? -1 : 1) + actions.length) % actions.length].focus();
+      const index = Math.max(0, actions.findIndex(a => a.classList.contains("on")));
+      const next = actions[(index + step + actions.length) % actions.length];
+      select(next);
+      next.focus();
     }
-    if (!e.repeat && e.key === "Enter" && document.activeElement === document.body) actions[0].click();
+    if (!e.repeat && e.key === "Enter" && document.activeElement === document.body) (actions.find(a => a.classList.contains("on")) ?? actions[0]).click();
     return;
   }
   if (e.key === "Escape" && !e.repeat) return togglePause();
