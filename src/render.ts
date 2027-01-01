@@ -125,6 +125,12 @@ function setActorShadow(actor: THREE.Object3D, enabled: boolean) {
   });
 }
 
+/** A stand-in for the precast barrier scan, shared by every run so it is never rebuilt. */
+const BARRIER_HEIGHT = 1.05;
+/** An emptied fuel drum, one per drum surface, so each run's drums share it. */
+const DRAINED = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
+const barrierStand = new THREE.MeshLambertMaterial({ color: 0x55524b });
+
 export class View {
   renderer: WebGPURenderer;
   scene = new THREE.Scene();
@@ -196,7 +202,7 @@ export class View {
   private floor?: GroundMesh;
   private ground?: THREE.Mesh<THREE.BufferGeometry, MeshBasicNodeMaterial>;
   /** Made for one stage and freed with it. */
-  private paint: (THREE.Texture | THREE.BufferGeometry)[] = [];
+  private paint: (THREE.Texture | THREE.BufferGeometry | THREE.Material)[] = [];
   private atmosphere = new Atmosphere(this.scene, halo);
   private signals = new Signals();
   private cover = new GroundCover();
@@ -366,7 +372,8 @@ export class View {
         if (!current()) return;
         if (map !== "fog") chart(map, girth, FINAL_RING);
       }
-      const scenes = rehearsal(map, this.operatorId);
+      // Rehearse on the destination's seed, so the throwaway run lays out the same cover and the charts above stay valid.
+      const scenes = rehearsal(map, this.operatorId, run?.seed);
       // Finish on the destination so its terrain and materials survive compilation.
       if (run && !run.inVault) scenes.reverse();
       for (const [i, g] of scenes.entries()) {
@@ -375,6 +382,7 @@ export class View {
         if (destination) {
           g.stage = destination.stage;
           g.seed = destination.seed;
+          g.cover = destination.cover;
         }
         this.buildMap(destination ?? g);
         this.pose(g);
@@ -621,7 +629,7 @@ export class View {
 
   buildMap(g: GameState): void {
     this.preparedMap = undefined;
-    if (g.map === "yard") layoutYard(g.seed);
+    if (g.map === "yard") layoutYard(g.cover);
     const height = (x: number, z: number) => g.inVault ? 0 : terrainY(g, x, z);
     const floorY = height(g.px, g.pz);
     const look = this.atmosphere.set(g.inVault ? "crypt" : g.map, height, !!(g.challenge && CHALLENGE_BY_ID[g.challenge]?.blind), g.inVault && g.map === "yard");
@@ -949,12 +957,12 @@ export class View {
     if (fires.length) {
       for (const [i, f] of fires.entries()) scan({ name: "drum_hazard", x: f.x, z: f.z, yaw: i * 2.3 + g.seed });
       const { fire, glows } = barrelFires(fires.map(f => ({ x: f.x, y: terrainY(g, f.x, f.z) + .8, z: f.z })));
-      this.paint.push(fire.geometry);
+      this.paint.push(fire.geometry, fire.material as THREE.Material, ...glows.map(glow => glow.material));
       this.world.add(fire, ...glows);
       this.fireGlows = glows;
     }
     const fixtures = wallLamps((x,z)=>terrainY(g,x,z));
-    this.paint.push(...fixtures.map(mesh => mesh.geometry));
+    this.paint.push(...fixtures.flatMap(mesh => [mesh.geometry, mesh.material as THREE.Material]));
     this.world.add(...fixtures);
     const debris=apronDebris((x,z)=>terrainY(g,x,z),c,g.seed);
     this.world.add(debris);
@@ -1000,6 +1008,14 @@ export class View {
           const t = ((k + .5) / n - .5) * length, wobble = Math.sin(block.x * 3.1 + block.z * 1.7 + k * 2.3);
           const x = alongX ? block.x + t : block.x + wobble * .05, z = alongX ? block.z + wobble * .05 : block.z + t;
           scan({ name: "barrier_concrete", x, z, yaw: (alongX ? 0 : Math.PI / 2) + wobble * .04 + (k % 2) * Math.PI });
+        }
+        if (!this.models["ph/barrier_concrete"]) {
+          // The scan did not load, but the barrier still stops bodies and shots, so it must still be seen.
+          const box = new THREE.BoxGeometry(block.width, BARRIER_HEIGHT, block.depth);
+          this.paint.push(box);
+          const slab = new THREE.Mesh(box, barrierStand);
+          slab.position.set(block.x, BARRIER_HEIGHT / 2, block.z);
+          this.world.add(slab);
         }
         c.fillStyle = "#03091691";
         c.fillRect(block.x-block.width/2-.45,block.z-block.depth/2-.8,block.width+.6,block.depth+1);
@@ -1177,7 +1193,10 @@ export class View {
       bloom: graphics.bloom === "subtle", reflections: graphics.reflections === "ssr", occlusion: mode === "cinematic",
       aa: mode === "smaa" || mode === "adaptive" || mode === "native" ? "smaa" : "fxaa",
     };
-    if (fx && (fx.bloom || fx.reflections)) {
+    // Adaptive resolution that has had to drop this far is a device that cannot afford the extra passes either.
+    // The pipeline is kept rather than rebuilt, so a scale hovering at the line does not recompile it.
+    const shed = mode === "adaptive" && this.renderScale() <= .86;
+    if (fx && (fx.bloom || fx.reflections) && !shed) {
       const key = JSON.stringify(fx);
       if (this.post?.key !== key) {
         this.post?.dispose();
@@ -1186,7 +1205,7 @@ export class View {
       this.post.render();
       return;
     }
-    if (this.post) {
+    if (this.post && !shed) {
       this.post.dispose();
       this.post = undefined;
     }
@@ -1600,8 +1619,12 @@ export class View {
     // Station 07's fuel points are the scanned hazard drum, a little oversized so they read as something to use.
     const drum = yard && it.kind === "device" && it.system === "fuel" && this.models["ph/drum_hazard"]?.getObjectByProperty("type", "Mesh");
     if (drum instanceof THREE.Mesh) {
-      const fresh = propSurface(drum.material) as THREE.MeshStandardMaterial, drained = fresh.clone();
-      drained.color.multiplyScalar(.38);
+      const fresh = propSurface(drum.material) as THREE.MeshStandardMaterial;
+      let drained = DRAINED.get(fresh);
+      if (!drained) {
+        DRAINED.set(fresh, drained = fresh.clone());
+        drained.color.multiplyScalar(.38);
+      }
       const mesh = new THREE.Mesh(drum.geometry, fresh);
       mesh.scale.setScalar(1.35);
       mesh.userData.scan = { fresh, drained };

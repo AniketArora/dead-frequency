@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arenaRadius, serviceRoad, stations, blockedShot, obstructed, blocks } from "../src/sim/yard.ts";
+import { arenaRadius, serviceRoad, stations, blockedShot, obstructed, blocks, layoutYard } from "../src/sim/yard.ts";
 import { startRun, step, tryUse, closeOverlay } from "../src/sim/game.ts";
 import { defaultSave, purchaseSlot, slotUpgrade } from "../src/save.ts";
 import { ITEMS, ITEM_BY_ID } from "../src/data/items.ts";
@@ -8,6 +8,7 @@ import { describeItem } from "../src/item-details.ts";
 import "./seed.ts";
 
 test("the road gates allow shots through while concrete and freight stop them", () => {
+  layoutYard(0); // The authored cover, whatever run came before.
   assert.equal(blockedShot(0,0,0,30),false);
   assert.equal(blockedShot(0,0,30,0),false);
   assert.equal(blockedShot(7,8,7,16),true);
@@ -35,6 +36,7 @@ test("every item explains its effect, including tradeoffs and stacked totals", (
 });
 
 test("the entire service road has operator clearance and a paid cache at every station", () => {
+  layoutYard(0); // The authored cover, whatever run came before.
   const g=startRun({map:"yard",tier:1,charId:"scout",save:defaultSave(),clock:1,seed:123});
   for (const [i,a] of serviceRoad.entries()) {
     const b=serviceRoad[(i+1)%serviceRoad.length];
@@ -47,6 +49,7 @@ test("the entire service road has operator clearance and a paid cache at every s
 });
 
 test("connected walkable area exceeds four original disks, including operator clearance", () => {
+  layoutYard(0); // The authored cover, whatever run came before.
   const radius = arenaRadius("yard");
   const width = 2*radius+1;
   const seen = new Uint8Array(width*width);

@@ -515,9 +515,9 @@ const reserved: [number, number][] = [
   [12,0],[-12,0],[0,12],[0,-12],[24,4],[24,-4],[0,19],[-20,4],[-29,0],[-6,-6],[0,-19],[28,0],[-24,0],[0,25],
 ].map(([x, z]) => [x, z]);
 
-let layoutSeed = 0, layoutVersion = 0;
-/** Changes whenever the Yard's cover moves, so anything worked out from it knows to start again. */
-export const yardLayout = () => layoutVersion;
+let layoutSeed = 0;
+/** The seed the Yard's cover is laid out from. The same seed always gives the same cover, so work keyed on it can be reused. */
+export const yardLayout = () => layoutSeed;
 
 /** The clear distance between two footprints, zero where they touch. */
 function gapBetween(a: Block, b: Block) {
@@ -534,7 +534,6 @@ function gapBetween(a: Block, b: Block) {
 export function layoutYard(seed: number) {
   if (seed === layoutSeed) return;
   layoutSeed = seed;
-  layoutVersion++;
   blocks.length = fixedBlocks;
   if (!seed) blocks.push(...containerSlots.map(({ turn: _, ...b }) => b));
   else {

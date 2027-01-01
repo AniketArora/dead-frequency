@@ -1076,6 +1076,7 @@ export function startRun(opts: {
     tier: opts.tier,
     stage: 1,
     seed,
+    cover: opts.map === "yard" ? seed : 0,
     charId: opts.charId,
     stats,
     hp: finalStat("maxHp", stats.maxHp),
@@ -1231,7 +1232,7 @@ export function startRun(opts: {
   g.jumpsLeft = Math.floor(S(g, "extraJumps"));
   const plate = g.weapons.find((w) => w.id === "aegis");
   if (plate) g.aegisLeft = plate.proj + Math.floor(S(g, "quantity"));
-  if (g.map === "yard") layoutYard(seed);
+  if (g.map === "yard") layoutYard(g.cover);
   placeWorld(g, rng, opts.save, opts.deadAir);
   if (chal(g)?.vault) {
     g.cryptKey = true;
@@ -3717,7 +3718,7 @@ function slidePace(g: GameState, dx: number, dz: number, dt: number): number {
 export function step(g: GameState, input: Input, dtRaw: number, save: SaveData): void {
   if (g.over) return;
   // A run picked up later, or a second one side by side, brings its own cover back.
-  if (g.map === "yard") layoutYard(g.seed);
+  if (g.map === "yard") layoutYard(g.cover);
   if (g.overlay.kind === "none" && g.pendingLevels > 0) {
     g.pendingLevels--;
     applyLevelGains(g);
