@@ -1,5 +1,5 @@
 import { validate } from "./snapshot";
-import { v, ConvexError } from "convex/values";
+import { v, ConvexError, type Infer } from "convex/values";
 import {
   internalMutation,
   mutation,
@@ -13,7 +13,7 @@ import { consent, sample } from "./schema";
 import { paginationOptsValidator } from "convex/server";
 
 const day = 86400000;
-const disabled = {
+const disabled: Infer<typeof consent> = {
   device: false,
   performance: false,
   gameplay: false,

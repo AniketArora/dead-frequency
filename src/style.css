@@ -52,6 +52,11 @@ nav { width: 79%; display: grid; align-content: start; gap: .55vh; }
 .utilities span { gap: .4em; padding-inline: .8em; font-weight: 700; }
 .utilities small { text-transform: uppercase; letter-spacing: .06em; color: #c3cdc6; }
 .utilities button:hover, footer button:hover { color: var(--signal); }
+/* Cloud save state on the Account button: cyan when synced, gold while saving, red when it needs a decision. */
+#account { position: relative; }
+#account[data-cloud]:not([data-cloud=off])::after { content: ""; position: absolute; right: 4px; top: 4px; width: 8px; height: 8px; background: var(--cyan); box-shadow: 0 0 0 2px #05100f; }
+#account[data-cloud=pending]::after { background: var(--gold); }
+#account[data-cloud=conflict]::after { background: var(--signal); }
 footer { position: absolute; bottom: max(3.5vh,env(safe-area-inset-bottom)); inset-inline: var(--edge); justify-content: space-between; font-size: clamp(14px,1.22vw,23px); color: #d3d9ce; }
 footer, kbd, .hintkeys { text-transform: uppercase; letter-spacing: .055em; }
 footer button { letter-spacing: .055em; text-transform: uppercase; gap: .55em; text-shadow: 0 1px 5px #000; }

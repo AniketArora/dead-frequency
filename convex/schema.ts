@@ -6,6 +6,8 @@ export const consent = v.object({
   performance: v.boolean(),
   gameplay: v.boolean(),
   errors: v.boolean(),
+  /** Set once the player has answered the diagnostics question, either way, so it is asked only once. */
+  decided: v.optional(v.boolean()),
 });
 export const sample = v.union(
   v.object({

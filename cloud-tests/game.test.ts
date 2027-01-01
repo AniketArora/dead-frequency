@@ -82,6 +82,29 @@ test("consent enforced by category on the server and can be withdrawn", async ()
   expect((await b.query(api.game.records, opts)).page).toHaveLength(0);
   expect((await a.query(api.game.records, opts)).page).toHaveLength(1);
 });
+test("the diagnostics question is remembered once answered, and a no sends nothing", async () => {
+  const { a } = setup();
+  await a.mutation(api.game.commit, snapshot);
+  expect((await a.query(api.game.load)).choices.decided).toBeFalsy();
+  const no = {
+    device: false,
+    performance: false,
+    gameplay: false,
+    errors: false,
+    decided: true,
+  };
+  await a.mutation(api.game.privacy, { expected: "a", choices: no });
+  const state = await a.query(api.game.load);
+  expect(state.choices).toEqual(no);
+  expect(
+    await a.mutation(api.game.report, {
+      expected: "a",
+      build: "dev",
+      session: "fixture",
+      data: { kind: "errors", code: "context" },
+    }),
+  ).toBe(false);
+});
 test("rejects malformed, oversized and out-of-range progression", async () => {
   const { a } = setup();
   for (const payload of [

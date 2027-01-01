@@ -81,6 +81,9 @@ function startEngine() {
     return view;
   });
 }
+/** Cloud save state, drawn as a mark on the Account button. The account module is only loaded once it matters. */
+let cloud: import("./account").Status = "off";
+let resuming = false, unreachable = false;
 let save: SaveData = loadSave();
 let game: GameState | null = null;
 /** The run that was left in the middle, while the menus are up. */
@@ -243,11 +246,14 @@ function menu(): void {
   }
   hud.querySelector("#leaderboard")!.addEventListener("click", async () => {
     try {
-      const { showLeaderboard } = await import("./leaderboard");
-      if (hud.querySelector("#leaderboard") && !document.querySelector("dialog[open]")) showLeaderboard(openAccount);
+      const [{ showLeaderboard }, account] = await Promise.all([import("./leaderboard"), cloud !== "off" ? import("./account") : undefined]);
+      if (hud.querySelector("#leaderboard") && !document.querySelector("dialog[open]"))
+        showLeaderboard({ account: openAccount, callsign: account?.leaderboard.callsign(), join: account?.leaderboard.join });
     } catch { notice("Leaderboard unavailable."); }
   });
   document.querySelector("#account")?.addEventListener("click",openAccount);
+  paintCloud();
+  void resumeCloud();
   hud.querySelector("#go")!.addEventListener("click", () => transmit(() => kept ? resume() : deploy()));
   const sound = hud.querySelector<HTMLButtonElement>("#sound")!;
   const updateSound = () => {
@@ -1906,24 +1912,51 @@ if(new URLSearchParams(location.search).get("benchmark")==="1"){
   }, still.matches ? 100 : 1400);
 }
 
+const accountHooks = (): import("./account").Hooks => ({
+  save: () => save,
+  refresh: () => {
+    save=loadSave();
+    kept=takeOut();
+    deadAir=!!kept?.run.air;
+    mapId=kept?.run.map??"yard";
+    tier=kept?.run.tier??1;
+    charId=kept?.run.charId??"scout";
+    challengeId=kept?.run.challenge??null;
+    menu();
+  },
+  notice,
+  idle: () => !game && !!document.querySelector("#account"),
+  status: (status) => { cloud = status; paintCloud(); },
+});
+function paintCloud() {
+  const button = document.querySelector<HTMLButtonElement>("#account");
+  if (!button) return;
+  button.dataset.cloud = cloud;
+  button.title = { off: "Account · Sign in to save to the cloud", on: "Account · Cloud save on", pending: "Account · Saving to the cloud", conflict: "Account · Your cloud save needs a decision" }[cloud];
+  button.setAttribute("aria-label", button.title);
+}
 async function openAccount(){
   try{
     const account=await import("./account");
     if(game||!document.querySelector("#account"))return;
-    await account.open(save,()=>{
-      save=loadSave();
-      kept=takeOut();
-      deadAir=!!kept?.run.air;
-      mapId=kept?.run.map??"yard";
-      tier=kept?.run.tier??1;
-      charId=kept?.run.charId??"scout";
-      challengeId=kept?.run.challenge??null;
-      menu();
-    },notice);
+    await account.open(accountHooks());
   }catch{notice("Account service unavailable. Local play is still available.");}
 }
+/** A device that used cloud saves before links itself at the menu, without a dialog. */
+async function resumeCloud(){
+  if(resuming||cloud!=="off"||readStored("df-cloud-menu")!=="yes")return;
+  resuming=true;
+  try{await (await import("./account")).resume(accountHooks());}
+  catch{if(!unreachable)notice("Couldn't reach your cloud save. Playing the guest save for now.");unreachable=true;}
+  finally{resuming=false;}
+}
 try{
- if(new URLSearchParams(location.search).has("account")||readStored("df-cloud-menu")==="yes") void openAccount();
+  const params=new URLSearchParams(location.search);
+  if(params.has("account")){
+    params.delete("account");
+    history.replaceState(history.state,"",location.pathname+(params.size?"?"+params:"")+location.hash);
+    void openAccount();
+  }
 }catch{}
 
 if (import.meta.env.DEV) void import("./debug").then(({ installDebug }) => {
