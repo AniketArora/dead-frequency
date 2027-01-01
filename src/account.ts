@@ -286,6 +286,7 @@ export async function open(
       panel.dataset.listening = "yes";
       window.addEventListener("error", () => error("exception"));
       window.addEventListener("unhandledrejection", () => error("promise"));
+      window.addEventListener("df:gpu-error", () => error("context"));
       document.addEventListener(
         "webglcontextlost",
         () => error("context"),
