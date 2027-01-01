@@ -1318,17 +1318,33 @@ function addPick(list: Element, rarity: string, choice: Choice, take: () => void
   return b;
 }
 
-/** Refresh, skip and banish have a few uses per run, and each use costs more gold than the last. Null before any are unlocked. */
-function rationed(id: "refresh" | "skip" | "banish", runs: number, used: number, act: () => void): HTMLButtonElement | null {
+/** Refresh, skip and banish have a few uses per run, and each use costs more gold than the last.
+ *  The button is always there: locked, spent or too dear, it stays on the panel and says why. */
+function rationed(id: "refresh" | "skip" | "banish", runs: number, used: number, act: () => void): HTMLButtonElement {
   const total = (save.shop[id] ?? 0) + Number(save.runs >= runs), left = total - used, cost = rsbGoldCost(used);
-  if (!total || !game) return null;
   const b = document.createElement("button");
   b.className = "card";
   b.id = id;
-  b.disabled = left <= 0 || game.gold < cost;
-  b.innerHTML = `${id}<small>${left <= 0 ? "None left" : `${left} left${cost ? ` · ${cost} gold` : ""}`}</small>`;
+  b.disabled = left <= 0 || (game?.gold ?? 0) < cost;
+  b.innerHTML = `${id}<small>${!total ? `Unlocks after ${runs} runs` : left <= 0 ? "None left" : `${left} left${cost ? ` · ${cost} gold` : ""}`}</small>`;
   b.onclick = act;
   return b;
+}
+
+/** How long a panel that opens by itself ignores presses. It can come up under a thumb on its way to Jump,
+ *  a number key pressed twice, or the cursor the pointer lock just let go of in the middle of the screen. */
+const SETTLE_MS = 400;
+
+/** Swallows every press on a panel until it has been on screen for `ms`. Taps, clicks, Enter or Space on a
+ *  focused button, and the number keys (which call .click()) all arrive as a click, so one capturing listener
+ *  above every button covers them. `inert` would not: it blocks the pointer but leaves .click() working. */
+function holdPresses(panel: HTMLElement, ms: number): void {
+  const from = performance.now() + ms;
+  panel.addEventListener("click", (e) => {
+    if (performance.now() >= from) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, { capture: true });
 }
 
 function paintOverlay(): void {
@@ -1450,7 +1466,7 @@ function paintOverlay(): void {
         panel.querySelector("h2")!.textContent = banishing ? "Banish which one?" : "Choose an upgrade";
       }),
     ];
-    panel.querySelector("#tools")!.append(...tools.filter((b) => b !== null));
+    panel.querySelector("#tools")!.append(...tools);
   } else if (o.kind === "chest") {
     const item = ITEM_BY_ID[o.item], count = (g.items[item.id] ?? 0) + 1;
     root.innerHTML = `<div class="panel ${item.rarity}"><h3 class="rarity">${item.rarity}${count > 1 ? ` · You will have ${count}` : ""}</h3>
@@ -1460,8 +1476,7 @@ function paintOverlay(): void {
       closeOverlay(g, save);
       settle();
     });
-    const banish = rationed("banish", 9, g.banishUsed, () => { banishChest(g, save); settle(); });
-    if (banish) root.querySelector("#tools")!.append(banish);
+    root.querySelector("#tools")!.append(rationed("banish", 9, g.banishUsed, () => { banishChest(g, save); settle(); }));
     revealChest(root, item.rarity, item.id, o.pool ?? [], step => chestSound(step, item.rarity));
   } else if (o.kind === "moai") {
     root.innerHTML = `<div class="panel"><h3>${o.golden ? "Gold Moai · Legendary items" : "Moai"}</h3><h2>Pick one item</h2><div class="picks" id="st"></div></div>`;
@@ -1532,12 +1547,7 @@ function paintOverlay(): void {
     on("#retry", () => { menu(); void deploy(); });
     on("#no", menu);
   }
-  if (o.kind === "level" || o.kind === "stats") {
-    // These open by themselves, often under a thumb that was on its way to Jump.
-    const panel = root.querySelector<HTMLElement>(".panel")!;
-    panel.inert = true;
-    setTimeout(() => { panel.inert = false; }, 260);
-  }
+  if (o.kind === "level" || o.kind === "stats") holdPresses(root.querySelector<HTMLElement>(".panel")!, SETTLE_MS);
 }
 
 /** A locked pointer cannot click a card. Panels let go of it, and play takes it back. */
