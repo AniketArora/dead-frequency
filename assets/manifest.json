@@ -1107,16 +1107,16 @@
   {
     "file": "models/runtime/zombie-lod.bin",
     "shipped": true,
-    "source": "project: scripts/optimize-models.mjs, a shorter triangle list for zombie.glb",
-    "sha256": "0184f65a0c1c6a94e859dfef3c5ecbceb606e12e113649bf5fad38f31b2fae49",
-    "bytes": 3528
+    "source": "project: scripts/walker-lod.mjs, a shorter triangle list for zombie.glb",
+    "sha256": "bac63e5452fa00a50e66da0261c318797dd610acc00f55f0777ba2ef0f05100b",
+    "bytes": 3600
   },
   {
     "file": "models/runtime/zombie.glb",
     "shipped": true,
-    "source": "https://mint.gg/api/moving-packs/free/realistic-zombie-man",
-    "sha256": "c7240054155bd109c8d668879888fb7a84f4416cb7d6c8a90eba6e1705feaf89",
-    "bytes": 110592,
+    "source": "project: body modelled by scripts/build-walker.sh on the CC0 Mint rig and clips (assets/rigs/walker-rig.glb)",
+    "sha256": "314adf07ea45f14cfec40265c9864384a5d73dcc8864ea33c5b5a23b090348e8",
+    "bytes": 302072,
     "meshes": 1,
     "animations": [
       "jog",

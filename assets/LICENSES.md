@@ -11,7 +11,8 @@ The [asset manifest](manifest.json) covers every model, picture and sound under 
 | `portraits/` | `scripts/portraits.mjs`, which photographs the game's own operators, uniforms and hats | Made for this project. The figure is the CC0 `trooper` |
 | `dead-frequency.mp3` | An AI audio generator, 26 December 2026, from an original prompt | Made for this project |
 | `transmission.webp` | An AI image generator, 26 December 2026, from an original prompt. The source picture is not kept in the repository | Made for this project |
-| `trooper`, `zombie` | [Mint](https://github.com/mintdotgg/free-animated-3d-characters) | CC0 1.0, stated inside the source files |
+| `runtime/zombie.glb` body and colour map | `scripts/build-walker.sh`: modelled, sculpted and baked in code by `scripts/make_walker.py` | Made for this project |
+| `trooper`, the source `zombie`, and the walker's skeleton and clips (`assets/rigs/walker-rig.glb`) | [Mint](https://github.com/mintdotgg/free-animated-3d-characters) | CC0 1.0, stated inside the source files |
 | `ghost`, `mummy` | [Pixor library](https://pixor.art/library/) | CC0 1.0, stated inside the files |
 | `scorpion` | [Gobkit](https://gobkit.com) | CC0 1.0, stated inside the source file |
 | `zribcage`, `barrel`, `watertower` | [Quaternius Zombie Apocalypse Kit](https://quaternius.com/packs/zombieapocalypsekit.html) | CC0, stated on the pack page |
