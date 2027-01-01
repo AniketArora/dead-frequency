@@ -19,5 +19,5 @@ try{
  }
  __view.sync(g);return [g.enemies.length,g.camYaw,__view.renderer.info.render.triangles]
  }));
- await page.screenshot({path:'docs/field/infected/yard.png'});
+ await page.screenshot({path:'captures/infected/yard.png'});
 }finally{await browser.close()}

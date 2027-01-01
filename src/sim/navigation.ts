@@ -1,4 +1,4 @@
-import { arenaRadius, blockedShot, blocksFor, obstructed, resolveBlocks } from "./yard";
+import { arenaRadius, blockedShot, blocksFor, obstructed, resolveBlocks, yardLayout } from "./yard";
 import type { GameState, Enemy } from "./types";
 
 type Target = Pick<GameState, "map" | "px" | "pz">;
@@ -104,7 +104,8 @@ class Routes {
 
 const charts = new Map<string, Routes>();
 function routesFor(map: string, radius: number, rim: number) {
-  const key = `${map} ${radius} ${rim}`;
+  const key = `${map} ${radius} ${rim} ${map === "yard" ? yardLayout() : 0}`;
+  if (charts.size > 24) charts.clear();
   let routes = charts.get(key);
   if (!routes) charts.set(key, routes = new Routes(map, radius, rim));
   return routes;

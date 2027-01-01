@@ -287,7 +287,8 @@ function sculptWalker(source: THREE.BufferGeometry) {
 
 export const walker: Build = (parent, body, clip, lod) => {
   const skin = body.getObjectByProperty("isSkinnedMesh",true) as THREE.SkinnedMesh | undefined;
-  const original = skin?.geometry;
+  // The Station 07 body arrives sculpted. Only the older, plainer mesh needs the pass here.
+  const original = skin?.userData.sculpted ? undefined : skin?.geometry;
   if (skin && original) skin.geometry = sculptWalker(original);
   try {
     return dressed(parent, "zombie", body, stalkingWalk(clip), lod, streetGear);

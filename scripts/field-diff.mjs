@@ -1,7 +1,7 @@
 import {execFileSync} from "node:child_process";
 import {readdirSync,writeFileSync} from "node:fs";
 const [from="before",to="current"]=process.argv.slice(2);
-const root="docs/field/";
+const root="captures/field/";
 const pixels=path=>execFileSync("ffmpeg",["-loglevel","error","-threads","1","-i",path,"-f","rawvideo","-pix_fmt","rgb24","-"],{maxBuffer:4000000});
 const report=[];
 for(const name of readdirSync(root+from).filter(f=>f.endsWith(".png"))){

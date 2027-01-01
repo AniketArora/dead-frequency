@@ -4,11 +4,17 @@ import type { MapId } from "./data/maps";
 /** Drawn on every map: the operator and all bosses, the common dead, and the relays. */
 export const CORE = ["trooper", "zombie", "relay"];
 
+/** Photoscanned CC0 clutter from Poly Haven for Station 07, made by scripts/polyhaven-props.py. */
+export const YARD_PROPS = ["drum_hazard", "drum_blue", "crate_military", "jerrycan", "generator", "propane", "barrier_concrete", "tyre", "floodlight", "ammo_box", "trashbag"].map(name => `ph/${name}`);
+
+/** Scanned CC0 Poly Haven ground sets for Station 07, packed by scripts/ground-pbr.sh. */
+export const GROUND_SCANS = ["asphalt-albedo", "asphalt-relief", "potholes-albedo", "potholes-relief", "slab-albedo", "slab-relief"];
+
 /** What each map adds. Nothing outside these lists is ever downloaded, or copied into a build. */
 export const KIT: Record<MapId, { models: string[]; ground: string[] }> = {
   yard: {
-    models: ["zribcage", "ghost", "yard_barricade", "crate", "barrel"],
-    ground: ["asphalt", "yard", "ivy", "rain"],
+    models: ["zribcage", "ghost", "yard_barricade", "crate", "barrel", ...YARD_PROPS.flatMap(name => [name, `${name}-far`])],
+    ground: ["asphalt", "yard", "ivy", ...GROUND_SCANS],
   },
   dune: {
     models: ["mummy", "scorpion", "ghost", "dune_sandbag", "dune_barrier", "dune_cactus", "dune_aqueduct", "rubble", "watertower"],
@@ -21,14 +27,14 @@ export const KIT: Record<MapId, { models: string[]; ground: string[] }> = {
 };
 
 /** Bodies each map builds for itself out of what is already loaded. */
-export const VARIANTS: Record<MapId, string[]> = { yard: ["riot", "bones"], dune: ["cactus", "bones", "roller"], fog: ["bones"] };
+export const VARIANTS: Record<MapId, string[]> = { yard: ["riot"], dune: ["cactus", "bones", "roller"], fog: ["bones"] };
 
 /** Models that go through `npm run optimize`. The rest are small enough to ship as they are. */
 const PACKED = new Set(["trooper", "zombie", "zribcage", "scorpion", "relay"]);
 
 export const modelFile = (name: string) =>
   `/models/${PACKED.has(name) || /^(yard|dune|fog)_/.test(name) ? "runtime/" : ""}${name}.glb`;
-export const compressedGround = (name: string) => name !== "ivy" && name !== "rain";
+export const compressedGround = (name: string) => name !== "ivy" && !GROUND_SCANS.includes(name);
 export const groundFile = (name: string) => `/textures/runtime/${name}.webp`;
 /** A shorter triangle list for walkers in the distance. */
 export const DISTANT_WALKER = "/models/runtime/zombie-lod.bin";
@@ -72,6 +78,8 @@ const RIOT = new Set(["tank", "plated", "brute"]);
 /** The animated body an enemy wears. */
 export function bodyOf(kind: string, map: MapId): string {
   if (map === "yard" && RIOT.has(kind)) return "riot";
+  // Station 07 has no graves. Its bonewalkers are suited lab crew on the shared walker body.
+  if (map === "yard" && kind === "bonewalker") return "zombie";
   if (map === "dune" && kind === "spitter") return "cactus";
   return BODY.get(kind) ?? "zombie";
 }

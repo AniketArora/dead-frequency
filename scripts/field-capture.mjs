@@ -3,7 +3,7 @@ import puppeteer from "puppeteer-core";
 import { mkdirSync, writeFileSync, rmSync, mkdtempSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 const [label="candidate", port="5174", mode="all"] = process.argv.slice(2);
-const dir="docs/field/"+label;
+const dir="captures/field/"+label;
 mkdirSync(dir,{recursive:true});
 const browser=await puppeteer.launch({executablePath:process.env.CHROME || "/usr/bin/chromium-browser",args:["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-dev-shm-usage"]});
 try {

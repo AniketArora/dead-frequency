@@ -4,7 +4,7 @@ import { activeEvent, initAir, visitStation, roundSize, improveRoll } from "./de
 import { bridgeY, expedition, remainingFuses, hangHeight, hiddenArmory, rideFrom, ridePoint, zips } from "./expedition";
 import { overdrive } from "./overdrive";
 import { steer } from "./navigation";
-import { arenaRadius, stations, blockedShot, obstructed, resolveBlocks, yardHeight, standHeight, nearBlock, trunkAt } from "./yard";
+import { arenaRadius, stations, blockedShot, obstructed, resolveBlocks, yardHeight, standHeight, nearBlock, trunkAt, layoutYard, yardPads, yardFixtures } from "./yard";
 import { CHALLENGE_BY_ID, type ChallengeDef } from "../data/challenges";
 import { CHAR_BY_ID } from "../data/characters";
 import { SKINS } from "../data/cosmetics";
@@ -874,14 +874,14 @@ function placeWorld(g: GameState, rng: () => number, save: SaveData, deadAir = f
   const goods = mulberry32(g.seed * 31 + g.stage * 7919 + 17);
   g.boomOn = 0;
   const chests = c?.noItems ? 0 : Math.round(46 * map.chestMul);
-  const pads = [[4,9], [0,30], [27,0], [0,-34], [-26,0], [-26,29], [24,29], [-24,-31], [26,-30]];
+  const pads = yardPads.map(([x, z]) => [x, z]);
   const outer = g.map === "yard";
   if (outer) g.interact.push(...expedition(g.seed+g.stage-1).filter(d=>!c?.noItems || (d.system!=="breach" && d.system!=="lift" && d.system!=="fuse")));
   if (deadAir) return initAir(g, pads);
   // Finds that always sit in the same place, so nothing else may land on them.
   const cache = outer ? hiddenArmory(g.seed + g.stage) : undefined;
   const fixed = [[40, 40], ...(outer ? [...pads, ...stations.map(s => [s.x, s.z]), ...zips.flatMap((zip) => [[zip.ax, zip.az], [zip.bx, zip.bz]]), ...(cache ? [[cache.x, cache.z]] : [])] : [pads[0]]), ...{
-    yard: [[22, -18], [-18, 8], [-30, 24], [28, 16], [-14, -32]],
+    yard: yardFixtures.slice(0, 5).map(([x, z]) => [x, z]),
     dune: [[-20, -28], [34, 10], [18, -36]],
     fog: [[8, -6], [-24, 18]],
   }[g.map]];
@@ -1076,6 +1076,7 @@ export function startRun(opts: {
     tier: opts.tier,
     stage: 1,
     seed,
+    cover: opts.map === "yard" ? seed : 0,
     charId: opts.charId,
     stats,
     hp: finalStat("maxHp", stats.maxHp),
@@ -1231,6 +1232,7 @@ export function startRun(opts: {
   g.jumpsLeft = Math.floor(S(g, "extraJumps"));
   const plate = g.weapons.find((w) => w.id === "aegis");
   if (plate) g.aegisLeft = plate.proj + Math.floor(S(g, "quantity"));
+  if (g.map === "yard") layoutYard(g.cover);
   placeWorld(g, rng, opts.save, opts.deadAir);
   if (chal(g)?.vault) {
     g.cryptKey = true;
@@ -3715,6 +3717,8 @@ function slidePace(g: GameState, dx: number, dz: number, dt: number): number {
 
 export function step(g: GameState, input: Input, dtRaw: number, save: SaveData): void {
   if (g.over) return;
+  // A run picked up later, or a second one side by side, brings its own cover back.
+  if (g.map === "yard") layoutYard(g.cover);
   if (g.overlay.kind === "none" && g.pendingLevels > 0) {
     g.pendingLevels--;
     applyLevelGains(g);

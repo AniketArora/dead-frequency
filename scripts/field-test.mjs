@@ -5,7 +5,7 @@ import path from "node:path";
 
 const mode = process.argv[2] || "after";
 const tuning = process.env.DF_TUNING === "1";
-const out = tuning ? "docs/tuning" : "docs/playtest";
+const out = tuning ? "captures/tuning" : "captures/playtest";
 fs.mkdirSync(out,{recursive:true});
 const dir = name => path.resolve((tuning ? "/tmp/df-tuning-" : "/tmp/df-field-")+name);
 if (mode === "before" || mode === "after") {

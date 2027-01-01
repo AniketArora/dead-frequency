@@ -1,3 +1,4 @@
+import { shaftGeometry, shaftMaterial } from "./wall-lamps";
 import * as THREE from "three";
 import { Sculpt, lit, weathered } from "./sculpt";
 
@@ -106,17 +107,7 @@ export function sirenBeacon(x: number, z: number) {
 
 export function searchlight(x: number, z: number) {
   const group = new THREE.Group();
-  const cone=new THREE.CylinderGeometry(.16,2.4,16,14,10,true).translate(0,-8,0);
-  const position=cone.attributes.position;
-  const rgba=new THREE.BufferAttribute(new Float32Array(position.count*4),4);
-  for(let i=0;i<position.count;i++){
-    const t=-position.getY(i)/16;
-    rgba.setXYZW(i,1,.84,.59,.22*(1-t)**2);
-  }
-  cone.setAttribute("color",rgba);
-  const beam=new THREE.Mesh(cone,new THREE.MeshBasicMaterial({
-    transparent:true,vertexColors:true,depthWrite:false,side:THREE.BackSide,blending:THREE.AdditiveBlending,
-  }));
+  const beam=new THREE.Mesh(shaftGeometry(.2,3,18,[1,.86,.62],.3),shaftMaterial());
   beam.rotation.x=-1.24;
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(.38, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff1c8 }));
   group.add(beam, lamp);

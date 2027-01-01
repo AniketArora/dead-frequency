@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { MeshLambertNodeMaterial, type NodeBuilder } from "three/webgpu";
-import { float, texture, uv, vec2, vec3, vec4, abs, attribute, diffuseColor, luminance, mix, mrt, normalLocal, normalView, positionLocal, positionViewDirection, select, smoothstep, step, uniform, varying, vertexIndex } from "three/tsl";
+import { float, texture, uv, vec2, vec3, vec4, abs, attribute, diffuseColor, luminance, mix, mrt, normalLocal, normalView, normalWorld, positionLocal, positionViewDirection, select, smoothstep, step, uniform, varying, vertexIndex } from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GEAR, outfit, walkerGear, walkerShapes } from "./outfits";
+import { actorPools } from "./local-light";
 
 const frames = 24;
 const capacity = 640;
@@ -145,7 +146,9 @@ function crowdMaterial(map: THREE.Texture | null, poses: THREE.DataTexture, opac
   // rest of it, and even that brightens its own colours instead of painting over them.
   const fill = smoothstep(.12, .5, luminance(walk.rgb)).mul(diffuseColor.rgb.mul(.8).add(.04)).add(.09);
   const light = walk.rgb.mul(edge.mul(edge).mul(1.7).add(fill)).add(uniform(rim).mul(wears ? skin.mul(.7).add(.3) : 1).mul(edge.pow(3).add(smoothstep(.36,.5,edge).mul(.045))));
-  material.emissiveNode = clothes ? light.add(clothes.glow.mul(skin)) : light;
+  // Wall lamps at Station 07 light whoever walks through their pools.
+  const pooled = light.add(diffuseColor.rgb.mul(actorPools(normalWorld.y)).mul(.9));
+  material.emissiveNode = clothes ? pooled.add(clothes.glow.mul(skin)) : pooled;
   return material;
 }
 

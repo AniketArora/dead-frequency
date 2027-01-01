@@ -1,0 +1,70 @@
+[
+  {
+    "id": "Barrel_01",
+    "name": "drum_hazard",
+    "triangles": 2400,
+    "texture": 512
+  },
+  {
+    "id": "barrel_03",
+    "name": "drum_blue",
+    "triangles": 1500,
+    "texture": 512
+  },
+  {
+    "id": "old_military_crate",
+    "name": "crate_military",
+    "triangles": 2500,
+    "texture": 512,
+    "keep": "_a$"
+  },
+  {
+    "id": "metal_jerrycan_green",
+    "name": "jerrycan",
+    "triangles": 1600,
+    "texture": 512
+  },
+  {
+    "id": "portable_generator",
+    "name": "generator",
+    "triangles": 6000,
+    "texture": 1024
+  },
+  {
+    "id": "propane_tank",
+    "name": "propane",
+    "triangles": 2000,
+    "texture": 512
+  },
+  {
+    "id": "concrete_road_barrier_02",
+    "name": "barrier_concrete",
+    "triangles": 2400,
+    "texture": 1024
+  },
+  {
+    "id": "old_tyre",
+    "name": "tyre",
+    "triangles": 2000,
+    "texture": 512
+  },
+  {
+    "id": "flood_lights",
+    "name": "floodlight",
+    "triangles": 5000,
+    "texture": 512,
+    "keep": "standing_double_a_"
+  },
+  {
+    "id": "ammo_box",
+    "name": "ammo_box",
+    "triangles": 1800,
+    "texture": 512
+  },
+  {
+    "id": "trashbag",
+    "name": "trashbag",
+    "triangles": 2000,
+    "texture": 512
+  }
+]

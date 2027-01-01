@@ -14,13 +14,13 @@ const ZONES: Zone["kind"][] = ["fire", "poison", "mine", "hole", "orbit", "hazar
  * A throwaway run with one of everything in front of the camera. Drawing it once builds a map's shaders, so the first
  * shot, the first boss and the first step into the crypt do not stall. Fog has a second scene for its crypt.
  */
-export function rehearsal(map: MapId, charId: string): GameState[] {
-  const open = scene(map, charId, false);
-  return map === "fog" ? [open, scene(map, charId, true)] : [open];
+export function rehearsal(map: MapId, charId: string, seed = 1): GameState[] {
+  const open = scene(map, charId, false, seed);
+  return map === "fog" ? [open, scene(map, charId, true, seed)] : [open];
 }
 
-function scene(map: MapId, charId: string, inVault: boolean): GameState {
-  const g = startRun({ map, tier: map === "fog" ? 3 : 1, charId, save: defaultSave(), clock: 1, seed: 1 });
+function scene(map: MapId, charId: string, inVault: boolean, seed: number): GameState {
+  const g = startRun({ map, tier: map === "fog" ? 3 : 1, charId, save: defaultSave(), clock: 1, seed });
   g.inVault = inVault;
   if (inVault) g.px = g.pz = 0;
   const floor = (x: number, z: number) => inVault ? 0 : terrainY(g, x, z);

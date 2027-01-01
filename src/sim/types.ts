@@ -231,6 +231,8 @@ export type GameState = {
   tier: 1 | 2 | 3;
   stage: number;
   seed: number;
+  /** The seed the Yard's loose cover was laid out from. Runs saved before the cover moved keep the authored layout, 0. */
+  cover: number;
   charId: string;
   stats: Record<StatId, Bracket>;
   hp: number;

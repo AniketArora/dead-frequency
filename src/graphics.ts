@@ -6,16 +6,17 @@ export const graphicsControls = {
   shadows: { label: "Actor shadows", values: { contact: "Contact", directional: "Directional", cascaded: "Cascaded" } },
   visibility: { label: "Scenery culling", values: { cpu: "Standard", gpu: "WebGPU Hi-Z" } },
   fog: { label: "Local fog", values: { off: "Off", on: "On" } },
-  reflections: { label: "Reflections", values: { off: "Off", probe: "Probe", planar: "Live puddle" } },
+  reflections: { label: "Reflections", values: { off: "Off", probe: "Probe", planar: "Live puddle", ssr: "Screen-space" } },
+  bloom: { label: "Bloom", values: { off: "Off", subtle: "Subtle" } },
 } as const;
 export type GraphicsControl = keyof typeof graphicsControls;
 type Graphics = { [K in GraphicsControl]: keyof typeof graphicsControls[K]["values"] };
 export const graphicsKeys = Object.keys(graphicsControls) as GraphicsControl[];
 export const presets = {
-  performance: { visibility: "cpu", resolution: "reduced", aa: "adaptive", shadows: "contact", fog: "off", reflections: "off" },
-  balanced: { visibility: "cpu", resolution: "adaptive", aa: "adaptive", shadows: "directional", fog: "on", reflections: "probe" },
-  ultra: { visibility: "gpu", resolution: "adaptive", aa: "cinematic", shadows: "cascaded", fog: "on", reflections: "planar" },
-  high: { visibility: "cpu", resolution: "full", aa: "smaa", shadows: "directional", fog: "on", reflections: "planar" },
+  performance: { visibility: "cpu", resolution: "reduced", aa: "adaptive", shadows: "contact", fog: "off", reflections: "off", bloom: "off" },
+  balanced: { visibility: "cpu", resolution: "adaptive", aa: "adaptive", shadows: "directional", fog: "on", reflections: "probe", bloom: "subtle" },
+  ultra: { visibility: "gpu", resolution: "adaptive", aa: "cinematic", shadows: "cascaded", fog: "on", reflections: "ssr", bloom: "subtle" },
+  high: { visibility: "cpu", resolution: "full", aa: "smaa", shadows: "directional", fog: "on", reflections: "ssr", bloom: "subtle" },
 } satisfies Record<string, Graphics>;
 export type GraphicsPreset = keyof typeof presets;
 export const graphics: Graphics = { ...presets.balanced };

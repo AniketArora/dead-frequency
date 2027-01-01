@@ -2,6 +2,7 @@ import { brushMap } from "./reclamation";
 import { activeEvent } from "./sim/dead-air";
 import { cloudMask } from "./clouds";
 import { alpineSkyline } from "./alpine";
+import { sitePools } from "./local-light";
 import * as THREE from "three";
 import { MeshBasicNodeMaterial, SpriteNodeMaterial } from "three/webgpu";
 import {
@@ -27,7 +28,7 @@ export type Look = {
 export const LOOKS: Record<"yard" | "dune" | "fog" | "crypt", Look> = {
   yard: {
     haze: 0x283951, top: 0x080f1c, near: 11, far: 57,
-    sky: 0xa6c8ed, earth: 0x35283b, ambient: 1.16,
+    sky: 0xa6c8ed, earth: 0x35283b, ambient: .62,
     sun: 0xffce98, sunPower: 2.9, sunFrom: [11, 16, 24],
     fill: 0xf48e60, fillPower: .63,
     lamp: 0xffbf93, lampPower: 23, lampReach: 22,
@@ -78,7 +79,7 @@ const sunset = {
 };
 const moonlight = {
   haze: new THREE.Color(0x243b53), top: new THREE.Color(0x0b1021),
-  sun: new THREE.Color(0x86b9ff), sky: new THREE.Color(0x86a8e8),
+  sun: new THREE.Color(0x9fb8dc), sky: new THREE.Color(0x8794aa),
   floor: new THREE.Vector3(.41, .61, .98),
 };
 const ember = new THREE.Color(LOOKS.yard.motes.color);
@@ -275,7 +276,9 @@ export class Atmosphere {
     air.positionNode = this.anchor.add(place).add(vec3(0, 2.8, 0));
     const twinkle = sin(time.mul(seed.x.mul(3).add(1.2)).add(id)).mul(.35).add(.65);
     const edge = smoothstep(.5, .32, place.y.div(box.y).abs().max(place.x.div(box.x).abs()));
-    const glint = drop.select(this.grain, this.tint.mul(twinkle));
+    // Drops falling through a Station 07 lamp pool catch its sodium light.
+    const lit = sitePools(this.anchor.xz.add(place.xz)).mul(this.grain.y.mul(2.4));
+    const glint = drop.select(this.grain.add(lit), this.tint.mul(twinkle));
     air.colorNode = texture(spark).mul(varying(glint.mul(edge)));
     air.scaleNode = varying(drop.select(this.streak, vec2(this.size)).mul(seed.y.mul(1.1).add(.6)));
     air.rotationNode = varying(drop.select(this.lean, 0));
@@ -371,12 +374,14 @@ export class Atmosphere {
     const event = activeEvent(g);
     const progress = final || event === "blackout" || event === "blood" ? 1 : g.stageT / timers[g.stage - 1];
     const smooth = THREE.MathUtils.smoothstep;
-    const evening = smooth(progress, .26, .55);
-    const night = smooth(progress, .63, .94);
+    // Station 07 is always fought at night. The stage clock only deepens it towards a moonless dark.
+    const evening = 1;
+    const night = .78 + .22 * smooth(progress, .4, .94);
     const clouds = final ? 0 : smooth(progress,.46,.61) - smooth(progress,.76,.93);
     dawn.value=(1-night)*(1-clouds*.84);
     if(!this.blind) clear.value=1-clouds*.54;
-    this.blow("yard", smooth(clouds, .25, 1));
+    // A drizzle never quite stops over Station 07. A front brings the real rain.
+    this.blow("yard", Math.max(.22, smooth(clouds, .25, 1)));
     this.tint.value.setFromColor(ember).multiplyScalar(1 - this.weather);
     const blend = (out: THREE.Color, key: "haze" | "top" | "sun" | "sky") =>
       out.lerpColors(daylight[key], sunset[key], evening).lerp(moonlight[key], night);
@@ -388,8 +393,8 @@ export class Atmosphere {
     }
     blend(lights.sun.color, "sun");
     blend(lights.hemi.color, "sky");
-    lights.sun.intensity = (1.84 - night * .35) * (1 - clouds * .46);
-    lights.lamp.intensity = 9 + night * 13 + clouds * 6;
+    lights.sun.intensity = (1.5 - night * .62) * (1 - clouds * .46);
+    lights.lamp.intensity = 20 + night * 16 + clouds * 6;
     floor.lerpVectors(daylight.floor, sunset.floor, evening).lerp(moonlight.floor, night).multiplyScalar(1 - clouds * .27);
     if (event === "blackout") {
       clear.value = 0;

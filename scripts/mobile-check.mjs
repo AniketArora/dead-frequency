@@ -3,7 +3,7 @@ import { preview } from "vite";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-const out="docs/playtest";
+const out="captures/playtest";
 fs.mkdirSync(out,{recursive:true});
 const server=await preview({preview:{host:"127.0.0.1",port:0}});
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/chromium-browser",args:["--no-sandbox","--enable-unsafe-swiftshader"]});

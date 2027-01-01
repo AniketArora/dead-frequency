@@ -7,7 +7,11 @@ const made=[
   [/^models\/(runtime\/)?(yard|dune|fog)_/,"project: scripts/make_map_kits.py"],
   [/^models\/(runtime\/)?relay\.glb$/,"project: scripts/make_relay.py"],
   [/^models\/colt_/,"project: scripts/make_colt_props.py"],
-  [/zombie-lod\.bin$/,"project: scripts/optimize-models.mjs, a shorter triangle list for zombie.glb"],
+  [/^textures\/runtime\/(asphalt|potholes|slab)-(albedo|relief)\.webp$/,"Poly Haven CC0 asphalt_02, road_damaged and cracked_concrete, packed by scripts/ground-pbr.sh"],
+  [/^textures\/runtime\/ivy\.webp$/,"project: drawn by scripts/foliage-atlas.mjs"],
+  [/^models\/ph\//,"Poly Haven CC0 (assets/polyhaven.json), reduced by scripts/polyhaven-props.py"],
+  [/^models\/runtime\/zombie\.glb$/,"project: body modelled by scripts/build-walker.sh on the CC0 Mint rig and clips (assets/rigs/walker-rig.glb)"],
+  [/zombie-lod\.bin$/,"project: scripts/walker-lod.mjs, a shorter triangle list for zombie.glb"],
   [/^portraits\//,"project: scripts/portraits.mjs, pictures of the game's own models"],
   [/^dead-frequency\.mp3$/,"project: generated from an original prompt, 26 Dec 2026"],
   [/^transmission\.webp$/,"project: generated from an original prompt, 26 Dec 2026"],
@@ -33,6 +37,6 @@ for(const file of readdirSync("public",{recursive:true}).sort()){
   }
   rows.push(record);
 }
-writeFileSync("docs/field/assets.json",JSON.stringify(rows,null,2));
+writeFileSync("assets/manifest.json",JSON.stringify(rows,null,2));
 console.log("shipped without a source:",rows.filter(r=>r.shipped&&r.source==="unresolved").map(r=>r.file));
 console.log(rows.length,"files",rows.filter(r=>r.invalidJoints?.length||r.missingImages?.length).map(r=>r.file));

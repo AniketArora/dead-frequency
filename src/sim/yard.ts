@@ -1,12 +1,16 @@
 import { checkpointHeight, townBlocks } from "./town";
+import { armorySpots, expedition, zips } from "./expedition";
+import { mulberry32 } from "../math";
 export type Block = {
   roof?: number;
   x: number; z: number; width: number; depth: number;
   kind: "radar" | "silo" | "turbine" | "wall" | "cargo" | "freight" | "sandbag" | "fence" | "grave" | "arch" | "cactus" | "stone" | "pine" | "prop"
-    | "hull" | "wing" | "tank" | "adobe" | "truck" | "dish" | "derrick" | "tent" | "crates" | "tomb" | "nave" | "angel" | "oak" | "slab" | "well";
+    | "hull" | "wing" | "tank" | "adobe" | "truck" | "dish" | "derrick" | "tent" | "crates" | "tomb" | "nave" | "angel" | "oak" | "slab" | "well" | "barrier";
 };
 
 export const blocks: Block[] = [];
+/** Shipping containers where the authored layout has them. Each run moves, turns, pairs or drops some of them. */
+const containerSlots: (Block & { turn?: boolean })[] = [];
 function wall(x: number, z: number, width: number, depth: number) {
   blocks.push({ x, z, width, depth, kind: "wall", roof: z === 12 ? checkpointHeight(x) : undefined });
 }
@@ -35,13 +39,13 @@ for (const side of [-1, 1]) {
   wall(side * 46, -28, 16, 1);
   wall(side * 15, 58, 22, 1);
   wall(side * 15, -58, 22, 1);
-  // Container rows flank the east-west supply road.
+  // Container rows flank the east-west supply road. Where each one lands changes with the run.
   for (const z of [-18, -8, 8, 18]) {
-    blocks.push({ x: side * 26, z, width: 7, depth: 2.8, kind: z * side > 0 ? "cargo" : "freight" });
+    containerSlots.push({ x: side * 26, z, width: 7, depth: 2.8, kind: z * side > 0 ? "cargo" : "freight", turn: true });
   }
   for (const x of [44, 58]) {
-    blocks.push({ x: side * x, z: 10, width: 3, depth: 10, kind: "freight" });
-    blocks.push({ x: side * x, z: -13, width: 3, depth: 8, kind: "cargo" });
+    containerSlots.push({ x: side * x, z: 10, width: 3, depth: 10, kind: "freight" });
+    containerSlots.push({ x: side * x, z: -13, width: 3, depth: 8, kind: "cargo" });
   }
 }
 
@@ -77,13 +81,13 @@ for (const {x,z,plant} of stations) {
 }
 for (const sx of [-1,1]) for (const sz of [-1,1]) {
   wall(sx*63,sz*56,1,20);
-  blocks.push({x:sx*48,z:sz*64,width:10,depth:3,kind:"cargo"});
+  containerSlots.push({x:sx*48,z:sz*64,width:10,depth:3,kind:"cargo"});
   wall(sx*14,sz*86,18,1);
-  blocks.push({x:sx*86,z:sz*12,width:3,depth:12,kind:"freight"});
+  containerSlots.push({x:sx*86,z:sz*12,width:3,depth:12,kind:"freight"});
   // Stagger the outer checkpoint pairs on the shoulders of the loop.
   wall(sx*56,sz*121,16,1);
   wall(sx*121,sz*56,1,16);
-  blocks.push({x:sx*35,z:sz*149,width:8,depth:3,kind:"cargo"},
+  containerSlots.push({x:sx*35,z:sz*149,width:8,depth:3,kind:"cargo"},
     {x:sx*149,z:sz*35,width:3,depth:8,kind:"freight"});
 }
 
@@ -309,6 +313,10 @@ const TREE_CELL = 8;
 const treeCells = new Map<number, typeof trees>();
 const treeCell = (i: number, j: number) => (i + SIDE / 2) * SIDE + j + SIDE / 2;
 
+// Until a run picks its own, the Yard stands as authored.
+const fixedBlocks = blocks.length;
+blocks.push(...containerSlots.map(({ turn: _, ...b }) => b));
+
 const cellsByMap: Record<string, Cells> = {
   yard: buildCells(blocks), dune: buildCells(duneBlocks), fog: buildCells(fogBlocks),
 };
@@ -460,7 +468,7 @@ const BLOCK_TOP: Record<Block["kind"], number> = {
   cargo: 2.6, freight: 2.8, wall: 2.4, sandbag: 1.1, fence: 1.6, grave: 1.2,
   arch: 3.2, cactus: 2.2, stone: 1.4, pine: 3.5, prop: 2.0, radar: 4.5, silo: 5.5, turbine: 3.0,
   hull: 3.4, wing: 0.9, tank: 4.4, adobe: 2.2, truck: 2.4, dish: 4.5, derrick: 9, tent: 2.3, crates: 1.4,
-  tomb: 3.6, nave: 4, angel: 3.2, oak: 5, slab: 0.9, well: 2.8,
+  tomb: 3.6, nave: 4, barrier: 1.05, angel: 3.2, oak: 5, slab: 0.9, well: 2.8,
 };
 
 export function blockTop(kind: Block["kind"]): number {
@@ -492,4 +500,93 @@ export function nearBlock(x: number, z: number, map: string, dist: number): bool
   return false;
 }
 
-const wildness = foundationMask();
+let wildness = foundationMask();
+
+/** Charge pads, in the order the relays use them. */
+export const yardPads = [[4,9], [0,30], [27,0], [0,-34], [-26,0], [-26,29], [24,29], [-24,-31], [26,-30]] as const;
+/** Finds that always stand in one place on the Yard. */
+export const yardFixtures = [[22, -18], [-18, 8], [-30, 24], [28, 16], [-14, -32], [40, 40]] as const;
+
+// Nothing a run moves may land on these: pads, relays, cables, secrets, Dead Air's doors and machines.
+const reserved: [number, number][] = [
+  ...yardPads, ...yardFixtures, ...stations.map(s => [s.x, s.z] as const),
+  ...zips.flatMap(z => [[z.ax, z.az], [z.bx, z.bz]] as const), ...armorySpots.map(a => [a.x, a.z] as const),
+  ...[0, 1, 2, 3, 4, 5].flatMap(seed => expedition(seed).flatMap(d => [[d.x, d.z], [d.x + 3, d.z]] as const)),
+  [12,0],[-12,0],[0,12],[0,-12],[24,4],[24,-4],[0,19],[-20,4],[-29,0],[-6,-6],[0,-19],[28,0],[-24,0],[0,25],
+].map(([x, z]) => [x, z]);
+
+let layoutSeed = 0;
+/** The seed the Yard's cover is laid out from. The same seed always gives the same cover, so work keyed on it can be reused. */
+export const yardLayout = () => layoutSeed;
+
+/** The clear distance between two footprints, zero where they touch. */
+function gapBetween(a: Block, b: Block) {
+  const dx = Math.max(0, Math.abs(a.x - b.x) - (a.width + b.width) / 2);
+  const dz = Math.max(0, Math.abs(a.z - b.z) - (a.depth + b.depth) / 2);
+  return Math.hypot(dx, dz);
+}
+
+/**
+ * Lays out this run's loose cover: the containers shift along their rows, turn, pair up or are gone,
+ * and concrete barrier runs close some lanes and open others. Walls, plants and landmarks stay put.
+ * Seed 0 is the authored Yard.
+ */
+export function layoutYard(seed: number) {
+  if (seed === layoutSeed) return;
+  layoutSeed = seed;
+  blocks.length = fixedBlocks;
+  if (!seed) blocks.push(...containerSlots.map(({ turn: _, ...b }) => b));
+  else {
+    const random = mulberry32(Math.imul(seed, 2654435761) ^ 0x5eed);
+    const clear = (parts: Block[], gap: number) => parts.every(b => {
+      const reach = Math.max(b.width, b.depth) / 2;
+      if (Math.hypot(b.x, b.z) + reach > 165) return false;
+      if (reserved.some(([x, z]) => gapBetween(b, { x, z, width: 0, depth: 0, kind: "prop" }) < 3.4)) return false;
+      if (trees.some(t => gapBetween(b, { x: t.x, z: t.z, width: 0, depth: 0, kind: "prop" }) < 1.2)) return false;
+      // The crossroads and the ring road stay open end to end.
+      if (Math.max(Math.abs(b.x), Math.abs(b.z)) < 72 && (Math.abs(b.x) < b.width / 2 + 5 || Math.abs(b.z) < b.depth / 2 + 5)) return false;
+      if (Math.hypot(b.x, b.z) > 88 && roadDistance(b.x, b.z) < reach + 5) return false;
+      if (onPlantRoad(b.x, b.z, reach + 2)) return false;
+      return blocks.every(o => gapBetween(b, o) >= (o.kind === "barrier" || b.kind === "barrier" ? 2.4 : 2.8));
+    });
+    for (const { turn, ...slot } of containerSlots) {
+      if (random() < .15) continue;
+      const kind = random() < .5 ? "cargo" : "freight" as const;
+      const turned = turn && random() < .3;
+      const width = turned ? slot.depth : slot.width, depth = turned ? slot.width : slot.depth;
+      const long = width > depth, pair = random() < .22;
+      const shift = (random() - .5) * 8, drift = (random() - .5) * 2.4;
+      for (const [x, z] of [[slot.x + (long ? shift : drift), slot.z + (long ? drift : shift)], [slot.x, slot.z]]) {
+        const one: Block = { x, z, width, depth, kind };
+        // A pair stands side by side with a hand's width between, one wide wall of steel.
+        const side = random() < .5 ? -1 : 1, across = (long ? depth : width) + .12;
+        const two: Block = { ...one, x: long ? x : x + side * across, z: long ? z + side * across : z, kind: kind === "cargo" ? "freight" : "cargo" };
+        const parts = pair && clear([one, two], 2.8) ? [one, two] : [one];
+        if (!clear(parts, 2.8)) continue;
+        blocks.push(...parts);
+        break;
+      }
+    }
+    // Barrier runs: three to six precast sections across or along the compound's lanes, some bent into an L.
+    const runs = 9 + Math.floor(random() * 6);
+    for (let tries = 0, made = 0; made < runs && tries < 600; tries++) {
+      const x = (random() - .5) * 116, z = (random() - .5) * 116;
+      if (Math.hypot(x, z) < 17) continue;
+      const length = (3 + Math.floor(random() * 4)) * 1.6, alongX = random() < .5;
+      const run: Block = { x, z, width: alongX ? length : .5, depth: alongX ? .5 : length, kind: "barrier" };
+      const parts = [run];
+      if (random() < .35) {
+        // The leg starts at one end and runs off to one side.
+        const end = random() < .5 ? -1 : 1, side = random() < .5 ? -1 : 1, leg = (2 + Math.floor(random() * 2)) * 1.6;
+        parts.push(alongX
+          ? { x: x + end * (length / 2 - .25), z: z + side * (leg / 2 + .25), width: .5, depth: leg, kind: "barrier" }
+          : { x: x + side * (leg / 2 + .25), z: z + end * (length / 2 - .25), width: leg, depth: .5, kind: "barrier" });
+      }
+      if (!clear(parts, 2.4)) continue;
+      blocks.push(...parts);
+      made++;
+    }
+  }
+  cellsByMap.yard = buildCells(blocks);
+  wildness = foundationMask();
+}

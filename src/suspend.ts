@@ -28,6 +28,8 @@ export function dropRun(): void {
 export function takeOut(): Kept | null {
   try {
     const kept = JSON.parse(readProfile(KEY) ?? "null") as Kept | null;
+    // Runs saved before the Yard's cover moved per seed were placed around the authored layout.
+    if (kept && kept.run && kept.run.cover == null) kept.run.cover = 0;
     if (!kept || !playable(kept.run)) return null;
     if (kept.run.riding) kept.run.riding = restoreRide(kept.run.riding);
     const { run } = kept;

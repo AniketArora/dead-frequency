@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { graphics, graphicsPreset } from "./graphics";
 import { finalStat, mulberry32, xpToNext, type StatId } from "./math";
 import type { View } from "./render";
@@ -34,6 +35,8 @@ const scenes = [
   "lab",
 ] as const;
 type Scene = (typeof scenes)[number];
+// Station 07's own roster, weighted towards the common walkers as in a real wave.
+const YARD_MIX = ["shambler", "runner", "shambler", "bonewalker", "ghoul", "shambler", "crawler", "brute"];
 const idle = { mx: 0, mz: 0, jump: false, slam: false, flex: false };
 const raf = () =>
   new Promise<number>((resolve) => requestAnimationFrame(resolve));
@@ -111,7 +114,7 @@ function setup(name: Scene, seed: number, save: SaveData) {
       g,
       boss
         ? "stageboss"
-        : ["shambler", "crawler", "bonewalker", "mummy"][i % 4],
+        : YARD_MIX[i % YARD_MIX.length],
       breach ? 75 : name === "early" ? 25 : 100000,
       name === "early" ? 5 : 0,
       boss ? 3 : 2,
@@ -437,6 +440,37 @@ export function installDebug(
         ...stats(view),
         gpuMs: gpu.length ? gpu.reduce((a, b) => a + b, 0) / gpu.length : null,
       };
+    },
+    /** Every instanced draw with its live count and triangles per instance, heaviest first. */
+    instanced() {
+      check();
+      const rows: { name: string; material: string; count: number; triangles: number }[] = [];
+      view.scene.traverse((node) => {
+        if (!(node instanceof THREE.InstancedMesh) || !node.visible || !node.count) return;
+        const g = node.geometry, per = (g.index ? g.index.count : g.attributes.position.count) / 3;
+        const material = Array.isArray(node.material) ? node.material[0] : node.material;
+        rows.push({ name: node.name, material: material?.name || material?.type, count: node.count, triangles: per * node.count });
+      });
+      return rows.sort((a, b) => b.triangles - a.triangles);
+    },
+    /** Meshes whose bounds come within `radius` metres of a point (the player by default), largest first. */
+    near(radius = 4, x?: number, z?: number) {
+      check();
+      const at = new THREE.Vector3(x ?? g.px, 0, z ?? g.pz), box = new THREE.Box3(), size = new THREE.Vector3();
+      const found: { name: string; material: string; type: string; center: number[]; size: number[] }[] = [];
+      view.scene.traverse((node) => {
+        if (!(node instanceof THREE.Mesh) || !node.visible || node instanceof THREE.InstancedMesh) return;
+        box.setFromObject(node);
+        if (box.isEmpty()) return;
+        at.y = THREE.MathUtils.clamp(at.y, box.min.y, box.max.y);
+        if (box.distanceToPoint(at) > radius) return;
+        const material = Array.isArray(node.material) ? node.material[0] : node.material;
+        let name = node.name, parent = node.parent;
+        while (!name && parent) { name = parent.name; parent = parent.parent; }
+        found.push({ name, material: material?.name || material?.type, type: node.geometry.type,
+          center: box.getCenter(new THREE.Vector3()).toArray().map((v) => +v.toFixed(2)), size: box.getSize(size).toArray().map((v) => +v.toFixed(2)) });
+      });
+      return found.sort((a, b) => b.size[0] * b.size[1] * b.size[2] - a.size[0] * a.size[1] * a.size[2]);
     },
   };
   Object.assign(window, { __GAME_DEBUG__: api });

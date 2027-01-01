@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-const dir=path.resolve("docs/playtest");
+const dir=path.resolve("captures/playtest");
 const scenes={early:"Opening fight",dense:"Horde",gate:"Quarantine lab",site:"Road lighting",boss:"Boss",upgrade:"Upgrades",menu:"Title",end:"Debrief"};
 const runs=JSON.parse(fs.readFileSync(dir+"/benchmark.json"));
 const looks=JSON.parse(fs.readFileSync(dir+"/looks.json"));
