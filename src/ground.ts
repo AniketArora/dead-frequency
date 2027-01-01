@@ -2,10 +2,11 @@ import { brushMap } from "./reclamation";
 import * as THREE from "three";
 import { type Node, MeshBasicNodeMaterial } from "three/webgpu";
 import {
-  Fn, If, atan, attribute, cameraPosition, cameraViewMatrix, float, fwidth, materialColor, mix, mrt, normalLocal, positionLocal, positionWorld,
+  Fn, If, atan, attribute, cameraPosition, cameraViewMatrix, float, fwidth, int, materialColor, mix, mrt, normalLocal, positionLocal, positionWorld,
   smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
 } from "three/tsl";
 import { concreteMap } from "./yard-art";
+import { SCAN_LAYER, flatArray } from "./scan-array";
 import { localLight, localReflection, probeStrength, siteLit, sitePools, siteReflection } from "./local-light";
 import { rippleSlope } from "./puddle";
 import { bakeYardShade } from "./yard-shade";
@@ -224,8 +225,11 @@ export type GroundLook = {
   /** Second photo, for maps that mix two surfaces. */
   cover?: THREE.Texture;
   pavement?: THREE.Texture;
-  /** Scanned asphalt and concrete: colour with roughness in alpha, and normal, occlusion and height. */
-  detail?: { asphalt: THREE.Texture; asphaltRelief: THREE.Texture; potholes: THREE.Texture; potholesRelief: THREE.Texture; slab: THREE.Texture; slabRelief: THREE.Texture; variation: THREE.Texture };
+  /**
+   * Scanned asphalt, potholes and concrete, one array layer each (`SCAN_LAYER`): colour with roughness
+   * in alpha, and normal, occlusion and height. Arrays keep the floor within 16 sampled textures.
+   */
+  detail?: { albedo: THREE.DataArrayTexture; relief: THREE.DataArrayTexture; variation: THREE.Texture };
   haze: THREE.Color;
   actorShadow: Node<"float">;
 };
@@ -262,14 +266,16 @@ const r0 = (xy: Node<"vec2">) => xy.length();
 let flat: GroundLook["detail"];
 /** Mid-grey stand-ins, for a floor built before the scans arrive. */
 function flatDetail() {
-  const one = (rgba: number[]) => {
-    const map = new THREE.DataTexture(new Uint8Array(rgba), 1, 1);
-    map.needsUpdate = true;
-    return map;
+  const variation = new THREE.DataTexture(new Uint8Array([128, 100, 128, 0]), 1, 1);
+  variation.needsUpdate = true;
+  return flat ??= {
+    albedo: flatArray([[60, 60, 62, 180], [60, 60, 62, 180], [90, 90, 90, 200]], THREE.NoColorSpace),
+    relief: flatArray([[128, 128, 230, 220], [128, 128, 230, 220], [128, 128, 230, 220]], THREE.NoColorSpace),
+    variation,
   };
-  return flat ??= { asphalt: one([60, 60, 62, 180]), asphaltRelief: one([128, 128, 230, 220]), potholes: one([60, 60, 62, 180]), potholesRelief: one([128, 128, 230, 220]),
-    slab: one([90, 90, 90, 200]), slabRelief: one([128, 128, 230, 220]), variation: one([128, 100, 128, 0]) };
 }
+/** One sample of a scan layer. */
+const scan = (map: THREE.DataArrayTexture, at: Node<"vec2">, layer: number) => texture(map, at).depth(int(layer));
 
 /** Metres covered by the variation map: the whole fenced compound and its approaches. */
 export const VARIATION_SPAN = 256;
@@ -341,13 +347,13 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   // Sound tar, and zones broken into potholes that move with each run's seed.
   const up = xy.div(3.3).add(vec2(.19,.83));
   const broken = smoothstep(.5,.64,vary.a.add(drift.sub(.5).mul(.2))).toVar();
-  const holes = texture(d.potholes,up);
+  const holes = scan(d.albedo,up,SCAN_LAYER.potholes);
   const holeColor = vec4(mix(vec3(holes.rgb.dot(vec3(.3,.59,.11))), holes.rgb, .4).mul(vec3(.92,.95,1.04)).mul(1.1), holes.a);
-  const tarColor = mix(mix(texture(d.asphalt,ua), texture(d.asphalt,ub), swap), holeColor, broken);
-  const tarRelief = mix(mix(texture(d.asphaltRelief,ua), texture(d.asphaltRelief,ub), swap), texture(d.potholesRelief,up), broken);
+  const tarColor = mix(mix(scan(d.albedo,ua,SCAN_LAYER.asphalt), scan(d.albedo,ub,SCAN_LAYER.asphalt), swap), holeColor, broken);
+  const tarRelief = mix(mix(scan(d.relief,ua,SCAN_LAYER.asphalt), scan(d.relief,ub,SCAN_LAYER.asphalt), swap), scan(d.relief,up,SCAN_LAYER.potholes), broken);
   const us = xy.div(3).add(seed.mul(.01));
   const us2 = xy.div(4.1).add(vec2(.53,.29));
-  const slabColor = mix(texture(d.slab,us), texture(d.slab,us2), swap), slabRelief = mix(texture(d.slabRelief,us), texture(d.slabRelief,us2), swap);
+  const slabColor = mix(scan(d.albedo,us,SCAN_LAYER.slab), scan(d.albedo,us2,SCAN_LAYER.slab), swap), slabRelief = mix(scan(d.relief,us,SCAN_LAYER.slab), scan(d.relief,us2,SCAN_LAYER.slab), swap);
   // Poured concrete on the helipad, and repair patches that change from run to run.
   const pad = smoothstep(15,13,r0(xy));
   const patch = smoothstep(.34,.46,patchNoise.add(slabRelief.a.mul(.1))).mul(road.oneMinus()).max(pad).toVar();
@@ -656,7 +662,7 @@ export function groundMaterial(map: string, crypt: boolean, photo: THREE.Texture
   if (map === "yard" && !crypt && look.detail) {
     // For screen-space reflections: a thin film over the wet scan, mirror-like where the seed pools water.
     const xy = positionWorld.xz;
-    const rough = texture(look.detail.asphalt, xy.div(3.1)).a;
+    const rough = scan(look.detail.albedo, xy.div(3.1), SCAN_LAYER.asphalt).a;
     const vary = texture(look.detail.variation, xy.div(VARIATION_SPAN).add(.5));
     const inside = smoothstep(66, 58, xy.x.abs().max(xy.y.abs()));
     const pooled = smoothstep(.56, .74, vary.b.add(floorState.wetness.mul(.08)));

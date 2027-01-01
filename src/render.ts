@@ -44,6 +44,7 @@ import { arenaRadius, stations, reactorFootprint, blocks, blocksFor, trees, layo
 import { Atmosphere, LOOKS } from "./atmosphere";
 import { ChaseCamera } from "./camera";
 import { floorRadius, floorState, groundMaterial, groundVariation, GroundMesh, Marks, marksSpan, trailMap } from "./ground";
+import { scanArray, SCAN_LAYER } from "./scan-array";
 import { frogMesh, landmark, setUsed, Signals, stir } from "./landmarks";
 import { StaticProps } from "./static-props";
 import { CONIFER_HEIGHT, conifer, GroundCover, lampPost, lamps, setPiece, vaultWalls, wires } from "./scenery";
@@ -491,6 +492,21 @@ export class View {
     this.groundMaps[name] = map;
   }
 
+  /** The six floor scans as two array textures, packed once. They stay in `groundMaps` so resizing updates their anisotropy. */
+  private scanArrays() {
+    const maps = this.groundMaps, layers = Object.keys(SCAN_LAYER);
+    const pack = (kind: "albedo" | "relief") => {
+      const key = `scan-${kind}`;
+      if (!maps[key]) {
+        const packed = scanArray(layers.map(name => maps[`${name}-${kind}`]), kind === "albedo" ? THREE.SRGBColorSpace : THREE.NoColorSpace, `Station 07 floor ${kind}`);
+        packed.anisotropy = this.groundAnisotropy();
+        maps[key] = packed;
+      }
+      return maps[key] as THREE.DataArrayTexture;
+    };
+    return { albedo: pack("albedo"), relief: pack("relief") };
+  }
+
   private groundAnisotropy() {
     if (graphics.resolution === "adaptive" && this.adaptive.scale <= .62) return 1;
     if (preferences.economy || graphics.resolution === "reduced") return 2;
@@ -718,8 +734,7 @@ export class View {
     const photo = this.groundMaps[g.map === "yard" ? "asphalt" : g.map] ?? null;
     const scans = this.groundMaps;
     const detail = g.map === "yard" && GROUND_SCANS.every(name => scans[name])
-      ? { asphalt: scans["asphalt-albedo"], asphaltRelief: scans["asphalt-relief"], potholes: scans["potholes-albedo"], potholesRelief: scans["potholes-relief"],
-        slab: scans["slab-albedo"], slabRelief: scans["slab-relief"], variation: groundVariation(g.seed) }
+      ? { ...this.scanArrays(), variation: groundVariation(g.seed) }
       : undefined;
     floorState.seed.value.set((g.seed * .6180339) % 1, (g.seed * .4142135) % 1);
     if (detail) this.paint.push(detail.variation);
