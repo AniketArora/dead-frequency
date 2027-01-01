@@ -347,6 +347,9 @@ export class View {
   private wanted(map: MapId): { file: string; get: () => Promise<void> }[] {
     const { models, ground } = KIT[map];
     return [
+      { file: DISTANT_WALKER, get: async () => {
+        this.walkerLod = await fetch(DISTANT_WALKER).then(async r => r.ok ? new Uint16Array(await r.arrayBuffer()) : undefined).catch(() => undefined);
+      } },
       ...[...CORE, ...models].map((name) => ({ file: modelFile(name), get: () => this.fetchModel(name) })),
       ...ground.map((name) => ({ file: groundFile(name), get: () => this.fetchGround(name) })),
     ];
@@ -356,25 +359,31 @@ export class View {
    * Fetches what a map still needs, so it can be called again at no cost. Rejects if a file is lost after a retry.
    * `partial` goes ahead without whatever is missing.
    */
-  async prepare(map: MapId, partial = false, current = () => true, run?: GameState): Promise<void> {
+  preload(map: MapId, partial = false): Promise<void> {
     let kit = this.kits.get(map);
     if (!kit || partial) {
       kit = this.gather(map, partial);
       this.kits.set(map, kit);
-      kit.catch(() => this.kits.delete(map));
+      kit.catch(() => { if (this.kits.get(map) === kit) this.kits.delete(map); });
     }
-    await kit;
+    return kit;
+  }
+
+  async prepare(map: MapId, partial = false, current = () => true, run?: GameState, mode: "launch" | "rehearsal" = "rehearsal"): Promise<void> {
+    await this.preload(map, partial);
     const job = this.rehearsals.then(async () => {
       if (!current() || this.live || this.rehearsed.has(map)) return;
+      const openingOnly = mode === "launch" && !!run && "isWebGLBackend" in this.renderer.backend;
+      if (!openingOnly) this.mountOperator();
       await this.prepareBodies(map,current);
-      await this.rehearse(map,current,run);
+      await this.rehearse(map,current,run,openingOnly);
     });
     this.rehearsals = job.catch(() => {});
     await job;
   }
 
   /** Compile combat materials without submitting a throwaway frame to the GPU. */
-  private async rehearse(map: MapId, current: () => boolean, run?: GameState): Promise<void> {
+  private async rehearse(map: MapId, current: () => boolean, run: GameState | undefined, openingOnly: boolean): Promise<void> {
     if (!current() || this.live || this.rehearsed.has(map)) return;
     this.rehearsing++;
     try {
@@ -383,6 +392,15 @@ export class View {
         await pause(0);
         if (!current()) return;
         if (map !== "fog") chart(map, girth, FINAL_RING);
+      }
+      // On WebGL the first draw already compiles the visible materials. Leave the
+      // synthetic boss, weapon and vault scenes out of the launch path.
+      if (openingOnly && run) {
+        this.built = .5;
+        this.buildMap(run);
+        this.preparedMap = run;
+        await pause(0);
+        return;
       }
       // Rehearse on the destination's seed, so the throwaway run lays out the same cover and the charts above stay valid.
       const scenes = rehearsal(map, this.operatorId, run?.seed);
@@ -398,7 +416,10 @@ export class View {
         }
         this.buildMap(destination ?? g);
         this.pose(g);
-        const compiled = this.renderer.compileAsync(this.scene, this.camera, null, ({ loaded, total }) => {
+        // Match the actual render target and MRT layout so the first frame reuses these pipelines.
+        const post = this.effectsPipeline(preferences.economy ? "adaptive" : this.antialiasMode());
+        this.built = (i + .1) / scenes.length;
+        const compiled = post ? post.compileScene(this.renderer) : this.renderer.compileAsync(this.scene, this.camera, null, ({ loaded, total }) => {
           this.built = (i + loaded / Math.max(1, total)) / scenes.length;
         });
         // A driver that never answers must not lock the player out.
@@ -416,8 +437,7 @@ export class View {
   }
 
   private async gather(map: MapId, partial: boolean): Promise<void> {
-    await this.started;
-    const results = await Promise.allSettled(this.wanted(map).map(({ file, get }) => {
+    const files = Promise.allSettled(this.wanted(map).map(({ file, get }) => {
       let wait = this.files.get(file);
       if (!wait) {
         wait = get().catch(() => pause(700).then(get)).then(() => { this.arrived.add(file); });
@@ -426,18 +446,19 @@ export class View {
       }
       return wait;
     }));
+    await this.started;
+    const results = await files;
     const lost = results.filter((r) => r.status === "rejected").length;
     if (lost && !partial) throw new Error(`${lost} file${lost > 1 ? "s" : ""} did not arrive.`);
   }
 
   private async prepareBodies(map: MapId, current: () => boolean) {
-    this.mountOperator();
     for (const name of [...CORE, ...KIT[map].models]) {
       if (!GAITS[name] || this.crowds.has(name) || !this.models[name]) continue;
       // Baking poses takes a while on a phone. A pause between bodies keeps the menu alive.
       await pause(0);
       if (!current()) return;
-      await this.addCrowd(name);
+      this.addCrowd(name);
     }
     await this.addVariants(map,current);
     if (!current()) return;
@@ -476,7 +497,9 @@ export class View {
   private async fetchGround(name: string): Promise<void> {
     const file = groundFile(name);
     let map: THREE.Texture | undefined;
-    if (compressedGround(name) && ["bc", "astc", "etc2", "s3tc"].some(format => this.renderer.hasFeature("texture-compression-" + format))) {
+    const compressed = compressedGround(name);
+    if (compressed) await this.started;
+    if (compressed && ["bc", "astc", "etc2", "s3tc"].some(format => this.renderer.hasFeature("texture-compression-" + format))) {
       this.compressed ??= new KTX2Loader().setWorkerLimit(2).detectSupport(this.renderer);
       try {
         map = await this.compressed.loadAsync(file.replace(".webp", ".ktx2"));
@@ -513,11 +536,10 @@ export class View {
     return graphics.resolution === "full" ? 8 : 4;
   }
 
-  private async addCrowd(name: string): Promise<void> {
+  private addCrowd(name: string): void {
     const body = this.models[name];
     const clip = THREE.AnimationClip.findByName(body.userData.clips, GAITS[name]);
     if (!clip) return;
-    if (name === "zombie") this.walkerLod = await fetch(DISTANT_WALKER).then(async (r) => r.ok ? new Uint16Array(await r.arrayBuffer()) : undefined).catch(() => undefined);
     this.crowds.set(name, name === "ghost" ? wraith(this.horde, body, clip) : name === "zombie" ? walker(this.horde, body, clip, this.walkerLod)
       : new AnimatedCrowd(this.horde, name, body, clip));
   }
@@ -1212,8 +1234,7 @@ export class View {
     }
   }
 
-  private drawScene() {
-    const mode = preferences.economy ? "adaptive" : this.antialiasMode();
+  private effectsPipeline(mode: typeof graphics.aa) {
     // Bloom, screen-space reflections and AO share one pipeline. Temporal and FSR keep their own paths.
     const fx: EffectsOptions | null = preferences.economy || mode === "temporal" || mode === "fsr" ? null : {
       bloom: graphics.bloom === "subtle", reflections: graphics.reflections === "ssr", occlusion: mode === "cinematic",
@@ -1228,13 +1249,18 @@ export class View {
         this.post?.dispose();
         this.post = new EffectsPipeline(this.renderer, this.scene, this.camera, fx);
       }
-      this.post.render();
-      return;
+      return this.post;
     }
     if (this.post && !shed) {
       this.post.dispose();
       this.post = undefined;
     }
+  }
+
+  private drawScene() {
+    const mode = preferences.economy ? "adaptive" : this.antialiasMode();
+    const post = this.effectsPipeline(mode);
+    if (post) return post.render();
     if (this.spatial && this.spatial.mode !== mode) {
       this.spatial.dispose();
       this.spatial = undefined;

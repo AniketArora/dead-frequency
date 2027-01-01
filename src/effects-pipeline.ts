@@ -63,6 +63,10 @@ export class EffectsPipeline {
     this.pipeline.outputColorTransform = false;
   }
 
+  compileScene(renderer: WebGPURenderer) {
+    return this.scenePass.compileAsync(renderer);
+  }
+
   render() {
     this.pipeline.render();
   }

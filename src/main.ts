@@ -63,7 +63,7 @@ import {
 import type { GameState, Interact, Overlay } from "./sim/types";
 import { bindLook, capture, consumeLook, readSlide, resetTouch, setSlide, stickVector } from "./touch";
 import { purchaseSlot, slotUpgrade, weaponSlots, tomeSlots, buyReadyChar, CHAR_NEED, completeQuest, hasUnlock, loadSave, rankOf, skinUnlocked, writeSave, type SaveData } from "./save";
-import { CORE, KIT, modelFile, groundFile } from "./assets";
+import { CORE, KIT, modelFile } from "./assets";
 import type { View } from "./render";
 import { dossier, playstyle, weaponBrief } from "./briefing";
 import { bossBanner, bossLife, bossName, causeOfDeath, unlockName } from "./names";
@@ -151,18 +151,19 @@ function buzz(ms = 10): void {
   }
 }
 
-// Warm the HTTP cache without decoding models, baking animation or compiling shaders on the menu thread.
-const hinted = new Set<string>();
+// Share the actual loader with Deploy. Leave scene construction and shader compilation
+// until the player has chosen a run, since both depend on its seed and graphics settings.
+function canPrefetch() {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+  return !document.hidden && !connection?.saveData;
+}
+
 function prefetch() {
-  const kit = KIT[mapId];
-  for (const href of [...CORE,...kit.models].map(modelFile).concat(kit.ground.map(groundFile))) {
-    if (hinted.has(href)) continue;
-    hinted.add(href);
-    const link = document.createElement("link");
-    link.rel = "prefetch";
-    link.href = href;
-    document.head.append(link);
-  }
+  if (!canPrefetch()) return;
+  const map = mapId;
+  void startEngine().then(renderer => renderer.preload(map)).catch(() => {
+    // Deploy retries missing files and owns the error screen.
+  });
 }
 
 /** The title plays its full opening the first time it shows, and again after a run. */
@@ -885,7 +886,7 @@ async function tuneIn(run: GameState, partial: boolean, again: (partial?: boolea
     if (!current()) return false;
     const renderer = await startEngine();
     if (!current()) return false;
-    await renderer.prepare(map, partial, current, run);
+    await renderer.prepare(map, partial, current, run, "launch");
     return current();
   } catch {
     if (!current()) return false;
@@ -1876,7 +1877,23 @@ onStorageRefused(() => notice("This browser is blocking saves. You can keep play
 
 if(new URLSearchParams(location.search).get("benchmark")==="1"){
   Promise.all([startEngine(),import("./benchmark")]).then(([engine,module])=>module.benchmark(engine,hud)).catch(()=>notice("Benchmark interrupted.")).finally(menu);
-}else{menu();prefetch();}
+} else {
+  menu();
+  // Start downloads during the intro. GLTFLoader uses same-origin fetch credentials.
+  if (canPrefetch()) for (const name of [...CORE, ...KIT[mapId].models]) {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "fetch";
+    link.crossOrigin = "anonymous";
+    link.fetchPriority = "low";
+    link.href = modelFile(name);
+    document.head.append(link);
+  }
+  // Let the opening animation finish before spending idle time on the engine.
+  setTimeout(() => {
+    if (!engine && hud.querySelector(".title-screen")) prefetch();
+  }, still.matches ? 100 : 1400);
+}
 
 async function openAccount(){
   try{
