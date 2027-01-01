@@ -6,6 +6,7 @@ The [asset manifest](manifest.json) covers every model, picture and sound under 
 | Shipped files | Source | Licence, and how it is known |
 |---|---|---|
 | `relay`, `yard_*`, `dune_*`, `fog_*` | `scripts/make_relay.py` and `scripts/make_map_kits.py` | Made for this project |
+| `textures/runtime/ivy.webp` | `scripts/foliage-atlas.mjs` | Made for this project |
 | Boss costumes, riot armour, bone soldiers, bone rollers, wraith cloth, operator gear, signs, surface grain | Code under `src/` | Made for this project |
 | `portraits/` | `scripts/portraits.mjs`, which photographs the game's own operators, uniforms and hats | Made for this project. The figure is the CC0 `trooper` |
 | `dead-frequency.mp3` | An AI audio generator, 26 December 2026, from an original prompt | Made for this project |
@@ -21,7 +22,7 @@ The [asset manifest](manifest.json) covers every model, picture and sound under 
 
 To rebuild the Poly Haven props, run `node scripts/polyhaven-fetch.mjs` (downloads the 1k sources into the ignored `assets/.cache`), then `blender -b -P scripts/polyhaven-props.py`. Each entry in `polyhaven.json` sets the triangle budget and texture size. `scripts/ground-pbr.sh` fetches and packs the ground sets.
 
-`textures/runtime/ivy.webp` and `rain.webp` arrived in commit 62b72fc without a recorded source. Station 07 no longer uses `rain.webp`, so builds stop shipping it. `ivy.webp` still needs a source before release.
+`textures/runtime/ivy.webp` is the grass and ivy atlas. It is drawn from code by `scripts/foliage-atlas.mjs`, replacing an earlier picture that had no recorded source. `rain.webp` arrived in commit 62b72fc, also without a source. Nothing uses it any more, so builds don't ship it.
 
 The Quaternius and Kenney files came from a mirror. They carry no licence text of their own, so the pack pages are the evidence. Keep the notices for the bundled fonts (SIL Open Font License), Lucide icons (ISC) and three.js (MIT) with any release.
 

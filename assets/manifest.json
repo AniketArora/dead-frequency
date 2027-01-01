@@ -3820,9 +3820,9 @@
   {
     "file": "textures/runtime/ivy.webp",
     "shipped": true,
-    "source": "unresolved",
-    "sha256": "5da2bfa7ed9ce5b3261e1a1fbc03bf839691f766f579c6fac20214897bda1153",
-    "bytes": 739020
+    "source": "project: drawn by scripts/foliage-atlas.mjs",
+    "sha256": "79f9f07c8e525d25b00ae799aa99877a0ebf6485482f56bc8e0691975cadf635",
+    "bytes": 281486
   },
   {
     "file": "textures/runtime/potholes-albedo.webp",
