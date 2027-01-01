@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Dead Frequency",
+  "short_name": "Dead Freq",
+  "description": "A 3D bullet heaven for phone and desktop browsers. The dead are walking towards a failed emergency broadcast, and your weapons fire on their own.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#071010",
+  "theme_color": "#071010",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -15,6 +15,7 @@ import "@fontsource/anton/latin-400.css";
 import "@fontsource/barlow-condensed/latin-600.css";
 import "@fontsource/barlow-condensed/latin-700.css";
 import "./style.css";
+import "./pwa";
 import { fieldGuide, titleScreen } from "./title";
 import { describeItem, describeItemOffer } from "./item-details";
 import { claimsShortcut, digit, held, input, keyName, worldMovement, pressKey, releaseActions, releaseAll, releaseKey } from "./controls";

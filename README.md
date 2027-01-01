@@ -27,6 +27,10 @@ Open the local URL and press Deploy to start a run. Tap the portrait or Operator
 | `?aa=smaa` | Keeps SMAA active while battery saver is off, including at a reduced render scale. |
 | `?aa=temporal` | Uses temporal upscaling while battery saver is off. |
 | `?fast=1` | Runs the stage clocks at 8x. |
+| `?sw=1` | Turns on the offline service worker for a production build on a local address. |
+| `?sw=0` | Removes the service worker and everything it stored. |
+
+After one visit the deployed game also opens offline, and the browser can install it as an app. Maps you have played stay available offline.
 
 Progress is saved in the browser. If the browser blocks storage, the game says so once and keeps going until you close the tab.
 
@@ -232,6 +236,7 @@ Combat uses chance, so each test starts from a fixed seed. `SEED=7 bun run test`
 | `src/main.ts` | Menus, HUD, input and the frame loop |
 | `src/data/` | Operators, weapons, tomes, items, maps, quests and challenges |
 | `src/assets.ts` | The files each map downloads. A build copies only these |
+| `src/pwa.ts`, `public/sw.js` and `scripts/vite-pwa.ts` | The offline service worker, the install manifest and Vercel Web Analytics |
 
 | Command | What it does |
 | --- | --- |
@@ -239,6 +244,7 @@ Combat uses chance, so each test starts from a fixed seed. `SEED=7 bun run test`
 | `node scripts/profile-combat.mjs` | Frame times, draw calls and triangles under load |
 | `node scripts/mobile-check.mjs` | Touch controls, after a build |
 | `node scripts/live-horde.mjs` | A long stress run, after a build |
+| `node scripts/pwa-art.mjs` | Redraws the app icons and the link-preview image from the title art |
 | `bun run assets` | Downloads the CC0 source models and ground photos again |
 | `bun run optimize` | Rebuilds the smaller runtime meshes after a source model changes |
 | `blender --background --python scripts/make_relay.py` | Rebuilds the relay |
