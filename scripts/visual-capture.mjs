@@ -36,6 +36,10 @@ try {
     page.on("pageerror", (e) => errors.push(String(e)));
     page.on("console", (m) => m.type() === "error" && errors.push(m.text().slice(0, 300)));
     await page.setViewport(viewports[vp]);
+    // GRAPHICS=reflections=ssr,bloom=off sets graphics controls before the game reads them.
+    if (process.env.GRAPHICS) await page.evaluateOnNewDocument((pairs) => {
+      for (const pair of pairs.split(",")) { const [k, v] = pair.split("="); localStorage.setItem("df-graphics-" + k, v); }
+    }, process.env.GRAPHICS);
     await page.goto(`http://127.0.0.1:${port}/?renderer=${process.env.BACKEND ?? "webgl"}`, { timeout: 90000 });
     await page.waitForFunction(() => window.__GAME_DEBUG__ && window.__df?.().ready, { timeout: 120000 });
     for (const [scene, yaws, frames] of plan) {

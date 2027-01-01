@@ -34,6 +34,8 @@ The three concept frames supplied with the brief set the target: a night compoun
 | Bake a seeded variation map per run: tar tone, repair patches, pothole zones, puddle basins | One texture read instead of four noise evaluations per pixel, and no two runs share a floor | `ground.ts` (`groundVariation`) |
 | The seed also picks the dead and failing lamps, 2–4 drum fires, prop clusters, ivy and debris. The lightmaps are rebaked in place | Cosmetic variety without touching the walls, pathing or simulation | `local-light.ts` (`reseedSite`), `yard-props.ts`, `barrel-fire.ts` |
 | Photoscanned CC0 props reduced in Blender to game budgets, with quarter-resolution far LODs, instanced through `StaticProps` | Replaces the primitive blocks with real surfaces, and adds no draw calls per copy | `scripts/polyhaven-props.py`, `yard-props.ts` |
+| One effects pipeline: screen-space reflections on wet ground, GTAO on cinematic, subtle bloom above 1.05 luminance, then tone mapping and SMAA or FXAA | Bloom only catches lenses, fire and muzzle flashes, so the night stays dark. Only the floor writes the "reflect" target, so SSR costs nothing elsewhere. Temporal and FSR modes keep their own paths | `effects-pipeline.ts`, `graphics.ts` (`bloom`, `reflections: ssr`) |
+| No DLSS or hardware ray tracing | Browsers expose neither. FSR 1, temporal upscaling with sharpening, SSR and GTAO are the WebGPU equivalents the renderer uses | `upscale.ts`, `antialiasing.ts`, `effects-pipeline.ts` |
 | A drizzle that never stops, lit by the lamp pools | Rain only shows where it crosses light, as in the references | `atmosphere.ts` |
 
 ## Visual test scenarios

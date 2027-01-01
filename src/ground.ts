@@ -2,7 +2,7 @@ import { brushMap } from "./reclamation";
 import * as THREE from "three";
 import { type Node, MeshBasicNodeMaterial } from "three/webgpu";
 import {
-  Fn, If, atan, attribute, cameraPosition, cameraViewMatrix, float, fwidth, materialColor, mix, normalLocal, positionLocal, positionWorld,
+  Fn, If, atan, attribute, cameraPosition, cameraViewMatrix, float, fwidth, materialColor, mix, mrt, normalLocal, positionLocal, positionWorld,
   smoothstep, step, texture, time, uniform, varying, vec2, vec3, vec4,
 } from "three/tsl";
 import { concreteMap } from "./yard-art";
@@ -653,6 +653,16 @@ export function groundMaterial(map: string, crypt: boolean, photo: THREE.Texture
   const stamp = texture(look.marks, positionWorld.xz.div(span).add(.5));
   const rim = arenaRadius(map);
   const practical = map === "yard" ? localLight(crypt) : undefined;
+  if (map === "yard" && !crypt && look.detail) {
+    // For screen-space reflections: a thin film over the wet scan, mirror-like where the seed pools water.
+    const xy = positionWorld.xz;
+    const rough = texture(look.detail.asphalt, xy.div(3.1)).a;
+    const vary = texture(look.detail.variation, xy.div(VARIATION_SPAN).add(.5));
+    const inside = smoothstep(66, 58, xy.x.abs().max(xy.y.abs()));
+    const pooled = smoothstep(.56, .74, vary.b.add(floorState.wetness.mul(.08)));
+    const strength = rough.oneMinus().mul(.5).mul(floorState.wetness).max(pooled.mul(.9)).mul(inside);
+    ground.mrtNode = mrt({ reflect: vec2(strength, mix(rough.mul(.55), float(.04), pooled)) });
+  }
   ground.colorNode = Fn(() => {
     const ink = stamp.rgb.mul(stamp.rgb).mul(.7).toVar();
     const lit = vec3(0).toVar();

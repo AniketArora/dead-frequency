@@ -31,6 +31,7 @@ import { Visibility } from "./visibility";
 import { SpatialPipeline, FrameTimer } from "./upscale";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { NativeAA, Smaa, TemporalUpscale } from "./antialiasing";
+import { EffectsPipeline, type EffectsOptions } from "./effects-pipeline";
 import { floorBounce, localReflection, probeStrength, siteLit, actorPools, reseedSite, stationLamps } from "./local-light";
 import { barrelFires, flickerFires } from "./barrel-fire";
 import { AdaptiveResolution, pixelRatio } from "./resolution";
@@ -148,6 +149,7 @@ export class View {
   private multisample?: NativeAA;
   private smaa?: Smaa;
   private spatial?: SpatialPipeline;
+  private post?: EffectsPipeline;
   private gpuTimer: FrameTimer;
   private compressed?: KTX2Loader;
   private temporal?: TemporalUpscale;
@@ -1157,6 +1159,24 @@ export class View {
 
   private drawScene() {
     const mode = preferences.economy ? "adaptive" : this.antialiasMode();
+    // Bloom, screen-space reflections and AO share one pipeline. Temporal and FSR keep their own paths.
+    const fx: EffectsOptions | null = preferences.economy || mode === "temporal" || mode === "fsr" ? null : {
+      bloom: graphics.bloom === "subtle", reflections: graphics.reflections === "ssr", occlusion: mode === "cinematic",
+      aa: mode === "smaa" || mode === "adaptive" || mode === "native" ? "smaa" : "fxaa",
+    };
+    if (fx && (fx.bloom || fx.reflections)) {
+      const key = JSON.stringify(fx);
+      if (this.post?.key !== key) {
+        this.post?.dispose();
+        this.post = new EffectsPipeline(this.renderer, this.scene, this.camera, fx);
+      }
+      this.post.render();
+      return;
+    }
+    if (this.post) {
+      this.post.dispose();
+      this.post = undefined;
+    }
     if (this.spatial && this.spatial.mode !== mode) {
       this.spatial.dispose();
       this.spatial = undefined;
