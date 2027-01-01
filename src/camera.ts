@@ -6,6 +6,8 @@ type Floor = (x: number, z: number) => number;
 export type Subject = Pick<GameState, "px" | "py" | "pz" | "camYaw" | "lookPitch" | "riding">;
 
 const LOOK_AHEAD = 2.8;
+/** How far the Station 07 camera sits to the operator's side, so they stand left of the crosshair. */
+const SHOULDER = -1.25;
 /** Farther than anyone travels in a frame, so it can only be a portal or a door. */
 const TELEPORT = 9;
 
@@ -39,7 +41,7 @@ export class ChaseCamera {
       this.x = g.px;
       this.z = g.pz;
       this.placed = true;
-      this.offset = (yard || vault) && camera.aspect >= 1 && !g.riding ? -.82 : 0;
+      this.offset = (yard || vault) && camera.aspect >= 1 && !g.riding ? SHOULDER : 0;
       this.trauma = this.drop = 0;
     } else {
       const follow = 1 - Math.exp(-23 * dt);
@@ -54,7 +56,7 @@ export class ChaseCamera {
 
     const portrait = camera.aspect < 1;
     this.pressure += ((yard ? pressure : 0)-this.pressure)*(1-Math.exp(-1.5*dt));
-    const fov = (yard ? portrait ? 65 : 50 : vault ? portrait ? 62 : 52 : portrait ? 61 : 44) + this.wide * 4.5;
+    const fov = (yard ? portrait ? 66 : 56 : vault ? portrait ? 62 : 52 : portrait ? 61 : 44) + this.wide * 4.5;
     if (Math.abs(camera.fov - fov) > .01) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -64,15 +66,15 @@ export class ChaseCamera {
     // The end of a run is seen from closer in.
     const near = 1 - this.close * .38;
     const shoulder = (yard || vault) && !portrait && !g.riding;
-    const distance = ((shoulder ? 4.08 + this.pressure * 1.32 : yard ? 7.25 + this.pressure*4.2 : vault ? 6.8 : portrait ? 11.4 : 11.6) + this.back * 1.7) * near;
-    const height = ((shoulder ? 2.16 + this.pressure * .93 : yard ? 4.5 + this.pressure*2.42 : vault ? 3.2 : portrait ? 7.6 : 8.5) + this.back * 1.1) * near - this.drop;
+    const distance = ((shoulder ? 6.6 + this.pressure * 1.6 : yard ? 8.6 + this.pressure*4.2 : vault ? 6.8 : portrait ? 11.4 : 11.6) + this.back * 1.7) * near;
+    const height = ((shoulder ? 4 + this.pressure * 1.1 : yard ? 5.5 + this.pressure*2.42 : vault ? 3.2 : portrait ? 7.6 : 8.5) + this.back * 1.1) * near - this.drop;
     const pitch = THREE.MathUtils.clamp(g.lookPitch || 0, -.55, .55);
     const ax = Math.sin(g.camYaw), az = Math.cos(g.camYaw);
-    this.offset += ((shoulder ? -.82 : Number(!!g.riding)*4.8)-this.offset)*(1-Math.exp(-9*dt));
+    this.offset += ((shoulder ? SHOULDER : Number(!!g.riding)*4.8)-this.offset)*(1-Math.exp(-9*dt));
     camera.position.set(this.x - ax * distance + az*this.offset,
       ground + THREE.MathUtils.clamp(height - pitch * (shoulder ? 3 : 6), 1.15, 13), this.z - az * distance - ax*this.offset);
-    const ahead=yard ? 7.8 : vault ? 5.2 : LOOK_AHEAD;
-    this.look.set(this.x + ax * ahead, ground + (shoulder ? 1.82 : yard ? .92 : vault ? 1.9 : 1.15) + pitch * 2 + Math.min(.65, air * .26) - this.drop * .4, this.z + az * ahead);
+    const ahead=shoulder ? 5.6 : yard ? 7.8 : vault ? 5.2 : LOOK_AHEAD;
+    this.look.set(this.x + ax * ahead, ground + (shoulder ? 1.45 : yard ? .92 : vault ? 1.9 : 1.15) + pitch * 2 + Math.min(.65, air * .26) - this.drop * .4, this.z + az * ahead);
     for (let i=1;i<=6;i++) {
       const t=i/6;
       const ridge=floor(this.x+(camera.position.x-this.x)*t,this.z+(camera.position.z-this.z)*t);
