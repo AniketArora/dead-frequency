@@ -166,3 +166,29 @@ test("Station 07 frames the shoulder immediately at every heading and centers po
     }
   }
 });
+
+test("terrain range uploads reproduce the complete draw buffer while turning", () => {
+  const ground = new GroundMesh(160, (x, z) => Math.sin(x) + Math.cos(z));
+  const index = ground.geometry.index!;
+  assert.notEqual(index.usage, THREE.DynamicDrawUsage);
+  const uploaded = index.array.slice();
+  const camera = new THREE.PerspectiveCamera(52, 16 / 9, .12, 260);
+  const frustum = new THREE.Frustum(), forward = new THREE.Vector3();
+  let partial = false;
+  for (let frame = 0; frame < 180; frame++) {
+    const angle = frame * Math.PI / 90;
+    camera.position.set(45 * Math.sin(angle), 6, 45 * Math.cos(angle));
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    ground.cull(frustum, camera.position, camera.getWorldDirection(forward), 88);
+    const count = ground.geometry.drawRange.count;
+    for (const range of index.updateRanges) {
+      uploaded.set(index.array.subarray(range.start, range.start + range.count), range.start);
+      if (range.count < count) partial = true;
+    }
+    index.clearUpdateRanges();
+    assert.deepEqual(uploaded.subarray(0, count), index.array.subarray(0, count));
+  }
+  assert.ok(partial);
+});

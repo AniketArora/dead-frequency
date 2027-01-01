@@ -21,7 +21,7 @@ export const CHUNK = 16;
 const CELL = GROUND_CELL;
 const STEPS = CHUNK / CELL;
 
-type Chunk = { box: THREE.Box3; start: number };
+type Chunk = { box: THREE.Box3; start: number; x: number; y: number; z: number; halfHeight: number };
 
 /**
  * A round height field cut into square chunks. Every chunk owns one run of the index,
@@ -34,8 +34,6 @@ export class GroundMesh {
   private rows: Uint16Array | Uint32Array;
   private seen: number[] = [];
   private next: number[] = [];
-  private center = new THREE.Vector3();
-  private extent = new THREE.Vector3();
 
   constructor(radius: number, height: (x: number, z: number) => number, tile = 1) {
     const reach = Math.ceil(radius / CHUNK);
@@ -76,7 +74,10 @@ export class GroundMesh {
           high = Math.max(high, position[v * 3 + 1]);
         }
       }
-      this.chunks.push({ start, box: new THREE.Box3(new THREE.Vector3(x, low, z), new THREE.Vector3(x + CHUNK, high, z + CHUNK)) });
+      this.chunks.push({
+        start, box: new THREE.Box3(new THREE.Vector3(x, low, z), new THREE.Vector3(x + CHUNK, high, z + CHUNK)),
+        x: x + CHUNK / 2, y: (low + high) / 2, z: z + CHUNK / 2, halfHeight: (high - low) / 2,
+      });
     }
     this.rows = position.length / 3 > 65535 ? new Uint32Array(index) : new Uint16Array(index);
     const { geometry } = this;
@@ -84,7 +85,7 @@ export class GroundMesh {
     geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(normal), 3));
     geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
     geometry.setIndex(new THREE.BufferAttribute(this.rows.slice(), 1));
-    geometry.index!.setUsage(THREE.DynamicDrawUsage);
+    // DynamicDrawUsage would upload the whole index even when the visible chunks stay put.
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius * 2);
     this.seen = this.chunks.map((_, i) => i);
   }
@@ -115,30 +116,37 @@ export class GroundMesh {
    * Boxes are tested whole, so a chunk with any visible corner always stays. Returns the count.
    */
   cull(frustum: THREE.Frustum, eye: THREE.Vector3, forward: THREE.Vector3, depth: number): number {
-    const { next, center, extent } = this;
+    const { next, seen, chunks } = this;
+    const horizontal = CHUNK / 2 * (Math.abs(forward.x) + Math.abs(forward.z));
+    const vertical = Math.abs(forward.y);
     next.length = 0;
-    for (let i = 0; i < this.chunks.length; i++) {
-      const { box } = this.chunks[i];
-      box.getCenter(center).sub(eye);
-      box.getSize(extent).multiplyScalar(.5);
-      const half = extent.x * Math.abs(forward.x) + extent.y * Math.abs(forward.y) + extent.z * Math.abs(forward.z);
-      const middle = center.dot(forward);
+    for (let i = 0; i < chunks.length; i++) {
+      const { box, x, y, z, halfHeight } = chunks[i];
+      const half = horizontal + halfHeight * vertical;
+      const middle = (x - eye.x) * forward.x + (y - eye.y) * forward.y + (z - eye.z) * forward.z;
       if (middle - half > depth || middle + half < 0 || !frustum.intersectsBox(box)) continue;
       next.push(i);
     }
-    if (next.length === this.seen.length && next.every((id, i) => id === this.seen[i])) return next.length;
-    [this.seen, this.next] = [next, this.seen];
+    let first = 0;
+    while (first < next.length && next[first] === seen[first]) first++;
+    if (first === next.length && first === seen.length) return first;
+
     const index = this.geometry.index!;
     const run = STEPS * STEPS * 6;
-    this.seen.forEach((id, i) => {
-      const { start } = this.chunks[id];
+    let end = next.length;
+    while (end > first && next[end - 1] === seen[end - 1]) end--;
+    for (let i = first; i < end; i++) {
+      const start = chunks[next[i]].start;
       index.array.set(this.rows.subarray(start, start + run), i * run);
-    });
-    this.geometry.setDrawRange(0, this.seen.length * run);
-    index.clearUpdateRanges();
-    index.addUpdateRange(0, this.seen.length * run);
-    index.needsUpdate = true;
-    return this.seen.length;
+    }
+    if (end > first) {
+      index.addUpdateRange(first * run, (end - first) * run);
+      index.needsUpdate = true;
+    }
+    this.geometry.setDrawRange(0, next.length * run);
+    this.seen = next;
+    this.next = seen;
+    return next.length;
   }
 }
 

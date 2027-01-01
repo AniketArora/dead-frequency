@@ -559,7 +559,6 @@ export class GroundCover {
     }
     for (const [i, cells] of beds.entries()) {
       const mesh = new THREE.InstancedMesh(kinds[i].make(kinds[i].tint), this.material, 700);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.count = 0;
       this.group.add(mesh);
@@ -583,7 +582,11 @@ export class GroundCover {
       }
       mesh.count = n;
       mesh.visible = n > 0;
-      mesh.instanceMatrix.needsUpdate = true;
+      if (n) {
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, n * 16);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
     }
   }
 }

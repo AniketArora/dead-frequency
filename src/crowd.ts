@@ -162,7 +162,7 @@ export const MAX_ACTOR_SHADOWS = 12;
 // Keep the shared pose atlas intact. Only the triangle list changes when an
 // outfit enters or leaves this batch, including independent fade and shadow passes.
 function gearFilter(geometry: THREE.BufferGeometry) {
-  const index = geometry.index!.clone().setUsage(THREE.DynamicDrawUsage);
+  const index = geometry.index!.clone();
   const uv = geometry.attributes.uv;
   const groups = Array.from({length: Object.keys(GEAR).length}, () => [] as number[]);
   for (let i=0; i<index.count; i+=3) {
@@ -182,7 +182,11 @@ function gearFilter(geometry: THREE.BufferGeometry) {
       count += groups[gear].length;
     }
     geometry.setDrawRange(0, count);
-    index.needsUpdate = true;
+    const base = groups[0].length;
+    if (count > base) {
+      index.addUpdateRange(base, count - base);
+      index.needsUpdate = true;
+    }
   };
 }
 

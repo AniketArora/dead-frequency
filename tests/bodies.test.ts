@@ -157,18 +157,25 @@ test("walker batches submit only the gear worn in that pass and reuse unchanged 
   assert.deepEqual(gear(far), new Set([GEAR.hood]));
   assert.deepEqual(gear(faded), new Set([GEAR.ribs]));
   assert.deepEqual(gear(shadow), new Set([GEAR.helmet]));
-  const version = near.geometry.index!.version;
+  const index = near.geometry.index!;
+  assert.notEqual(index.usage, THREE.DynamicDrawUsage);
+  index.clearUpdateRanges();
+  const version = index.version;
   crowd.begin();
   add("docker");
   add("infantry");
   crowd.end();
-  assert.equal(near.geometry.index!.version, version);
+  assert.equal(index.version, version);
+  assert.equal(index.updateRanges.length, 0);
   assert.equal(shadow.visible, false);
   crowd.begin();
   add("runner");
   crowd.end();
   assert.deepEqual(gear(near), new Set([GEAR.hood]));
-  assert.ok(near.geometry.index!.version > version);
+  assert.ok(index.version > version);
+  const [range] = index.updateRanges;
+  assert.ok(range.start > 0);
+  assert.equal(range.start + range.count, near.geometry.drawRange.count);
 });
 
 test("the filtered animation atlas wraps each clip independently and keeps the feet grounded", () => {
