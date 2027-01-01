@@ -5,7 +5,7 @@ import { get, set, del, keys } from "idb-keyval";
 import { api } from "../convex/_generated/api";
 import { attach, snapshot } from "./profile-store";
 import { defaultSave, type SaveData } from "./save";
-import { choices, connect, reset, type Sample } from "./metrics";
+import { choices, connect, reportError, reset, type Sample } from "./metrics";
 import "./account.css";
 
 const panel = document.createElement("dialog");
@@ -74,12 +74,6 @@ async function flush() {
 window.addEventListener("online", flush);
 setInterval(flush, 30000);
 window.addEventListener("pagehide", flush);
-let lastError = 0;
-function error(code: "context" | "promise" | "exception") {
-  if (!choices.errors || Date.now() - lastError < 60000) return;
-  lastError = Date.now();
-  send({ kind: "errors", code });
-}
 function send(data: Sample) {
   if (!active || !choices[data.kind] || !navigator.onLine) return;
   void client()
@@ -112,6 +106,7 @@ function button(label: string, action: () => unknown) {
     }
   };
   panel.append(b);
+  return b;
 }
 function download(data: unknown) {
   const a = document.createElement("a");
@@ -179,6 +174,8 @@ export async function open(
     const state = await db.query(api.game.load, {});
     if (!panel.open || state.owner !== owner || clerk.user?.id !== owner)
       return;
+    const preferences = { device: false, ...state.choices };
+    if (active) Object.assign(choices, preferences);
     const remote = state.save;
     const base = remote?.revision ?? 0;
     if (active && base !== revision && !sending) conflict = true;
@@ -207,6 +204,9 @@ export async function open(
       attach(payload, queue);
       revision = base;
       active = true;
+      reset();
+      Object.assign(choices, preferences);
+      connect(send);
       conflict = false;
       pending = undefined;
       void del(draftKey()).catch(() => {});
@@ -270,7 +270,7 @@ export async function open(
     }
     if (remote)
       button("Recovery snapshots", async () => {
-        const rows = await db.query(api.game.history, {});
+        const rows = await (await client()).query(api.game.history, {});
         for (const row of rows.slice(1))
           button(
             "Restore " + new Date(row._creationTime).toLocaleString(),
@@ -280,48 +280,76 @@ export async function open(
           );
         if (rows.length < 2) line("No earlier revisions yet.");
       });
-    Object.assign(choices, state.choices);
-    connect(send);
+    let callsign = state.callsign;
+    const ranking = line("");
+    const updateRanking = () => {
+      ranking.textContent = callsign
+        ? callsign +
+          " · Your cloud kill total is public. Replacing the save changes your score."
+        : "Join the public leaderboard with a generated callsign and your lifetime cloud kills.";
+    };
+    updateRanking();
+    const toggle = button(
+      callsign ? "Leave leaderboard" : "Join leaderboard",
+      async () => {
+        callsign = await (
+          await client()
+        ).mutation(api.game.setRanking, {
+          expected: owner,
+          enabled: !callsign,
+        });
+        toggle.textContent = callsign
+          ? "Leave leaderboard"
+          : "Join leaderboard";
+        updateRanking();
+      },
+    );
     if (!panel.dataset.listening) {
       panel.dataset.listening = "yes";
-      window.addEventListener("error", () => error("exception"));
-      window.addEventListener("unhandledrejection", () => error("promise"));
+      window.addEventListener("error", () => reportError("exception"));
+      window.addEventListener("unhandledrejection", () =>
+        reportError("promise"),
+      );
       document.addEventListener(
         "webglcontextlost",
-        () => error("context"),
+        () => reportError("context"),
         true,
       );
     }
     line(
-      "Optional diagnostics tied to this account. Performance and error codes expire after 30 days. Run summaries expire after 90 days. Switch off to stop future uploads.",
+      "Optional diagnostics for cloud play are tied to this account. Device, performance and error reports expire after 30 days. Run summaries expire after 90 days. Switch off to stop future uploads.",
     );
     const labels = {
+      device: "OS, browser, GPU family and renderer once per play session",
       performance:
         "Frame times, graphics settings, device families and scene load",
       gameplay: "Run history, equipment, damage, boss and portal activity",
-      errors: "Error categories only",
+      errors: "Error categories only, including graphics and asset failures",
     };
     for (const kind of Object.keys(labels) as (keyof typeof choices)[]) {
       const label = document.createElement("label"),
         box = document.createElement("input");
       box.type = "checkbox";
-      box.checked = choices[kind];
+      box.checked = preferences[kind];
       label.append(box, labels[kind]);
       panel.append(label);
       box.onchange = async () => {
-        const next = { ...choices, [kind]: box.checked };
+        const next = { ...preferences, [kind]: box.checked };
         if (!box.checked) choices[kind] = false;
         reset();
         const inputs = panel.querySelectorAll("input");
         inputs.forEach((i) => (i.disabled = true));
         try {
-          await db.mutation(api.game.privacy, {
+          await (
+            await client()
+          ).mutation(api.game.privacy, {
             expected: owner,
             choices: next,
           });
-          Object.assign(choices, next);
+          Object.assign(preferences, next);
+          if (active) Object.assign(choices, next);
         } catch {
-          box.checked = choices[kind];
+          box.checked = preferences[kind];
           line("Preference not saved to account. Retry before leaving.");
         } finally {
           inputs.forEach((i) => (i.disabled = false));
@@ -345,8 +373,9 @@ export async function open(
     });
     button("Export cloud data", async () =>
       download({
-        choices,
-        saves: await db.query(api.game.history, {}),
+        choices: preferences,
+        callsign,
+        saves: await (await client()).query(api.game.history, {}),
         reports: await records(true),
       }),
     );
@@ -374,7 +403,7 @@ export async function open(
         )
       )
         return;
-      await db.mutation(api.game.eraseMine, { expected: owner });
+      await (await client()).mutation(api.game.eraseMine, { expected: owner });
       pending = undefined;
       for (const id of await keys().catch(() => []))
         if (typeof id === "string" && id.startsWith("df:" + owner + ":"))

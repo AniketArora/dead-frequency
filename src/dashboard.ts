@@ -11,7 +11,22 @@ export function dashboard(
     group.push(value);
     table.set(key, group);
   }
+  const counts = new Map<string, number>();
   for (const { build, data: d } of rows) {
+    if (d.kind === "device" || d.kind === "errors") {
+      const key =
+        d.kind === "device"
+          ? [
+              build,
+              d.platform,
+              d.browser,
+              d.graphicsFamily,
+              d.renderer,
+              "play sessions",
+            ].join(" · ")
+          : [build, d.code, "error reports"].join(" · ");
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
     if (d.kind === "performance") {
       const target = [
         d.renderer,
@@ -49,7 +64,6 @@ export function dashboard(
           d.portalSeconds,
         );
     }
-    if (d.kind === "errors") record(build + " · " + d.code, 1);
   }
   const title = document.createElement("h2");
   title.textContent = "Latest " + rows.length + " reports";
@@ -61,6 +75,7 @@ export function dashboard(
     p.textContent = text;
     panel.append(p);
   }
+  for (const [key, count] of counts) line(key + " · " + count);
   for (const [target, versions] of releases) {
     const [a, b] = [...versions];
     if (

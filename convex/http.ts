@@ -1,13 +1,13 @@
 import { httpRouter } from "convex/server";
 import { Webhook } from "svix";
-import { httpAction } from "./_generated/server";
+import { env, httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 const router = httpRouter();
 router.route({
   path: "/clerk",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
-    const secret = process.env.CLERK_WEBHOOK_SECRET;
+    const secret = env.CLERK_WEBHOOK_SECRET;
     if (!secret) return new Response(null, { status: 503 });
     let event;
     try {

@@ -1,6 +1,6 @@
 {
   "framework": "vite",
-  "installCommand": "npm install",
-  "buildCommand": "npm run build",
+  "installCommand": "bun install --frozen-lockfile",
+  "buildCommand": "bun scripts/vercel-build.mjs",
   "outputDirectory": "dist"
 }

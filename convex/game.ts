@@ -6,13 +6,19 @@ import {
   query,
   type MutationCtx,
   type QueryCtx,
+  env,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { consent, sample } from "./schema";
 import { paginationOptsValidator } from "convex/server";
 
 const day = 86400000;
-const disabled = { performance: false, gameplay: false, errors: false };
+const disabled = {
+  device: false,
+  performance: false,
+  gameplay: false,
+  errors: false,
+};
 async function identity(ctx: QueryCtx) {
   const user = await ctx.auth.getUserIdentity();
   if (!user) throw new ConvexError("Sign in required");
@@ -47,7 +53,7 @@ async function writer(ctx: MutationCtx, expected: string) {
       choices: disabled,
       deleted: false,
     });
-  return { owner, choices: player?.choices ?? disabled };
+  return { owner, player, choices: player?.choices ?? disabled };
 }
 export const load = query({
   args: {},
@@ -58,6 +64,7 @@ export const load = query({
     return {
       owner,
       choices: player?.choices ?? disabled,
+      callsign: player?.callsign ?? null,
       save: await saves(ctx, owner).first(),
       admin: isAdmin(owner),
     };
@@ -71,6 +78,43 @@ export const privacy = mutation({
     await ctx.db.patch("players", p!._id, { choices });
   },
 });
+export const leaderboard = query({
+  args: {},
+  handler: async (ctx) => {
+    const top = await ctx.db
+      .query("players")
+      .withIndex("kills", (q) => q.gt("kills", 0))
+      .order("desc")
+      .take(10);
+    return top.map(({ callsign, kills }) => ({
+      callsign: callsign!,
+      kills: kills!,
+    }));
+  },
+});
+
+export const setRanking = mutation({
+  args: { expected: v.string(), enabled: v.boolean() },
+  handler: async (ctx, { expected, enabled }) => {
+    const { owner } = await writer(ctx, expected);
+    const player = await profile(ctx, owner);
+    const current = enabled ? await saves(ctx, owner).first() : null;
+    const callsign = enabled
+      ? (player?.callsign ??
+        "Operator " +
+          Math.floor(Math.random() * 0x100000000)
+            .toString(16)
+            .padStart(8, "0")
+            .toUpperCase())
+      : undefined;
+    await ctx.db.patch("players", player!._id, {
+      callsign,
+      kills: current ? validate(current.payload) : undefined,
+    });
+    return callsign ?? null;
+  },
+});
+
 export const commit = mutation({
   args: {
     expected: v.string(),
@@ -79,14 +123,16 @@ export const commit = mutation({
     payload: v.string(),
   },
   handler: async (ctx, { expected, base, token, payload }) => {
-    const { owner } = await writer(ctx, expected);
+    const { owner, player } = await writer(ctx, expected);
     if (!/^[a-z0-9-]{1,64}$/i.test(token))
       throw new ConvexError("Invalid snapshot size or ID");
-    validate(payload);
+    const kills = validate(payload);
     const current = await saves(ctx, owner).first();
     if (current?.token === token && current.payload === payload)
       return current.revision;
     if ((current?.revision ?? 0) !== base) return null;
+    if (player?.callsign && player.kills !== kills)
+      await ctx.db.patch("players", player._id, { kills });
     if (current)
       await ctx.db.patch("saves", current._id, {
         expires: Date.now() + 30 * day,
@@ -156,7 +202,7 @@ export const report = mutation({
   },
 });
 function isAdmin(owner: string) {
-  return process.env.ADMIN_IDS?.split(",").includes(owner) ?? false;
+  return env.ADMIN_IDS?.split(",").some((id) => id.trim() === owner) ?? false;
 }
 async function authorized(ctx: QueryCtx) {
   const user = await ctx.auth.getUserIdentity();
@@ -212,6 +258,8 @@ async function removeData(ctx: MutationCtx, owner: string): Promise<void> {
   if (player)
     await ctx.db.patch("players", player._id, {
       deleted: true,
+      callsign: undefined,
+      kills: undefined,
       choices: disabled,
     });
   else

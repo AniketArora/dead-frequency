@@ -29,7 +29,7 @@ export const KIT: Record<MapId, { models: string[]; ground: string[] }> = {
 /** Bodies each map builds for itself out of what is already loaded. */
 export const VARIANTS: Record<MapId, string[]> = { yard: ["riot"], dune: ["cactus", "bones", "roller"], fog: ["bones"] };
 
-/** Models that go through `npm run optimize`. The rest are small enough to ship as they are. */
+/** Models that go through `bun run optimize`. The rest are small enough to ship as they are. */
 const PACKED = new Set(["trooper", "zombie", "zribcage", "scorpion", "relay"]);
 
 export const modelFile = (name: string) =>

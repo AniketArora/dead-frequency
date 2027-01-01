@@ -67,4 +67,5 @@ export function validate(payload: string) {
     )
       invalid();
   }
+  return save.kills as number;
 }

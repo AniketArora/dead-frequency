@@ -2,11 +2,19 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 export const consent = v.object({
+  device: v.optional(v.boolean()),
   performance: v.boolean(),
   gameplay: v.boolean(),
   errors: v.boolean(),
 });
 export const sample = v.union(
+  v.object({
+    kind: v.literal("device"),
+    renderer: v.union(v.literal("webgpu"), v.literal("webgl")),
+    browser: v.string(),
+    platform: v.string(),
+    graphicsFamily: v.string(),
+  }),
   v.object({
     kind: v.literal("performance"),
     renderer: v.string(),
@@ -61,6 +69,8 @@ export const sample = v.union(
   v.object({
     kind: v.literal("errors"),
     code: v.union(
+      v.literal("graphics"),
+      v.literal("assets"),
       v.literal("context"),
       v.literal("exception"),
       v.literal("promise"),
@@ -71,11 +81,15 @@ const owner = v.string();
 export default defineSchema({
   players: defineTable({
     owner,
+    callsign: v.optional(v.string()),
+    kills: v.optional(v.number()),
     choices: consent,
     deleted: v.boolean(),
     window: v.number(),
     requests: v.number(),
-  }).index("owner", ["owner"]),
+  })
+    .index("owner", ["owner"])
+    .index("kills", ["kills"]),
   saves: defineTable({
     owner,
     revision: v.number(),

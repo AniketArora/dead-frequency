@@ -1359,3 +1359,15 @@ details[open] summary { margin-bottom: 8px; }
   .op-hero img, .field-screen.enter .prompts { animation:none; }
   .field-screen .field-content .card, .home .sections button, .settings [data-option] b::before, .dial [data-switch]::before { transition:none; }
 }
+
+.home #leaderboard { color:var(--gold); }
+.home #leaderboard b { display:none; }
+@media (min-width:940px) and (min-height:540px) {
+  .home #leaderboard { width:auto; padding:0 12px; }
+  .home #leaderboard b { display:inline; margin-left:8px; text-transform:uppercase; letter-spacing:.05em; }
+}
+@media (max-width:420px) {
+  .home .utilities { gap:3px; right:3vw; }
+  .home .utilities button { min-width:0; width:10.5vw; }
+  .home .utilities small { display:none; }
+}

@@ -5,10 +5,23 @@ import type { Doc } from "../convex/_generated/dataModel";
 import { graphics, graphicsPreset } from "./graphics";
 
 export type Sample = Doc<"reports">["data"];
-export const choices = { performance: false, gameplay: false, errors: false };
+export const choices = {
+  device: false,
+  performance: false,
+  gameplay: false,
+  errors: false,
+};
 export let upload: (data: Sample) => void = () => {};
 export function connect(send: typeof upload) {
   upload = send;
+}
+let deviceSent = false;
+const lastError = new Map<string, number>();
+export function reportError(code: Extract<Sample, { kind: "errors" }>["code"]) {
+  const now = Date.now();
+  if (!choices.errors || now - (lastError.get(code) ?? 0) < 60000) return;
+  lastError.set(code, now);
+  upload({ kind: "errors", code });
 }
 const times = new Float32Array(8192);
 let count = 0,
@@ -37,6 +50,15 @@ export function measure(
   ms: number,
   update: number,
 ) {
+  if (choices.device && !deviceSent && navigator.onLine && !document.hidden) {
+    deviceSent = true;
+    const backend = view.renderer.backend;
+    upload({
+      kind: "device",
+      renderer: "device" in backend ? "webgpu" : "webgl",
+      ...families(backend),
+    });
+  }
   if ((!choices.performance && !overlay) || document.hidden || ms <= 0) return;
   times[count++] = ms;
   total += ms;

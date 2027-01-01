@@ -1,7 +1,7 @@
 // Plays the live game in a browser with real keys and touches, and checks what a player would notice.
 //
-//   npm run dev            (in another terminal)
-//   npm run verify         BASE=http://127.0.0.1:5173 OUT=/tmp/dead-frequency CHROME_PATH=... ONLY=chest,fog BACKEND=webgl
+//   bun run dev            (in another terminal)
+//   bun run verify         BASE=http://127.0.0.1:5173 OUT=/tmp/dead-frequency CHROME_PATH=... ONLY=chest,fog BACKEND=webgl
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import puppeteer from "puppeteer-core";

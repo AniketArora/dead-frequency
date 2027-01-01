@@ -131,3 +131,76 @@ test("an allowlisted admin must have recent second-factor verification", async (
     delete process.env.ADMIN_IDS;
   }
 });
+
+test("public rankings follow accepted saves, opt-in, withdrawal and deletion", async () => {
+  const { t, a, b } = setup();
+  const score = (kills: number) =>
+    JSON.stringify({ version: 1, save: { ...save, kills }, run: null });
+  const board = () => t.query(api.game.leaderboard, {});
+  await a.mutation(api.game.commit, { ...snapshot, payload: score(31) });
+  expect(await board()).toEqual([]);
+  await expect(
+    b.mutation(api.game.setRanking, { expected: "a", enabled: true }),
+  ).rejects.toThrow();
+  const first = await a.mutation(api.game.setRanking, {
+    expected: "a",
+    enabled: true,
+  });
+  const second = await b.mutation(api.game.setRanking, {
+    expected: "b",
+    enabled: true,
+  });
+  expect(first).toMatch(/^Operator [A-F0-9]{8}$/);
+  expect(await board()).toEqual([{ callsign: first, kills: 31 }]);
+  await b.mutation(api.game.commit, {
+    ...snapshot,
+    expected: "b",
+    payload: score(45),
+  });
+  await a.mutation(api.game.commit, {
+    ...snapshot,
+    token: "stale",
+    payload: score(999),
+  });
+  expect(await board()).toEqual([
+    { callsign: second, kills: 45 },
+    { callsign: first, kills: 31 },
+  ]);
+  await b.mutation(api.game.setRanking, { expected: "b", enabled: false });
+  await a.mutation(api.game.eraseMine, { expected: "a" });
+  expect(await board()).toEqual([]);
+});
+
+test("device reports require separate consent and expire after 30 days", async () => {
+  const { a } = setup();
+  const args = {
+    expected: "a",
+    session: "fixture",
+    build: "dev",
+    data: {
+      kind: "device",
+      renderer: "webgpu",
+      platform: "Windows",
+      browser: "Chrome",
+      graphicsFamily: "intel",
+    },
+  } as const;
+  expect(await a.mutation(api.game.report, args)).toBe(false);
+  await a.mutation(api.game.privacy, {
+    expected: "a",
+    choices: {
+      device: true,
+      performance: false,
+      errors: false,
+      gameplay: false,
+    },
+  });
+  expect(await a.mutation(api.game.report, args)).toBe(true);
+  const { page } = await a.query(api.game.records, {
+    paginationOpts: { numItems: 10, cursor: null },
+  });
+  expect(page[0].expires - page[0]._creationTime).toBeCloseTo(
+    30 * 86400000,
+    -3,
+  );
+});

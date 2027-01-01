@@ -14,8 +14,8 @@ The look is original military horror. The game ships no Call of Duty or Megabonk
 ## Play
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 Open the local URL and press Deploy to start a run. Tap the portrait or Operators to browse the roster. Each profile shows the operator’s playstyle, starting weapon, stats and unlock requirements. Select an operator to confirm, or use Back to keep your current pick. Run setup lets you change operators and choose Expedition or Dead Air. In Expedition you can also choose the map, tier and challenge.
@@ -217,13 +217,13 @@ A slow frame still moves the fight on by the time it missed, up to 0.35 seconds,
 ## Development
 
 ```bash
-npx tsc --noEmit
-npm test
-npm run audit
-npm run build
+bunx tsc --noEmit
+bun run test
+bun run audit
+bun run build
 ```
 
-Combat uses chance, so each test starts from a fixed seed. `SEED=7 npm test` tries a different set of rolls.
+Combat uses chance, so each test starts from a fixed seed. `SEED=7 bun run test` tries a different set of rolls.
 
 | Where | What |
 | --- | --- |
@@ -235,12 +235,12 @@ Combat uses chance, so each test starts from a fixed seed. `SEED=7 npm test` tri
 
 | Command | What it does |
 | --- | --- |
-| `PORT=5173 npm run playtest` | Plays a short scripted run in a browser |
+| `PORT=5173 bun run playtest` | Plays a short scripted run in a browser |
 | `node scripts/profile-combat.mjs` | Frame times, draw calls and triangles under load |
 | `node scripts/mobile-check.mjs` | Touch controls, after a build |
 | `node scripts/live-horde.mjs` | A long stress run, after a build |
-| `npm run assets` | Downloads the CC0 source models and ground photos again |
-| `npm run optimize` | Rebuilds the smaller runtime meshes after a source model changes |
+| `bun run assets` | Downloads the CC0 source models and ground photos again |
+| `bun run optimize` | Rebuilds the smaller runtime meshes after a source model changes |
 | `blender --background --python scripts/make_relay.py` | Rebuilds the relay |
 
 The browser scripts read `PORT` and `CHROME_PATH`. Compare timings only on the same machine and graphics backend.

@@ -49,3 +49,12 @@ dialog.account {
   width: 18px;
   height: 18px;
 }
+.rankings section { margin: 18px 0; }
+.rankings section div {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid #3b5050;
+  font-variant-numeric: tabular-nums;
+}
+.rankings section div:first-child { color: var(--gold); background: #27302a; }

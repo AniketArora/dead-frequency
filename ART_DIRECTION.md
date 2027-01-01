@@ -48,7 +48,7 @@ The three concept frames supplied with the brief set the target: a night compoun
 `window.__GAME_DEBUG__` (dev builds only) loads deterministic scenes: `exploration`, `camera`, `animation`, `early`, `breach`, `horde100`, `horde250`, `horde500`, `boss`, `upgrade`, `touch`, `stress` and `lab`. All take a seed, and the default is 42. `camera(yaw, pitch)` fixes the view. `step`, `fastForward` and `benchmark` advance the actual simulation with real inputs. `inspect()` reports player, camera, animation, AI, wave, loadout, draw calls, triangles and memory. `near(radius)` lists the meshes around the player, and `instanced()` lists every instanced draw with its live count and triangles.
 
 ```bash
-npx vite --port 5191 --strictPort            # dev server
+bunx vite --port 5191 --strictPort            # dev server
 node scripts/visual-capture.mjs <label> [scenes]  # captures/<label>/*.png + metrics.json; VIEWPORTS=desktop,phone SEED=42 PLAYER=x,z
 node scripts/horde-bench.mjs 60                # 100 / 250 / 500 enemies -> captures/horde-bench.json
 ```

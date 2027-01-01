@@ -1,7 +1,7 @@
 // Can the game be won? The pilot plays whole runs through the real rules and this counts how they end.
-//   npm run encounters                          eight Tier 1 runs on every map, each from an empty save
-//   MAP=yard TIER=2 RUNS=24 npm run encounters  one map and tier
-//   CAREER=24 npm run encounters                four players from an empty save, buying upgrades between 24 runs each
+//   bun run encounters                          eight Tier 1 runs on every map, each from an empty save
+//   MAP=yard TIER=2 RUNS=24 bun run encounters  one map and tier
+//   CAREER=24 bun run encounters                four players from an empty save, buying upgrades between 24 runs each
 import { fork } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";

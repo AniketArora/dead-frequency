@@ -1,6 +1,6 @@
 import { wings } from "./sim/air-access";
 import {track,observe} from "./run-metrics";
-import {choices,finished,measure,toggleStats} from "./metrics";
+import {choices,finished,measure,reportError,toggleStats} from "./metrics";
 import { eventInfo, ampPrices, ampEffects, arsenal, buyStation, grades, perks, roundSize } from "./sim/dead-air";
 import { takeRoll } from "./sim/game";
 import { actionFor, labelFor, movementLabel } from "./bindings";
@@ -239,6 +239,12 @@ function menu(): void {
     // A tap focuses too, but it is already on its way to the click.
     action.addEventListener("focus", () => { if (action.matches(":focus-visible")) select(action); });
   }
+  hud.querySelector("#leaderboard")!.addEventListener("click", async () => {
+    try {
+      const { showLeaderboard } = await import("./leaderboard");
+      if (hud.querySelector("#leaderboard") && !document.querySelector("dialog[open]")) showLeaderboard(openAccount);
+    } catch { notice("Leaderboard unavailable."); }
+  });
   document.querySelector("#account")?.addEventListener("click",openAccount);
   hud.querySelector("#go")!.addEventListener("click", () => transmit(() => kept ? resume() : deploy()));
   const sound = hud.querySelector<HTMLButtonElement>("#sound")!;
@@ -884,6 +890,7 @@ async function tuneIn(run: GameState, partial: boolean, again: (partial?: boolea
   } catch {
     if (!current()) return false;
     const drawable = !view || await view.started.then(() => true, () => false);
+    reportError(drawable ? "assets" : "graphics");
     panel(drawable
       ? `${RadioTower}<h2>Signal lost</h2><p>Part of ${MAP_BY_ID[map].name} did not download. Check the connection and try again.</p>
         <button class="card go" id="again">Try again</button>${view ? '<button class="card" id="anyway">Play without it</button>' : ""}`
