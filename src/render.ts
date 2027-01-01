@@ -50,6 +50,9 @@ import { StaticProps } from "./static-props";
 import { CONIFER_HEIGHT, conifer, GroundCover, lampPost, lamps, setPiece, vaultWalls, wires } from "./scenery";
 import { facility } from "./facility";
 import * as THREE from "three";
+import { getConsoleFunction, setConsoleFunction } from "three";
+import { watchGpuErrors } from "./gpu-errors";
+import { reportError } from "./metrics";
 import { WebGPURenderer, type MeshBasicNodeMaterial, type Node } from "three/webgpu";
 import { Fn, If, float, materialColor, normalWorld, positionGeometry, positionWorld, texture, vec2, shadow, smoothstep, uniform } from "three/tsl";
 import { edgeLight, glow, halo, HitEffects, radioMast, showThrough } from "./effects";
@@ -290,6 +293,8 @@ export class View {
     const params = new URLSearchParams(location.search);
     this.aa = params.get("aa");
     this.renderer = new WebGPURenderer({ canvas, forceWebGL: params.get("renderer") === "webgl", powerPreference: "high-performance" });
+    // Each kind of GPU failure is reported once, as the opt-in "graphics" error code.
+    watchGpuErrors(this.renderer, { get: getConsoleFunction, set: setConsoleFunction }, () => reportError("graphics"));
     this.gpuTimer = new FrameTimer(this.renderer);
     gradeWith(this.renderer, 1.44);
     this.renderer.shadowMap.enabled = true;
