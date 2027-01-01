@@ -4,7 +4,7 @@ import { MeshStandardNodeMaterial, type MeshLambertNodeMaterial, type Node } fro
 import { normalWorld, positionWorld, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Sculpt, lit, weathered } from "./sculpt";
-import { hangHeight, lineHeight, zips, type Device } from "./sim/expedition";
+import { hangHeight, lineHeight, uplinkCable, zips, type Device } from "./sim/expedition";
 import { localLight, localReflection } from "./local-light";
 
 const iron=0x293640, paint=0xbd5328, zinc=0x99a8a6, lamp=0x91f5ff, black=0x111921, yellow=0xffbc38;
@@ -93,7 +93,7 @@ export function cables(height:(x:number,z:number)=>number) {
     const s=new Sculpt();
     const ground=(x:number,z:number)=>height(x,z);
     for (const [x,z] of [[zip.ax,zip.az],[zip.bx,zip.bz]] as const) {
-      const top=index===0 ? lineHeight((zz)=>height(0,zz), z) : hangHeight(ground, x, z);
+      const top=index===0 && uplinkCable() ? lineHeight((zz)=>height(0,zz), z) : hangHeight(ground, x, z);
       for(const side of [-1,1]) {
         const ox = zip.ax===zip.bx ? side*1.6 : 0;
         const oz = zip.az===zip.bz ? side*1.6 : 0;
@@ -104,12 +104,12 @@ export function cables(height:(x:number,z:number)=>number) {
       }
       s.box(iron,x,top,z, zip.ax===zip.bx ? 4.1 : .48,.28, zip.az===zip.bz ? 4.1 : .48).box(lamp,x,top+.16,z,2,.08,.32,{glow:1});
     }
-    const a=index===0 ? lineHeight((zz)=>height(0,zz), zip.az) : hangHeight(ground, zip.ax, zip.az);
-    const b=index===0 ? lineHeight((zz)=>height(0,zz), zip.bz) : hangHeight(ground, zip.bx, zip.bz);
+    const a=index===0 && uplinkCable() ? lineHeight((zz)=>height(0,zz), zip.az) : hangHeight(ground, zip.ax, zip.az);
+    const b=index===0 && uplinkCable() ? lineHeight((zz)=>height(0,zz), zip.bz) : hangHeight(ground, zip.bx, zip.bz);
     const steps = 8;
     for (let i = 0; i < steps; i++) {
       const t0 = i / steps, t1 = (i + 1) / steps;
-      const sag = (t: number) => Math.sin(t * Math.PI) * (index === 0 ? .28 : .7);
+      const sag = (t: number) => Math.sin(t * Math.PI) * (index === 0 && uplinkCable() ? .28 : .7);
       const point = (t: number, drop: number): [number, number, number] => [
         zip.ax + (zip.bx - zip.ax) * t,
         a + (b - a) * t - sag(t) - drop,

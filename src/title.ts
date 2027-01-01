@@ -108,8 +108,9 @@ export const fieldGuide = (touch: boolean) => `
   <ol class="brief">
     <li><b>Keep moving.</b> Weapons aim and fire on their own.</li>
     <li><b>Pick up blue XP.</b> Each level offers three upgrades. Level a weapon and any tome together. At shared levels 3, 6, 9 and 12, Overdrive increases weapon damage to 1.5×, 2×, 3× and 4× and widens attacks.</li>
-    <li><b>Cross the Yard.</b> Use the arrow pads to launch. Slide in midair to dash once per jump. Ride the zip lines between towers, and the north cable to Satellite Ridge.</li>
-    <li><b>Raid the lab.</b> Switch on the breakers in the western compound and along the east road. Use the southern lift or blast open the hatches in Dead Forest and Ground Zero. Bring 20 gold for the weapon locker.</li>
+    <li><b>Read the map.</b> Every stage is a new map. The stations, compounds, roads, relays and secrets are somewhere new each time, so follow the radar.</li>
+    <li><b>Cross the station.</b> Use the arrow pads to launch. Slide in midair to dash once per jump. Ride the zip lines between the cable towers.</li>
+    <li><b>Raid the lab.</b> Switch on both breakers. Then take the lift, or blast open one of the two hatches, to reach the research lab. Bring 20 gold for the weapon locker.</li>
     <li><b>Wake the boss.</b> In Station 07 and Dust Relay, find the boss arch and use it when you are ready. In Fog Cemetery, find the key, then the crypt.</li>
     <li><b>Take the portal.</b> The swarm starts when time runs out. You can still use the arch during the swarm. Defeat every stage boss to open the portal. In Fog Cemetery, the portal opens inside the crypt when the swarm starts. The last portal leads to the final boss.</li>
   </ol>

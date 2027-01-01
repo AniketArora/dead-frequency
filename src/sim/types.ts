@@ -235,6 +235,11 @@ export type GameState = {
   seed: number;
   /** The seed the Yard's loose cover was laid out from. Runs saved before the cover moved keep the authored layout, 0. */
   cover: number;
+  /**
+   * The seed this stage's map was generated from. 0 keeps the authored layout: Dead Air, and runs saved
+   * before maps were generated, which have no value at all.
+   */
+  plan?: number;
   charId: string;
   stats: Record<StatId, Bracket>;
   hp: number;

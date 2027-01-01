@@ -911,7 +911,7 @@ async function deploy(partial = false): Promise<void> {
   // Vault challenges award a quest on entry. Cancelling deployment must not grant it.
   const launchSave = CHALLENGES.some(c => c.id === challengeId && c.vault) ? structuredClone(save) : save;
   const run = startRun({ deadAir, map: mapId, tier: mapId === "fog" ? 3 : tier, charId, save: launchSave, clock, challenge: challengeId });
-  if (!view?.isReady(mapId) && !await tuneIn(run, partial, deploy)) return;
+  if (!view?.isReady(mapId, run) && !await tuneIn(run, partial, deploy)) return;
   if (!view) return;
   save = launchSave;
   enter(view, run, { silver: save.silver, quests: save.quests.length });
@@ -923,7 +923,7 @@ async function resume(partial = false): Promise<void> {
   if (!kept) return menu();
   deadAir = !!kept.run.air;
   mapId = kept.run.map;
-  if (!view?.isReady(mapId) && !await tuneIn(kept.run, partial, resume)) return;
+  if (!view?.isReady(mapId, kept.run) && !await tuneIn(kept.run, partial, resume)) return;
   if (!view || !kept) return;
   const { run, earned, quests } = kept;
   if (run.overlay.kind === "none") run.overlay = { kind: "pause" };

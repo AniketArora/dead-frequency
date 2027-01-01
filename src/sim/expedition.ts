@@ -1,4 +1,5 @@
 import type { GameState } from "./types";
+import type { YardPlan } from "./yard-gen";
 
 export type Device = { kind:"device"; system:"breach"|"tunnel"|"launch"|"fuse"|"lift"|"coil"|"fuel"|"line"|"cache"; x:number; z:number; used:boolean };
 
@@ -14,17 +15,31 @@ export const zips: Zip[] = [
 ];
 
 /** Seeded caches tucked behind the western compound. One of these is live each run. */
-export const armorySpots = [
+export const armorySpots: { x: number; z: number }[] = [
   { x: -96.4, z: -58.2 },
   { x: -79.6, z: -61.8 },
   { x: -97.2, z: -47.4 },
-] as const;
+];
+const authoredZips = zips.map(z => ({ ...z })), authoredArmory = armorySpots.map(a => ({ ...a }));
+/** The generated Station 07 in play, whose devices and cables replace the authored ones. */
+let generated: YardPlan | null = null;
+
+/** Switches the cables, caches and devices to a generated Station 07, or back to the authored one with null. */
+export function useGeneratedYard(plan: YardPlan | null) {
+  generated = plan;
+  zips.splice(0, zips.length, ...(plan ? plan.zips : authoredZips).map(z => ({ ...z })));
+  armorySpots.splice(0, armorySpots.length, ...(plan ? plan.armory : authoredArmory).map(a => ({ ...a })));
+}
+
+/** Whether the first cable is the authored Uplink line, which rises with the ridge. */
+export const uplinkCable = () => !generated;
 
 export function hiddenArmory(seed: number) {
   return armorySpots[Math.abs(seed) % armorySpots.length];
 }
 
 export function expedition(seed:number): Device[] {
+  if (generated) return generated.devices.map(d => ({ ...d }));
   const devices:Device[]=[];
   function put(system:Device["system"],x:number,z:number) {
     devices.push({kind:"device",system,x,z,used:false});
@@ -67,11 +82,23 @@ export function ridePoint(ride: Ride, t: number) {
 }
 
 export function hangHeight(ground: (x: number, z: number) => number, x: number, z: number) {
+  if (generated) {
+    // A generated cable runs straight between its two towers.
+    for (const zip of zips) {
+      const dx = zip.bx - zip.ax, dz = zip.bz - zip.az, len2 = dx * dx + dz * dz;
+      const t = ((x - zip.ax) * dx + (z - zip.az) * dz) / len2;
+      if (t < -.05 || t > 1.05 || Math.abs((x - zip.ax) * dz - (z - zip.az) * dx) / Math.sqrt(len2) > .6) continue;
+      const a = ground(zip.ax, zip.az) + 8.4, b = ground(zip.bx, zip.bz) + 8.4;
+      return a + (b - a) * Math.min(1, Math.max(0, t));
+    }
+    return ground(x, z) + 8.4;
+  }
   if (Math.abs(x) < .05 && z >= 34 && z <= 114) return lineHeight((zz) => ground(0, zz), z);
   return ground(x, z) + 8.4;
 }
 
 export function bridgeY(x:number,z:number) {
+  if (generated) return null;
   if (Math.abs(x-55)<=7 && Math.abs(z)<=5.4) return 4.4;
   if (x < -87.5 || x > -72 || Math.abs(z-32)>1.65) return null;
   return 3.65+(x+87.5)*2.85/15.5;

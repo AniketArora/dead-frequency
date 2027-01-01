@@ -1,14 +1,22 @@
 import { checkpointHeight, townBlocks } from "./town";
-import { armorySpots, expedition, zips } from "./expedition";
+import { armorySpots, expedition, zips, useGeneratedYard } from "./expedition";
 import { mulberry32 } from "../math";
+import { generateYard, trailGap, type YardPlan, type Site, type Rect } from "./yard-gen";
+import { trails as openTrails, type Trail } from "./trails";
+import { generateDune, generateFog, type OpenPlan } from "./open-gen";
 export type Block = {
   roof?: number;
+  /** A generated cooling plant's silo, drawn as the tall stack, or the radar the big dish stands on. */
+  tag?: "stack" | "dish";
   x: number; z: number; width: number; depth: number;
   kind: "radar" | "silo" | "turbine" | "wall" | "cargo" | "freight" | "sandbag" | "fence" | "grave" | "arch" | "cactus" | "stone" | "pine" | "prop"
     | "hull" | "wing" | "tank" | "adobe" | "truck" | "dish" | "derrick" | "tent" | "crates" | "tomb" | "nave" | "angel" | "oak" | "slab" | "well" | "barrier";
 };
 
 export const blocks: Block[] = [];
+let planSeed = 0;
+/** The generated Station 07 in play, or null for the authored one. */
+let plan: YardPlan | null = null;
 /** Shipping containers where the authored layout has them. Each run moves, turns, pairs or drops some of them. */
 const containerSlots: (Block & { turn?: boolean })[] = [];
 function wall(x: number, z: number, width: number, depth: number) {
@@ -52,7 +60,7 @@ for (const side of [-1, 1]) {
 export const arenaRadius = (map: string) => map === "yard" ? 176 : map === "dune" || map === "fog" ? 140 : 84;
 
 // Clockwise service road. Bend around the foundations as the lane enters each station.
-export const stations = [
+export const stations: Site[] = [
   {x:0,z:124,name:"SATELLITE RIDGE",plant:"radar",color:"#ffb347"},
   {x:88,z:88,name:"RESERVE",plant:"silo",color:"#79c6db"},
   {x:124,z:0,name:"DYNAMO",plant:"turbine",color:"#ec7038"},
@@ -61,16 +69,17 @@ export const stations = [
   {x:-88,z:-88,name:"EXHAUST",plant:"turbine",color:"#efb53d"},
   {x:-124,z:0,name:"REFINERY",plant:"silo",color:"#ff784a"},
   {x:-88,z:88,name:"DEAD FOREST",plant:"radar",color:"#8cdae3"},
-] as const;
-export const serviceRoad = stations.flatMap(({x,z},i)=>{
-  const end = stations[(i+1)%stations.length];
+];
+const authoredStations = stations.map(s => ({ ...s }));
+export const serviceRoad = authoredStations.flatMap(({x,z},i)=>{
+  const end = authoredStations[(i+1)%authoredStations.length];
   if (Math.abs(end.z-z)>Math.abs(end.x-x)) return [{x,z}];
   const dx = Math.sign(end.x-x)*6, dz = Math.sign(end.z-z)*6;
   return [{x,z},{x:x+dx,z:z+dz},{x:end.x-dx,z:end.z-dz}];
 });
 export const reactorFootprint: Block = {kind:"prop",x:0,z:-135,width:13.6,depth:13.6,roof:11.87};
 blocks.push(reactorFootprint);
-for (const {x,z,plant} of stations) {
+for (const {x,z,plant} of authoredStations) {
   for (const sign of [-1,1]) {
     const side = x+sign*11;
     blocks.push({x:side,z,width:6,depth:6,kind:z===-124 ? "freight" : plant});
@@ -201,6 +210,7 @@ function ramp(n: number, start: number, end: number) {
 }
 
 function foundationHeight(x: number, z: number) {
+  if (plan) return swellHeight(x, z);
   const north = 5 * (ramp(z, 14, 24) - ramp(z, 42, 58));
   const trench = 3.6 * (ramp(-z, 16, 26) - ramp(-z, 42, 54));
   const loading = 3 * (ramp(x, 14, 22) - ramp(x, 36, 46));
@@ -240,7 +250,18 @@ const weightAt = (i: number, j: number) => (i + reach) * stride + j + reach;
 
 function foundationMask() {
   const mask = new Float32Array(stride * stride);
-  for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) {
+  if (plan) {
+    const { roads, flats } = plan;
+    const cableLanes = plan.zips.map(z => ({ half: 1.5, points: [[z.ax, z.az], [z.bx, z.bz]] as [number, number][] }));
+    for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) {
+      const x = i * GROUND_CELL, z = j * GROUND_CELL;
+      // Roads, and the ground under each cable, stay level with the swells.
+      let distance = Math.min(Math.hypot(x, z) - 26, trailGap(roads, x, z) - 1, trailGap(cableLanes, x, z));
+      for (const f of flats) distance = Math.min(distance, Math.max(Math.abs(x - f.x) - f.hw, Math.abs(z - f.z) - f.hd));
+      mask[weightAt(i, j)] = ramp(distance, 0, 15);
+    }
+  }
+  else for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) {
     const x = i * GROUND_CELL, z = j * GROUND_CELL, r = Math.hypot(x, z);
     const plantRoad = Math.max(Math.abs(x-88)-7,Math.abs(z+70)-28);
     const town = Math.max(Math.abs(x + 81) - 17, Math.abs(z) - 68);
@@ -267,6 +288,34 @@ function foundationMask() {
 }
 
 function vertexHeight(i: number, j: number, seed: number) {
+  if (!plan) return rawHeight(i, j, seed);
+  // A generated station's ground comes from its plan alone, so the simulation, the renderer and the plan's own checks agree.
+  seed = plan.seed;
+  if (Math.abs(i) > reach || Math.abs(j) > reach) return rawHeight(i, j, seed);
+  let grid = heightGrids.get(seed);
+  if (!grid) {
+    // A generated station is fixed for the stage, so each vertex is worked out once.
+    grid = new Float32Array(stride * stride);
+    for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) grid[weightAt(a, b)] = rawHeight(a, b, seed);
+    heightGrids.set(seed, grid);
+  }
+  return grid[weightAt(i, j)];
+}
+
+const heightGrids = new Map<number, Float32Array>();
+function bumps(list: { x: number; z: number; r: number; h: number }[], x: number, z: number) {
+  let h = 0;
+  for (const b of list) {
+    const d2 = ((x - b.x) ** 2 + (z - b.z) ** 2) / (b.r * b.r);
+    if (d2 < 9) h += b.h * Math.exp(-d2 * 1.6);
+  }
+  return h;
+}
+function swellHeight(x: number, z: number) {
+  return plan ? bumps(plan.swells, x, z) : 0;
+}
+
+function rawHeight(i: number, j: number, seed: number) {
   const x = i * GROUND_CELL, z = j * GROUND_CELL;
   const r = Math.hypot(x, z);
   const mountain = ramp(r, 172, 201);
@@ -279,6 +328,7 @@ function vertexHeight(i: number, j: number, seed: number) {
   const rock = Math.sin(u * 2.41 + v) * Math.sin(v * 1.82 - u * .36);
   const ridge = 1 - Math.abs(Math.sin(u + .58 * Math.sin(v) + rock * .08));
   const fold = ridge * (.72 + .28 * Math.cos(v)) + .29 * Math.sin(v) + rock * .055;
+  if (plan) return h + weight * (fold * plan.rugged - 3.1 + bumps(plan.hills, x, z)) + mountain * mountain * (8 + 13 * fold);
   return h + weight * (fold * 11 - 3.1) + mountain * mountain * (8 + 13 * fold);
 }
 
@@ -332,6 +382,7 @@ function roadDistance(x: number, z: number) {
 }
 // Sunflower spacing with a little jitter. Trees keep off the roads, the buildings and one another.
 export function onPlantRoad(x: number, z: number, margin = 0) {
+  if (plan) return false;
   return Math.abs(x - 88) < 6 + margin && z > -97 - margin && z < -44 + margin;
 }
 
@@ -351,11 +402,17 @@ for (let i = 0; i < scatteredTrees + groves.length; i++) {
   if (Math.abs(x + 78) < 5 && Math.abs(z) < 68) continue;
   if (Math.hypot(x,z) > 172 || Math.min(Math.abs(x), Math.abs(z)) < 6.5 || roadDistance(x, z) < 6 || obstructed(x, z, 2.1)) continue;
   if (stations.some(s => Math.hypot(s.x - x, s.z - z) < 7) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 4.6)) continue;
-  const tree = { x, z, height: 5.2 + jitter * 6.8 };
-  trees.push(tree);
-  const key = treeCell(Math.floor(x / TREE_CELL), Math.floor(z / TREE_CELL));
-  treeCells.set(key, [...treeCells.get(key) ?? [], tree]);
+  trees.push({ x, z, height: 5.2 + jitter * 6.8 });
 }
+const authoredTrees = trees.slice();
+function indexTrees() {
+  treeCells.clear();
+  for (const tree of trees) {
+    const key = treeCell(Math.floor(tree.x / TREE_CELL), Math.floor(tree.z / TREE_CELL));
+    treeCells.set(key, [...treeCells.get(key) ?? [], tree]);
+  }
+}
+indexTrees();
 
 /** The trunk that overlaps a circle, if any. Only the Yard has loose trees. */
 export function trunkAt(x: number, z: number, radius: number, map = "yard") {
@@ -503,9 +560,10 @@ export function nearBlock(x: number, z: number, map: string, dist: number): bool
 let wildness = foundationMask();
 
 /** Charge pads, in the order the relays use them. */
-export const yardPads = [[4,9], [0,30], [27,0], [0,-34], [-26,0], [-26,29], [24,29], [-24,-31], [26,-30]] as const;
-/** Finds that always stand in one place on the Yard. */
-export const yardFixtures = [[22, -18], [-18, 8], [-30, 24], [28, 16], [-14, -32], [40, 40]] as const;
+export const yardPads: [number, number][] = [[4,9], [0,30], [27,0], [0,-34], [-26,0], [-26,29], [24,29], [-24,-31], [26,-30]];
+/** Finds that stand in one place on the authored Yard: disc, gold key, cage, present, language and Steve. */
+export const yardFixtures: [number, number][] = [[22, -18], [-18, 8], [-30, 24], [28, 16], [-14, -32], [40, 40]];
+const authoredPads = yardPads.map(p => [...p] as [number, number]), authoredFixtures = yardFixtures.map(p => [...p] as [number, number]);
 
 // Nothing a run moves may land on these: pads, relays, cables, secrets, Dead Air's doors and machines.
 const reserved: [number, number][] = [
@@ -516,8 +574,12 @@ const reserved: [number, number][] = [
 ].map(([x, z]) => [x, z]);
 
 let layoutSeed = 0;
-/** The seed the Yard's cover is laid out from. The same seed always gives the same cover, so work keyed on it can be reused. */
-export const yardLayout = () => layoutSeed;
+/** The layout the Yard stands in. The same key always gives the same cover, so work keyed on it can be reused. */
+export const yardLayout = () => plan ? `plan ${planSeed}` : `cover ${layoutSeed}`;
+/** This stage's generated Station 07, or null while the authored one stands. */
+export const yardPlan = (): YardPlan | null => plan;
+const authoredFixed: Block[] = [];
+const authoredReactor = { ...reactorFootprint };
 
 /** The clear distance between two footprints, zero where they touch. */
 function gapBetween(a: Block, b: Block) {
@@ -531,8 +593,16 @@ function gapBetween(a: Block, b: Block) {
  * and concrete barrier runs close some lanes and open others. Walls, plants and landmarks stay put.
  * Seed 0 is the authored Yard.
  */
-export function layoutYard(seed: number) {
-  if (seed === layoutSeed) return;
+export function layoutYard(seed: number, generated = 0) {
+  if (generated) {
+    if (plan && planSeed === generated) return;
+    planSeed = generated;
+    layoutSeed = seed;
+    applyPlan(generateYard(generated));
+    return;
+  }
+  if (!plan && seed === layoutSeed) return;
+  if (plan) restoreAuthored();
   layoutSeed = seed;
   blocks.length = fixedBlocks;
   if (!seed) blocks.push(...containerSlots.map(({ turn: _, ...b }) => b));
@@ -589,4 +659,93 @@ export function layoutYard(seed: number) {
   }
   cellsByMap.yard = buildCells(blocks);
   wildness = foundationMask();
+}
+
+function replace<T>(list: T[], items: T[]) {
+  list.length = 0;
+  list.push(...items);
+}
+
+function applyPlan(next: YardPlan) {
+  if (!plan) authoredFixed.splice(0, authoredFixed.length, ...blocks.slice(0, fixedBlocks));
+  plan = next;
+  heightGrids.clear();
+  Object.assign(reactorFootprint, next.reactor);
+  replace(blocks, next.blocks.map(b => b === next.reactor ? reactorFootprint : b));
+  replace(stations, next.stations);
+  replace(trees, next.trees);
+  replace(yardPads, next.pads);
+  replace(yardFixtures, next.fixtures);
+  indexTrees();
+  cellsByMap.yard = buildCells(blocks);
+  wildness = foundationMask();
+  // A cable the rider would be dragged through a hill on does not go up, and nor do its towers.
+  next.zips = next.zips.filter(zip => {
+    const a = yardHeight(zip.ax, zip.az) + 8.4, b = yardHeight(zip.bx, zip.bz) + 8.4;
+    for (let t = 0; t <= 1; t += 1 / 32) {
+      const x = zip.ax + (zip.bx - zip.ax) * t, z = zip.az + (zip.bz - zip.az) * t;
+      if (a + (b - a) * t - yardHeight(x, z) < CABLE_CLEARANCE) return false;
+    }
+    return true;
+  });
+  const ends = new Set(next.zips.flatMap(z => [`${z.ax},${z.az}`, `${z.bx},${z.bz}`]));
+  next.devices = next.devices.filter(d => d.system !== "line" || ends.has(`${d.x},${d.z}`));
+  next.towers = next.towers.filter(t => ends.has(`${t.x},${t.z}`));
+  useGeneratedYard(next);
+}
+/** How far a generated cable keeps above the ground: the rider's 2.4 m drop, and their legs. */
+export const CABLE_CLEARANCE = 4.6;
+
+function restoreAuthored() {
+  plan = null;
+  planSeed = 0;
+  heightGrids.clear();
+  Object.assign(reactorFootprint, authoredReactor);
+  replace(blocks, authoredFixed);
+  replace(stations, authoredStations.map(s => ({ ...s })));
+  replace(trees, authoredTrees);
+  replace(yardPads, authoredPads.map(p => [...p] as [number, number]));
+  replace(yardFixtures, authoredFixtures.map(p => [...p] as [number, number]));
+  useGeneratedYard(null);
+  indexTrees();
+}
+
+/** The roads of the Yard in play: the generated network, or the authored service loop. */
+export function yardRoads(): Trail[] {
+  return plan ? plan.roads : [{ half: 4, points: serviceRoad.map(({ x, z }) => [x, z] as [number, number]) }];
+}
+export type { YardPlan, Site, Rect, OpenPlan };
+
+const authoredOpen = {
+  dune: { blocks: duneBlocks.slice(), trails: openTrails.dune.slice() },
+  fog: { blocks: fogBlocks.slice(), trails: openTrails.fog.slice() },
+};
+const openPlans: Record<"dune" | "fog", OpenPlan | null> = { dune: null, fog: null };
+/** Stands up Dust Relay or Fog Cemetery: generated from `seed`, or the authored layout for 0. */
+export function layoutOpen(map: string, seed: number) {
+  if (map !== "dune" && map !== "fog") return;
+  if ((openPlans[map]?.seed ?? 0) === seed) return;
+  const next = seed ? (map === "dune" ? generateDune(seed) : generateFog(seed)) : null;
+  openPlans[map] = next;
+  replace(MAP_BLOCKS[map], next ? next.blocks : authoredOpen[map].blocks);
+  replace(openTrails[map], next ? next.trails : authoredOpen[map].trails);
+  cellsByMap[map] = buildCells(MAP_BLOCKS[map]);
+}
+/** The generated Dust Relay or Fog Cemetery in play, or null for the authored one. */
+export const openPlan = (map: string): OpenPlan | null => map === "dune" || map === "fog" ? openPlans[map] : null;
+
+/**
+ * Finds with a place of their own. Station 07: disc, gold key, cage, present, language, Steve.
+ * Dust Relay: bandit, statue, grave, Steve. Fog Cemetery: crypt, old mask, Steve.
+ */
+export function secretSpots(map: string): [number, number][] {
+  if (map === "yard") return yardFixtures;
+  const open = openPlan(map);
+  if (open) return open.spots;
+  return map === "dune" ? [[-20, -28], [34, 10], [18, -36], [40, 40]] : [[8, -6], [-24, 18], [40, 40]];
+}
+
+/** A key for the layout a map stands in, for anything worked out once per layout. */
+export function mapLayout(map: string) {
+  return map === "yard" ? yardLayout() : `${map} ${openPlan(map)?.seed ?? 0}`;
 }

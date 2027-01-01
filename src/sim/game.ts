@@ -4,7 +4,7 @@ import { activeEvent, initAir, visitStation, roundSize, improveRoll } from "./de
 import { bridgeY, expedition, remainingFuses, hangHeight, hiddenArmory, rideFrom, ridePoint, zips } from "./expedition";
 import { overdrive } from "./overdrive";
 import { steer } from "./navigation";
-import { arenaRadius, stations, blockedShot, obstructed, resolveBlocks, yardHeight, standHeight, nearBlock, trunkAt, layoutYard, yardPads, yardFixtures } from "./yard";
+import { arenaRadius, stations, blockedShot, obstructed, resolveBlocks, yardHeight, standHeight, nearBlock, trunkAt, layoutYard, yardPads, yardPlan, layoutOpen, secretSpots } from "./yard";
 import { CHALLENGE_BY_ID, type ChallengeDef } from "../data/challenges";
 import { CHAR_BY_ID } from "../data/characters";
 import { SKINS } from "../data/cosmetics";
@@ -874,17 +874,16 @@ function placeWorld(g: GameState, rng: () => number, save: SaveData, deadAir = f
   const goods = mulberry32(g.seed * 31 + g.stage * 7919 + 17);
   g.boomOn = 0;
   const chests = c?.noItems ? 0 : Math.round(46 * map.chestMul);
-  const pads = yardPads.map(([x, z]) => [x, z]);
+  // Only Station 07 has relay pads of its own. The open maps always start from the same first relay.
+  const pads = (g.map === "yard" ? yardPads : [[4, 9]]).map(([x, z]) => [x, z]);
   const outer = g.map === "yard";
   if (outer) g.interact.push(...expedition(g.seed+g.stage-1).filter(d=>!c?.noItems || (d.system!=="breach" && d.system!=="lift" && d.system!=="fuse")));
   if (deadAir) return initAir(g, pads);
   // Finds that always sit in the same place, so nothing else may land on them.
   const cache = outer ? hiddenArmory(g.seed + g.stage) : undefined;
-  const fixed = [[40, 40], ...(outer ? [...pads, ...stations.map(s => [s.x, s.z]), ...zips.flatMap((zip) => [[zip.ax, zip.az], [zip.bx, zip.bz]]), ...(cache ? [[cache.x, cache.z]] : [])] : [pads[0]]), ...{
-    yard: yardFixtures.slice(0, 5).map(([x, z]) => [x, z]),
-    dune: [[-20, -28], [34, 10], [18, -36]],
-    fog: [[8, -6], [-24, 18]],
-  }[g.map]];
+  const secrets = secretSpots(g.map).map(([x, z]) => [x, z]);
+  const fixed = [...(outer ? [...pads, ...stations.map(s => [s.x, s.z]), ...zips.flatMap((zip) => [[zip.ax, zip.az], [zip.bx, zip.bz]]), ...(cache ? [[cache.x, cache.z]] : [])] : [pads[0]]), ...secrets];
+  const generated = !!yardPlan();
   for (const it of g.interact) {
     if (it.kind==="device" && it.system==="breach") fixed.push([it.x+3,it.z]);
   }
@@ -896,7 +895,7 @@ function placeWorld(g: GameState, rng: () => number, save: SaveData, deadAir = f
       const d = perimeter ? Math.sqrt(80**2 + rng() * (Math.max(81, rim)**2 - 80**2)) : 8 + rng() * Math.max(20, rim - 8);
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (obstructed(x, z, room > 4 ? 2.6 : 1.35, g.map) || trunkAt(x, z, 1.6, g.map)) continue;
-      if (g.map === "yard") {
+      if (g.map === "yard" && !generated) {
         if (Math.min(Math.abs(x), Math.abs(z)) < 4.2) continue;
         if (Math.abs(x) < 11 && z > 4 && z < 12) continue;
         if (Math.abs(Math.abs(x)-10) < 3.5 && z > -40 && z < -27) continue;
@@ -995,23 +994,24 @@ function placeWorld(g: GameState, rng: () => number, save: SaveData, deadAir = f
     }
     const key = spot();
     g.interact.push({ kind: "cryptkey", x: key.x, z: key.z });
-    g.interact.push({ kind: "crypt", x: 8, z: -6 });
-    g.interact.push({ kind: "oldmask", x: -24, z: 18 });
+    g.interact.push({ kind: "crypt", x: secrets[0][0], z: secrets[0][1] });
+    g.interact.push({ kind: "oldmask", x: secrets[1][0], z: secrets[1][1] });
   }
   if (g.map === "yard") {
-    g.interact.push({ kind: "secret", x: 22, z: -18, id: "disc", used: false });
-    g.interact.push({ kind: "goldkey", x: -18, z: 8 });
-    g.interact.push({ kind: "secret", x: -30, z: 24, id: "cage", used: false });
-    g.interact.push({ kind: "present", x: 28, z: 16, used: false });
+    const [disc, key, cage, present, lang] = secrets;
+    g.interact.push({ kind: "secret", x: disc[0], z: disc[1], id: "disc", used: false });
+    g.interact.push({ kind: "goldkey", x: key[0], z: key[1] });
+    g.interact.push({ kind: "secret", x: cage[0], z: cage[1], id: "cage", used: false });
+    g.interact.push({ kind: "present", x: present[0], z: present[1], used: false });
     for (let i = 0; i < 3; i++) {
       const p = spot();
       g.interact.push({ kind: "boom", x: p.x, z: p.z, used: false });
     }
-    g.interact.push({ kind: "secret", x: -14, z: -32, id: "lang", used: false });
+    g.interact.push({ kind: "secret", x: lang[0], z: lang[1], id: "lang", used: false });
   }
   if (g.map === "dune") {
-    g.interact.push({ kind: "secret", x: -20, z: -28, id: "bandit", used: false });
-    g.interact.push({ kind: "secret", x: 34, z: 10, id: "statue", used: false });
+    g.interact.push({ kind: "secret", x: secrets[0][0], z: secrets[0][1], id: "bandit", used: false });
+    g.interact.push({ kind: "secret", x: secrets[1][0], z: secrets[1][1], id: "statue", used: false });
     for (let i = 0; i < 6; i++) {
       const p = spot();
       g.interact.push({ kind: "tumble", x: p.x, z: p.z, vx: (rng() - 0.5) * 8, vz: (rng() - 0.5) * 8 });
@@ -1020,7 +1020,7 @@ function placeWorld(g: GameState, rng: () => number, save: SaveData, deadAir = f
       const p = spot();
       g.interact.push({ kind: "dgrave", x: p.x, z: p.z, used: false });
     }
-    g.interact.push({ kind: "secret", x: 18, z: -36, id: "dgrave", used: false });
+    g.interact.push({ kind: "secret", x: secrets[2][0], z: secrets[2][1], id: "dgrave", used: false });
     for (let i = 0; i < 4; i++) {
       const p = spot();
       g.zones.push({
@@ -1040,11 +1040,23 @@ function placeWorld(g: GameState, rng: () => number, save: SaveData, deadAir = f
     const p = spot();
     g.interact.push({ kind: "egg", x: p.x, z: p.z, used: false });
   }
-  g.interact.push({ kind: "secret", x: 40, z: 40, id: "steve", used: false });
+  const steve = secrets[secrets.length - 1];
+  g.interact.push({ kind: "secret", x: steve[0], z: steve[1], id: "steve", used: false });
   if (g.map !== "fog") {
     const arch = spot(true, 5);
     g.interact.push({ kind: "bossportal", x: arch.x, z: arch.z, used: false, discovered: false });
   }
+}
+
+/** The map seed for a stage: a new layout every stage, never 0, which is the authored one. */
+export function planSeed(seed: number, stage: number) {
+  return ((Math.imul(seed | 0, 2654435761) ^ Math.imul(stage, 40503)) >>> 0) % 2147483646 + 1;
+}
+
+/** Stands up this stage's map: the generated one, or the authored layout with its seeded cover. */
+export function layoutMap(g: Pick<GameState, "map" | "cover" | "plan">) {
+  if (g.map === "yard") layoutYard(g.cover, g.plan ?? 0);
+  else layoutOpen(g.map, g.plan ?? 0);
 }
 
 export function startRun(opts: {
@@ -1056,6 +1068,8 @@ export function startRun(opts: {
   seed?: number;
   deadAir?: boolean;
   challenge?: string | null;
+  /** Keep the authored layout instead of generating this run's maps. Dead Air always does. */
+  authored?: boolean;
 }): GameState {
   if (opts.deadAir) opts = { ...opts, map:"yard", tier:1, challenge:null };
   const seed = opts.seed ?? Math.floor(Math.random() * 1e9);
@@ -1077,6 +1091,7 @@ export function startRun(opts: {
     stage: 1,
     seed,
     cover: opts.map === "yard" ? seed : 0,
+    plan: opts.deadAir || opts.authored ? 0 : planSeed(seed, 1),
     charId: opts.charId,
     stats,
     hp: finalStat("maxHp", stats.maxHp),
@@ -1232,7 +1247,7 @@ export function startRun(opts: {
   g.jumpsLeft = Math.floor(S(g, "extraJumps"));
   const plate = g.weapons.find((w) => w.id === "aegis");
   if (plate) g.aegisLeft = plate.proj + Math.floor(S(g, "quantity"));
-  if (g.map === "yard") layoutYard(g.cover);
+  layoutMap(g);
   placeWorld(g, rng, opts.save, opts.deadAir);
   if (chal(g)?.vault) {
     g.cryptKey = true;
@@ -2900,6 +2915,16 @@ function applyInteract(g: GameState, it: Interact, save: SaveData): boolean {
         g.cryptT = 0;
       }
       if (g.map === "yard" && g.tier === 2 && g.charId === "sparks" && g.stage >= 2) completeQuest(save, "q-dune");
+      if (g.plan) {
+        // Each stage is a new place. The operator arrives on its open ground at the middle.
+        g.plan = planSeed(g.seed, g.stage);
+        layoutMap(g);
+        // XP and gold left lying about would land inside the new walls.
+        g.pickups = [];
+        g.px = g.pz = 0;
+        crossThreshold(g);
+        g.py = terrainY(g, 0, 0) + .05;
+      }
       placeWorld(g, mulberry32(g.seed + g.stage * 99), save);
     }
     return false;
@@ -3280,8 +3305,9 @@ function leaveVault(g: GameState, save: SaveData): void {
   g.stashEnemies = [];
   g.stashPickups = [];
   crossThreshold(g);
-  g.px = g.map==="yard" ? g.stashPx : 8;
-  g.pz = g.map==="yard" ? g.stashPz : -6;
+  const crypt = secretSpots("fog")[0];
+  g.px = g.map==="yard" ? g.stashPx : crypt[0];
+  g.pz = g.map==="yard" ? g.stashPz : crypt[1];
   g.inVault = false;
   g.py = terrainY(g, g.px, g.pz) + 0.05;
   const c = chal(g);
@@ -3735,7 +3761,7 @@ function slidePace(g: GameState, dx: number, dz: number, dt: number): number {
 export function step(g: GameState, input: Input, dtRaw: number, save: SaveData): void {
   if (g.over) return;
   // A run picked up later, or a second one side by side, brings its own cover back.
-  if (g.map === "yard") layoutYard(g.cover);
+  layoutMap(g);
   if (g.overlay.kind === "none" && g.pendingLevels > 0) {
     g.pendingLevels--;
     applyLevelGains(g);

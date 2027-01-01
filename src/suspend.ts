@@ -61,6 +61,8 @@ const type = (value: unknown) => (Array.isArray(value) ? "list" : typeof value);
 function playable(run: GameState): boolean {
   if (run.over || !MAP_BY_ID[run.map] || !CHAR_BY_ID[run.charId]) return false;
   const fresh = startRun({ map: run.map, tier: run.tier, charId: run.charId, save: defaultSave(), clock: 1, seed: 1 });
-  const alike = (Object.keys(fresh) as (keyof GameState)[]).every((key) => fresh[key] == null || type(run[key]) === type(fresh[key]));
+  // A run saved before maps were generated has no plan, and keeps the authored layout.
+  const optional = new Set<keyof GameState>(["plan"]);
+  const alike = (Object.keys(fresh) as (keyof GameState)[]).every((key) => fresh[key] == null || (optional.has(key) && run[key] == null) || type(run[key]) === type(fresh[key]));
   return alike && run.weapons.every((w) => WEAPON_BY_ID[w.id]) && run.tomes.every((t) => TOME_BY_ID[t.id]);
 }

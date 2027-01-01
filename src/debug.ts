@@ -1,3 +1,4 @@
+import type { MapId } from "./data/maps";
 import * as THREE from "three";
 import { graphics, graphicsPreset } from "./graphics";
 import { finalStat, mulberry32, xpToNext, type StatId } from "./math";
@@ -16,7 +17,7 @@ import {
 } from "./sim/game";
 import { chaseTarget } from "./sim/navigation";
 import type { Enemy, GameState } from "./sim/types";
-import { obstructed } from "./sim/yard";
+import { obstructed, openPlan, yardPlan } from "./sim/yard";
 import { ChaseCamera } from "./camera";
 
 const scenes = [
@@ -52,10 +53,10 @@ function seeded<T>(rng: () => number, fn: () => T) {
   }
 }
 
-function setup(name: Scene, seed: number, save: SaveData) {
+function setup(name: Scene, seed: number, save: SaveData, map: MapId = "yard") {
   const g = startRun({
-    map: "yard",
-    tier: 1,
+    map,
+    tier: map === "fog" ? 3 : 1,
     charId: "scout",
     seed,
     clock: 1,
@@ -344,7 +345,8 @@ export function installDebug(
   }
   const api = {
     scenes,
-    async scene(scene: Scene, seed = 42) {
+    /** Loads a scene on Station 07, or on `map` for the exploration and horde scenes. */
+    async scene(scene: Scene, seed = 42, map: MapId = "yard") {
       const runState = current();
       if (runState && !runState.controlled)
         throw new Error("Return to the menu before loading a debug scene");
@@ -353,7 +355,7 @@ export function installDebug(
       view = await engine();
       const temporary = defaultSave(),
         random = mulberry32(seed);
-      const run = seeded(random, () => setup(scene, seed, temporary));
+      const run = seeded(random, () => setup(scene, seed, temporary, map));
       await view.prepare(run.map, false, () => true, run);
       mount(run, temporary, scene === "touch");
       g = run;
@@ -370,6 +372,17 @@ export function installDebug(
       return inspect();
     },
     inspect,
+    /** Where this stage's generated map put its landmarks, or null for an authored layout. */
+    layout() {
+      check();
+      const plan = g.map === "yard" ? yardPlan() : null;
+      if (plan) return {
+        map: g.map, seed: plan.seed, stations: plan.stations, compounds: plan.compounds, towers: plan.towers,
+        reactor: { x: plan.reactor.x, z: plan.reactor.z }, pads: plan.pads,
+      };
+      const open = openPlan(g.map);
+      return open ? { map: g.map, seed: open.seed, models: open.models, spots: open.spots } : null;
+    },
     camera(yaw: number, pitch = 0) {
       check();
       g.camYaw = yaw;

@@ -10,6 +10,7 @@ import {
   sin, smoothstep, texture, time, uniform, uv, varying, vec2, vec3, vec4,
 } from "three/tsl";
 import { MAP_BY_ID } from "./data/maps";
+import { yardPlan } from "./sim/yard";
 import type { GameState } from "./sim/types";
 import { FINAL_RING, STORM_SECONDS, stormLeft } from "./sim/game";
 
@@ -307,7 +308,8 @@ export class Atmosphere {
     this.blind = blind;
     this.weather = 0;
     this.fogDensity = 0;
-    if (kind === "yard") {
+    // The mist pooled in the checkpoint corridor. A generated station has no corridor there.
+    if (kind === "yard" && !yardPlan()) {
       this.fogCenter.value.set(0, floor(0, 12) + .85, 16.2);
       this.fogRadius.value.set(5.6, 3.9, 8);
       this.fogColor.value.setHex(0x394765);

@@ -5,13 +5,17 @@ import * as THREE from "three";
 import { MeshStandardNodeMaterial, type MeshLambertNodeMaterial, type Node } from "three/webgpu";
 import { attribute, bumpMap, float, mix, normalWorld, positionWorld, smoothstep, texture, uv, vec2 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { type Block, stations, yardHeight } from "./sim/yard";
+import { type Block, stations, yardHeight, yardPlan } from "./sim/yard";
 import { localLight, outdoorProbe, poolSheen } from "./local-light";
 
 const black = 0x101a22, iron = 0x283641, steel = 0x637681, edge = 0xadc2c0;
 const ivory = 0xd7d5bc, gold = 0xe7a137, red = 0xa53522, teal = 0x287a7d;
 const lamp = 0xffda94, alert = 0xff4018;
 const signs = ["RELAY", "LAB 03", "INTAKE", "FREIGHT", "ISOLATION", "POWER", ...stations.map(s=>s.name),"STATION","DANGER","TRIAGE"];
+/** The authored compound's one-off pieces sit at exact coordinates. A generated station has none of them. */
+const authored = () => !yardPlan();
+/** Sign colours, in the atlas's station order, whatever layout is standing when the atlas is drawn. */
+const stationColors = stations.map(s => s.color);
 const cache = new WeakMap<Block, THREE.BufferGeometry[]>();
 let material: MeshStandardNodeMaterial;
 let bunkerMaterial: MeshLambertNodeMaterial | undefined;
@@ -76,7 +80,7 @@ function surface() {
       c.fillText(text,x+321,y+115,324);
       return;
     }
-    c.fillStyle = stations[i-6]?.color ?? (i === 1 || i === 4 ? "#76e7d5" : "#ffbc4c");
+    c.fillStyle = stationColors[i-6] ?? (i === 1 || i === 4 ? "#76e7d5" : "#ffbc4c");
     c.fillRect(x+12,y+12,110,136);
     c.font = "900 86px sans-serif";
     c.textAlign = "center";
@@ -133,7 +137,7 @@ function surface() {
 
 // Build in local coordinates along each obstacle, then fit every bay to its ramp.
 export function facility(b: Block) {
-  const entrance = b.kind === "wall" && b.z === 12;
+  const entrance = b.kind === "wall" && (authored() && b.z === 12);
   let geometries = cache.get(b);
   if (!geometries) {
     geometries = buildFacility(b);
@@ -204,7 +208,7 @@ function buildFacility(b: Block) {
   }
   function box(tint:number,x:number,y:number,z:number,w:number,h:number,d:number,angle=0) {
     const size=Math.min(w,h,d);
-    const bevel=size>.085 && b.z===12 ? Math.min(.055,size*.19) : 0;
+    const bevel=size>.085 && (authored() && b.z===12) ? Math.min(.055,size*.19) : 0;
     const box=bevel ? machinedBox(w,h,d,bevel,1) : new THREE.BoxGeometry(w,h,d);
     box.rotateZ(angle).translate(x,y,z);
     box.userData.axisAligned = !angle && !bevel;
@@ -390,7 +394,7 @@ function buildFacility(b: Block) {
     }
   }
   function gate(x: number) {
-    const lift = b.z === 12 ? 1.77 : 0;
+    const lift = (authored() && b.z === 12) ? 1.77 : 0;
     const rust = 0x4b4037, lip = 0x84634a, shade = 0x281e1b;
     for (const z of [-.57, .57]) {
       for (let i=0;i<8;i++) {
@@ -426,7 +430,7 @@ function buildFacility(b: Block) {
         box(lamp,px+dx,6.51+dy+side*.14*dx,-1.29,.438,.23,.05,side*.14);
       }
     }
-    if (b.z===12) {
+    if ((authored() && b.z===12)) {
       for (const side of [-1,1]) {
         const post = x + side*4.68;
         for(const dx of [-.36,.36]) {
@@ -592,7 +596,7 @@ function buildFacility(b: Block) {
     }
   }
   function crossing(id:number) {
-    if (b.z===88 && b.x<0) quarantine();
+    if ((authored() && b.z===88) && b.x<0) quarantine();
     for(const y of [3.91,4.76]) box(iron,-11,y,0,17,.19,.53);
     for(let i=0;i<16;i++) box(steel,i-18.5,4.33,0,1.31,.1,.18,i%2 ? .69 : -.69);
     for(const s of [-1,1]) {
@@ -665,8 +669,8 @@ function buildFacility(b: Block) {
   }
   function freight() {
     const half = Math.min(b.width,b.depth)/2;
-    const paint = b.z===-124 ? 0x833529 : b.kind==="cargo" ? 0x98442e : 0x386170;
-    if (b.z===-124) {
+    const paint = (authored() && b.z===-124) ? 0x833529 : b.kind==="cargo" ? 0x98442e : 0x386170;
+    if ((authored() && b.z===-124)) {
       const id=6+stations.findIndex(station=>station.z===b.z && station.x===0);
       box(black,0,1.49,half+.08,4.27,1.39,.14);
       put(new THREE.PlaneGeometry(4.1,1.27).translate(0,1.49,half+.16),0xffffff,id);
@@ -705,7 +709,7 @@ function buildFacility(b: Block) {
     placard(b.kind==="cargo"?4:3,0,1.46,-half-.034,2.46);
     for(let i=0;i<6;i++) box(gold,i*.2-.5,.82,-half-.045,.11,.21,.03,.45);
   }
-  if (b.kind === "wall" && b.z === 12) {
+  if (b.kind === "wall" && (authored() && b.z === 12)) {
     if (b.x < 0) return [];
     gate(-b.x);
     checkpointServices(-b.x);
@@ -714,8 +718,8 @@ function buildFacility(b: Block) {
   if (b.kind==="cargo" || b.kind==="freight") freight();
   else if (b.kind==="wall") wall();
   else if (b.kind==="radar" || b.kind==="silo" || b.kind==="turbine") plant();
-  else if (b.z===-34) reactor();
-  else if (b.z===-27) labBench();
+  else if ((authored() && b.z===-34)) reactor();
+  else if ((authored() && b.z===-27)) labBench();
   else {
     box(iron,0,.18,0,2.8,.54,2.8);
     box(steel,0,.49,0,2.64,.13,2.64);
@@ -726,15 +730,16 @@ function buildFacility(b: Block) {
     }
   }
   const result = [mergeFacility(parts)];
-  if (b.kind === "wall" && b.x > 0 && b.z === -12) {
+  if (b.kind === "wall" && b.x > 0 && (authored() && b.z === -12)) {
     parts.length = 0;
     gate(-b.x);
     result.push(mergeFacility(parts));
   }
   const crossingIndex = stations.findIndex(s=>s.x+11===b.x && s.z===b.z);
-  if (crossingIndex >= 0 && b.z!==-124) {
+  if (crossingIndex >= 0 && !(authored() && b.z===-124)) {
     parts.length=0;
-    crossing(6+crossingIndex);
+    // The sign atlas holds the station names in their authored order.
+    crossing(signs.indexOf(stations[crossingIndex].name));
     result.push(mergeFacility(parts));
   }
   return result;

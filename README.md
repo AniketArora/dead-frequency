@@ -122,9 +122,11 @@ These weapons are exclusive to Dead Air. **The Singularity** pulls enemies into 
 
 | Map | Stages | Stage length | What sets it apart |
 | --- | --- | --- | --- |
-| Station 07 | 1 per tier | 10, 9 and 8 minutes | Three zip lines, a rooftop crossing and a research lab with three surface routes |
+| Station 07 | 1 per tier | 10, 9 and 8 minutes | Stations, walled compounds, roads, zip lines and a research lab with three surface routes |
 | Dust Relay | 1 per tier | 10, 9 and 8 minutes | Open desert, moving lifts, and Cactus Spits that shoot |
 | Fog Cemetery | 1 | 16 minutes | Low visibility, a locked crypt and a horde of wraiths |
+
+Every Expedition stage is a new map, generated from the run's seed. Buildings, roads, cover, landmarks, hills, relays, secrets and devices are all somewhere new each time. Dead Air keeps the same hand-built Station 07, because its gates, power and perk machines need fixed places.
 
 Hats and skins are cosmetic. The Armory spends silver on weapon slots, tome slots and permanent upgrades. You start with two slots of each and can own four.
 

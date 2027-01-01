@@ -2,6 +2,7 @@ import { chamberPrice, wings } from "./sim/air-access";
 import { activeEvent, boxPrice, eventInfo, perks } from "./sim/dead-air";
 import { labelFor, movementLabel } from "./bindings";
 import { remainingFuses } from "./sim/expedition";
+import { yardPlan } from "./sim/yard";
 import { MAP_BY_ID, stageBossOf } from "./data/maps";
 import { bossName } from "./names";
 import type { SaveData } from "./save";
@@ -114,7 +115,7 @@ export function objective(g: GameState): string {
   if(g.map==="yard" && g.phase==="stage" && !g.vaultOpened && !g.stageBossUp) {
     const next=remainingFuses(g).sort((a,b)=>away(g,a)-away(g,b))[0] ?? g.interact.filter(it=>it.kind==="device" && (it.system==="lift" || it.system==="tunnel")).sort((a,b)=>away(g,a)-away(g,b))[0];
     if(next && next.kind==="device" && (next.system!=="fuse" || away(g,next)<30 || remainingFuses(g).length===1))
-      return (next.system!=="fuse" ? "Lab powered" : next.x<0 ? "Compound breaker" : "East breaker")+" · "+metres(g,next);
+      return (next.system!=="fuse" ? "Lab powered" : next.x<0 ? (yardPlan() ? "West breaker" : "Compound breaker") : "East breaker")+" · "+metres(g,next);
   }
   const arch = find("bossportal");
   if (arch?.kind === "bossportal" && !arch.used) return arch.discovered ? `Boss arch · ${metres(g, arch)}` : "Find the boss arch";

@@ -10,7 +10,7 @@ import "./seed.ts";
 
 function yard(){
   const save=defaultSave();
-  const g=startRun({map:"yard",tier:1,charId:"scout",save,seed:1,clock:1});
+  const g=startRun({authored:true,map:"yard",tier:1,charId:"scout",save,seed:1,clock:1});
   g.stats.enemyAmount.mul=0;
   g.weapons=[];
   g.interact=g.interact.filter(it=>it.kind==="device");

@@ -3,7 +3,8 @@ import { MeshLambertNodeMaterial } from "three/webgpu";
 import { attribute, float, positionLocal, sin, smoothstep, time, uniform, vec3 } from "three/tsl";
 import { glow } from "./effects";
 import { lit, Sculpt } from "./sculpt";
-import { arenaRadius, blocksFor, obstructed, onPlantRoad, type Block } from "./sim/yard";
+import { arenaRadius, blocksFor, obstructed, onPlantRoad, mapLayout, yardPlan, type Block } from "./sim/yard";
+import { trailGap } from "./sim/yard-gen";
 import { onTrail, trails } from "./sim/trails";
 import { mulberry32 } from "./math";
 
@@ -304,12 +305,21 @@ function alongPaths(map: string, gap: number, bothSides: boolean): Lamp[] {
   });
 }
 
-type Post = { spots: Lamp[]; sculpt: () => Sculpt; bulb: [x: number, y: number]; tint: number; shape?: THREE.BufferGeometry; halo?: THREE.Sprite };
+type Post = { gap: number; bothSides: boolean; spots?: Lamp[]; layout?: string; sculpt: () => Sculpt; bulb: [x: number, y: number]; tint: number; shape?: THREE.BufferGeometry; halo?: THREE.Sprite };
 const posts: Record<string, Post> = {
-  fog: { spots: alongPaths("fog", 13, true), sculpt: crook, bulb: [.62, 2.26], tint: 0xffa84a },
-  dune: { spots: alongPaths("dune", 19, false), sculpt: pole, bulb: [.92, 3.9], tint: 0x9fdcff },
+  fog: { gap: 13, bothSides: true, sculpt: crook, bulb: [.62, 2.26], tint: 0xffa84a },
+  dune: { gap: 19, bothSides: false, sculpt: pole, bulb: [.92, 3.9], tint: 0x9fdcff },
 };
-export const lamps = (map: string): Lamp[] => posts[map]?.spots ?? [];
+/** The lamps along a map's paths, worked out again whenever the map is laid out anew. */
+export const lamps = (map: string): Lamp[] => {
+  const post = posts[map];
+  if (!post) return [];
+  if (post.layout !== mapLayout(map)) {
+    post.layout = mapLayout(map);
+    post.spots = alongPaths(map, post.gap, post.bothSides);
+  }
+  return post.spots!;
+};
 
 export function lampPost(map: string, { x, z, yaw }: Lamp, y: number): THREE.Mesh {
   const post = posts[map], [reach, height] = post.bulb;
@@ -509,25 +519,32 @@ export class GroundCover {
     const beds = kinds.map(() => new Map<number, THREE.Matrix4[]>());
     const rocks = kinds.findIndex(bed => bed.make === outcrop);
     const normal = new THREE.Vector3();
+    const plan = map === "yard" ? yardPlan() : null;
     for (let i = 0; i < count; i++) {
       const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * rim;
       let x = Math.cos(a) * r, z = Math.sin(a) * r;
-      if (map === "yard" && i % 12 === 0) {
+      // Grass crowds the verges of the authored crossroads.
+      if (map === "yard" && !plan && i % 12 === 0) {
         const verge = Math.sign(x) * (4.38 + rng() ** 2 * 1.65);
         if (i % 24) x = verge;
         else z = verge;
       }
       let pick = rng(), kind = 0;
       while (kind < kinds.length - 1 && pick > kinds[kind].share) pick -= kinds[kind++].share;
-      if (rocks >= 0 && Math.abs(x) > 8 && Math.abs(x) < 30 && z > 61 && z < 104) {
+      // Rock breaks through on steep ground: the authored uplink pass, or any steep slope in a generated station's woods.
+      if (rocks >= 0 && (plan ? r > 30 : Math.abs(x) > 8 && Math.abs(x) < 30 && z > 61 && z < 104)) {
         normal.set(height(x-1,z)-height(x+1,z), 2, height(x,z-1)-height(x,z+1));
         if (Math.hypot(normal.x, normal.z) > 1.25) kind = rocks;
       }
       const size = kinds[kind].size, scale = size[0] + rng() * (size[1] - size[0]), turn = rng() * 6.28;
       // Growth keeps to the verges: off the road, the worn tracks and anything built.
       if (obstructed(x, z, .3, map) || onTrail(map, x, z, kind ? -.6 : .2)) continue;
-      if (map === "yard" && (Math.hypot(x,z) < 9 || (Math.abs(x+78)<4 && Math.abs(z)<65) || onPlantRoad(x, z))) continue;
-      if (map === "yard" && Math.min(Math.abs(x), Math.abs(z)) < 4.36) continue;
+      if (plan) {
+        if (Math.hypot(x, z) < 9 || trailGap(plan.roads, x, z) < .4) continue;
+      } else {
+        if (map === "yard" && (Math.hypot(x,z) < 9 || (Math.abs(x+78)<4 && Math.abs(z)<65) || onPlantRoad(x, z))) continue;
+        if (map === "yard" && Math.min(Math.abs(x), Math.abs(z)) < 4.36) continue;
+      }
       pose.position.set(x, height(x, z) - .02, z);
       if (kind === rocks) {
         pose.quaternion.setFromUnitVectors(pose.up, normal.normalize());

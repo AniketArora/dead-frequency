@@ -40,10 +40,10 @@ import { graphics } from "./graphics";
 import { checkpointPuddle } from "./puddle";
 import { steamPlume } from "./steam";
 import { Zones } from "./zones";
-import { arenaRadius, stations, reactorFootprint, blocks, blocksFor, trees, layoutYard, type Block } from "./sim/yard";
+import { arenaRadius, stations, reactorFootprint, blocks, blocksFor, trees, yardPlan, openPlan, type Block, type YardPlan } from "./sim/yard";
 import { Atmosphere, LOOKS } from "./atmosphere";
 import { ChaseCamera } from "./camera";
-import { floorRadius, floorState, groundMaterial, groundVariation, GroundMesh, Marks, marksSpan, trailMap } from "./ground";
+import { floorRadius, floorState, groundMaterial, groundVariation, GroundMesh, Marks, marksSpan, pavingMap, trailMap } from "./ground";
 import { scanArray, SCAN_LAYER } from "./scan-array";
 import { frogMesh, landmark, setUsed, Signals, stir } from "./landmarks";
 import { StaticProps } from "./static-props";
@@ -61,7 +61,7 @@ import { CHALLENGE_BY_ID } from "./data/challenges";
 import type { MapId } from "./data/maps";
 import { finalStat } from "./math";
 import type { GameState, Interact, Pickup } from "./sim/types";
-import { DRAW_HOP, FINAL_RING, GIRTH, SPIT_WINDUP, STRIKE_WINDUP, lavaHot, terrainY, floorY } from "./sim/game";
+import { DRAW_HOP, FINAL_RING, GIRTH, SPIT_WINDUP, STRIKE_WINDUP, lavaHot, terrainY, floorY, layoutMap } from "./sim/game";
 import { chart } from "./sim/navigation";
 import { rehearsal } from "./rehearsal";
 import { propSurface, yardClutter, type Piece } from "./yard-props";
@@ -158,6 +158,8 @@ function magnetFlight(p: Pickup, g: GameState): { lift: number; up: number; spin
   const near = Math.min(1, Math.hypot(p.x - g.px, p.z - g.pz) / 3.5);
   return { lift: up * (.25 + .95 * near), up, spin: t * t * 40 };
 }
+/** Which build of a map's shaders a run needs. Dead Air and old saves draw the authored Station 07 floor. */
+const variant = (map: MapId, run?: GameState) => map === "yard" && run && !run.plan ? "yard authored" : map;
 
 export class View {
   renderer: WebGPURenderer;
@@ -249,7 +251,8 @@ export class View {
   /** True while a run is on screen. Shaders are only built ahead of time when nobody is watching. */
   live = false;
   private preparedMap?: GameState;
-  private rehearsed = new Set<MapId>();
+  /** Maps whose shaders are built, by `variant`: Station 07's floor differs between generated and authored layouts. */
+  private rehearsed = new Set<string>();
   private rehearsals: Promise<void> = Promise.resolve();
   private rehearsing = 0;
   private built = 0;
@@ -352,8 +355,8 @@ export class View {
   get weather() { return this.atmosphere.weather; }
 
   /** False while any map is still using the scene to build its shaders. */
-  isReady(map: MapId): boolean {
-    return this.rehearsed.has(map) && !this.rehearsing;
+  isReady(map: MapId, run?: GameState): boolean {
+    return this.rehearsed.has(variant(map, run)) && !this.rehearsing;
   }
 
   /** How far along a map is, from 0 to 1: mostly its files, then its shaders. */
@@ -390,7 +393,7 @@ export class View {
   async prepare(map: MapId, partial = false, current = () => true, run?: GameState, mode: "launch" | "rehearsal" = "rehearsal"): Promise<void> {
     await this.preload(map, partial);
     const job = this.rehearsals.then(async () => {
-      if (!current() || this.live || this.rehearsed.has(map)) return;
+      if (!current() || this.live || this.rehearsed.has(variant(map, run))) return;
       const openingOnly = mode === "launch" && !!run && "isWebGLBackend" in this.renderer.backend;
       if (!openingOnly) this.mountOperator();
       await this.prepareBodies(map,current);
@@ -402,9 +405,11 @@ export class View {
 
   /** Compile combat materials without submitting a throwaway frame to the GPU. */
   private async rehearse(map: MapId, current: () => boolean, run: GameState | undefined, openingOnly: boolean): Promise<void> {
-    if (!current() || this.live || this.rehearsed.has(map)) return;
+    if (!current() || this.live || this.rehearsed.has(variant(map, run))) return;
     this.rehearsing++;
     try {
+      // Chart the routes round the destination's own layout, which the scenes below lay out again at the end.
+      if (run) layoutMap(run);
       for (const girth of Object.values(GIRTH)) {
         chart(map, girth);
         await pause(0);
@@ -431,6 +436,7 @@ export class View {
           g.stage = destination.stage;
           g.seed = destination.seed;
           g.cover = destination.cover;
+          g.plan = destination.plan;
         }
         this.buildMap(destination ?? g);
         this.pose(g);
@@ -450,7 +456,7 @@ export class View {
     } finally {
       this.built = 0;
       this.rehearsing--;
-      if (current()) this.rehearsed.add(map);
+      if (current()) this.rehearsed.add(variant(map, run));
     }
   }
 
@@ -696,7 +702,7 @@ export class View {
 
   buildMap(g: GameState): void {
     this.preparedMap = undefined;
-    if (g.map === "yard") layoutYard(g.cover);
+    layoutMap(g);
     const height = (x: number, z: number) => g.inVault ? 0 : terrainY(g, x, z);
     const floorY = height(g.px, g.pz);
     const look = this.atmosphere.set(g.inVault ? "crypt" : g.map, height, !!(g.challenge && CHALLENGE_BY_ID[g.challenge]?.blind), g.inVault && g.map === "yard");
@@ -755,7 +761,9 @@ export class View {
     else this.raiseRim(g);
     const marks = new Marks(g.inVault && g.map==="yard" ? 32 : marksSpan(g.map));
     if(g.inVault && g.map==="yard") labMarkings(marks.c);
-    if (!g.inVault && g.map === "yard") this.buildYard(g, marks);
+    const plan = g.map === "yard" ? yardPlan() : null;
+    if (!g.inVault && plan) this.buildGeneratedYard(g, marks, plan);
+    else if (!g.inVault && g.map === "yard") this.buildYard(g, marks);
     else if (!g.inVault) {
       this.buildLayoutProps(g);
       this.markOpenGround(g, marks);
@@ -794,8 +802,12 @@ export class View {
       });
       return factor;
     })();
+    const paving = plan && !g.inVault
+      ? pavingMap(plan.roads, [...plan.compounds, ...plan.stations.map(({ x, z }) => ({ x, z, hw: 15, hd: 9 }))])
+      : undefined;
+    if (paving) this.paint.push(paving);
     this.ground = new THREE.Mesh(floor.geometry, groundMaterial(g.map, g.inVault, photo,
-      { lamp: this.lamp, marks: stamp, trails, cover: this.groundMaps.yard, haze: new THREE.Color(look.haze), actorShadow, detail }));
+      { lamp: this.lamp, marks: stamp, trails, cover: this.groundMaps.yard, haze: new THREE.Color(look.haze), actorShadow, detail, paving }));
     this.ground.material.addEventListener("dispose", () => { shadowMap.dispose(); outerMap.dispose(); });
     this.ground.userData.camSkip = true;
     // Let opaque scenery occlude the expensive terrain shader before drawing the sky.
@@ -824,6 +836,8 @@ export class View {
   private steam = [steamPlume(77, STACK_RIM, -88, false), steamPlume(99, STACK_RIM, -88, false)];
   private labSteam = steamPlume(-3.15, .55, 8.3, true);
   private lamps = [searchlight(-9, 29), searchlight(9, 29), searchlight(-108, 24), searchlight(-108, -24)];
+  /** Searchlights on a generated station's cable towers, made as the towers need them. */
+  private towerLights: THREE.Group[] = [];
   private sirens = [sirenBeacon(-6.2, 14.6), sirenBeacon(6.2, 14.6), sirenBeacon(-72.4, 4.8), sirenBeacon(-86.2, -18.6)];
 
   /** The wall around an open map. Each segment is stretched to meet the next. */
@@ -857,7 +871,7 @@ export class View {
   }
 
   /** Sits a set piece on the slope: walls follow the ground, wrecks lean with it, and buildings stand plumb. */
-  private placePiece(g: GameState, b: Block): void {
+  private placePiece(g: GameState, b: Block): THREE.Mesh | undefined {
     const piece = setPiece(b, g.map);
     if (!piece) return;
     const ground = (x: number, z: number) => terrainY(g, x, z);
@@ -879,6 +893,7 @@ export class View {
       piece.position.set(b.x, low - .05, b.z);
     }
     this.world.add(piece);
+    return piece;
   }
 
   private buildLayoutProps(g: GameState): void {
@@ -928,14 +943,20 @@ export class View {
         case "stone": placeOne("rubble", b.x, b.z, 0.95, i * 0.9); break;
         case "pine": placeOne("fog_deadpine", b.x, b.z, 4.6, i * 1.1); break;
         case "arch": case "prop": case "barrier": break; // these stand under the landmarks below
-        default: this.placePiece(g, b);
+        default: {
+          const piece = this.placePiece(g, b);
+          // A generated map's pieces are rebuilt with each new layout.
+          if (piece && openPlan(g.map)) this.paint.push(piece.geometry);
+        }
       }
     }
-    if (g.map === "dune") {
+    const open = openPlan(g.map);
+    if (open) for (const m of open.models) placeOne(m.name, m.x, m.z, m.height, m.yaw, m.name === "fog_cryptdoor" ? .45 : night);
+    else if (g.map === "dune") {
       placeOne("dune_aqueduct", -24, 24, 4.7);
       placeOne("watertower", 18, -22, 9.2);
     }
-    if (g.map === "fog") placeOne("fog_cryptdoor", 11, -6, 4.0, -2.5, 0.45);
+    else if (g.map === "fog") placeOne("fog_cryptdoor", 11, -6, 4.0, -2.5, 0.45);
   }
 
   private markOpenGround(g: GameState, marks: Marks): void {
@@ -975,6 +996,160 @@ export class View {
     }
   }
 
+  /** A photoscanned prop on the ground, near and far models paired, with its contact shadow. */
+  private scanPiece(g: GameState, p: Piece, pool: Marks["pool"]) {
+    const src = this.models[`ph/${p.name}`];
+    if (!src) return;
+    src.updateMatrixWorld(true);
+    // The far model keeps the near one's primitives in order, so the two pair up by position in the tree.
+    const far: THREE.BufferGeometry[] = [];
+    this.models[`ph/${p.name}-far`]?.traverse(child => { if (child instanceof THREE.Mesh) far.push(child.geometry); });
+    let part = 0;
+    const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(p.roll ?? 0, p.yaw, 0, "YXZ"));
+    const placed = new THREE.Matrix4().compose(new THREE.Vector3(p.x, terrainY(g, p.x, p.z) + (p.y ?? 0) - .02, p.z), turn, new THREE.Vector3(1, 1, 1));
+    const local = new THREE.Matrix4();
+    src.traverse(child => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mesh = new THREE.Mesh(child.geometry, propSurface(child.material));
+      if (far[part]) mesh.userData.distant = far[part];
+      part++;
+      local.multiplyMatrices(placed, child.matrixWorld).decompose(mesh.position, mesh.quaternion, mesh.scale);
+      this.world.add(this.props.add(mesh));
+    });
+    if (!p.y) pool(p.x, p.z, p.name === "barrier_concrete" ? 1.6 : .9, "#010512b8");
+  }
+
+  /** Precast sections end to end along a barrier run, each set a little off true, as a crane dropped them. */
+  private barrierRun(g: GameState, block: Block, marks: Marks) {
+    const pool = marks.pool.bind(marks);
+    const alongX = block.width > block.depth, length = Math.max(block.width, block.depth), n = Math.round(length / 1.6);
+    for (let k = 0; k < n; k++) {
+      const t = ((k + .5) / n - .5) * length, wobble = Math.sin(block.x * 3.1 + block.z * 1.7 + k * 2.3);
+      const x = alongX ? block.x + t : block.x + wobble * .05, z = alongX ? block.z + wobble * .05 : block.z + t;
+      this.scanPiece(g, { name: "barrier_concrete", x, z, yaw: (alongX ? 0 : Math.PI / 2) + wobble * .04 + (k % 2) * Math.PI }, pool);
+    }
+    if (!this.models["ph/barrier_concrete"]) {
+      // The scan did not load, but the barrier still stops bodies and shots, so it must still be seen.
+      const box = new THREE.BoxGeometry(block.width, BARRIER_HEIGHT, block.depth);
+      this.paint.push(box);
+      const slab = new THREE.Mesh(box, barrierStand);
+      slab.position.set(block.x, terrainY(g, block.x, block.z) + BARRIER_HEIGHT / 2, block.z);
+      this.world.add(slab);
+    }
+    marks.c.fillStyle = "#03091691";
+    marks.c.fillRect(block.x-block.width/2-.45,block.z-block.depth/2-.8,block.width+.6,block.depth+1);
+  }
+
+  /** A Station 07 generated for this stage: the same kit of walls, plants, wrecks and props, wherever the plan put them. */
+  private buildGeneratedYard(g: GameState, marks: Marks, plan: YardPlan) {
+    const { c } = marks;
+    const pool = marks.pool.bind(marks);
+    const height = (x: number, z: number) => terrainY(g, x, z);
+    for (const { x, z, color } of plan.stations) for (const s of [-1, 1]) pool(x + s * 9, z - 3, 6, color + "99");
+    // Concrete floors in the compounds and on the station pads: seams, and oil where the trucks stood.
+    for (const f of plan.compounds) {
+      c.strokeStyle = "#0306104a";
+      c.lineWidth = .09;
+      for (let u = -f.hw + 3; u < f.hw; u += 6) { c.beginPath(); c.moveTo(f.x + u, f.z - f.hd); c.lineTo(f.x + u, f.z + f.hd); c.stroke(); }
+      for (let v = -f.hd + 3; v < f.hd; v += 6) { c.beginPath(); c.moveTo(f.x - f.hw, f.z + v); c.lineTo(f.x + f.hw, f.z + v); c.stroke(); }
+    }
+    const fires = stationLamps().filter(lamp => lamp.fire);
+    for (const piece of yardClutter([...g.interact, ...fires], g.seed)) this.scanPiece(g, piece, pool);
+    if (fires.length) {
+      for (const [i, f] of fires.entries()) this.scanPiece(g, { name: "drum_hazard", x: f.x, z: f.z, yaw: i * 2.3 + g.seed }, pool);
+      const { fire, glows } = barrelFires(fires.map(f => ({ x: f.x, y: terrainY(g, f.x, f.z) + .8, z: f.z })));
+      this.paint.push(fire.geometry, fire.material as THREE.Material, ...glows.map(glow => glow.material));
+      this.world.add(fire, ...glows);
+      this.fireGlows = glows;
+    }
+    const fixtures = wallLamps(height);
+    this.paint.push(...fixtures.flatMap(mesh => [mesh.geometry, mesh.material as THREE.Material]));
+    this.world.add(...fixtures);
+    const core = plan.reactor;
+    this.reactor.housing.position.set(core.x, height(core.x, core.z), core.z);
+    this.world.add(this.reactor.housing);
+    pool(core.x, core.z, 9, "#cd301890");
+    if (plan.dish) {
+      this.dish.scale.setScalar(.78);
+      this.dish.position.set(plan.dish.x, height(plan.dish.x, plan.dish.z), plan.dish.z);
+      this.world.add(this.dish);
+    }
+    if (this.groundMaps.ivy) {
+      const growth = reclamation(height, this.groundMaps.ivy, g.seed);
+      this.paint.push(growth.geometry);
+      this.world.add(growth);
+    }
+    const lines = cables(height);
+    this.paint.push(...lines.map(line => line.geometry));
+    this.world.add(...lines);
+    // Searchlights on the cable towers, aimed back along the line.
+    while (this.towerLights.length < plan.towers.length) this.towerLights.push(searchlight(0, 0));
+    plan.towers.forEach((t, i) => {
+      const light = this.towerLights[i];
+      light.position.set(t.x, height(t.x, t.z) + 8.1, t.z);
+      this.world.add(light);
+    });
+    this.steam.forEach((plume, i) => {
+      const stack = plan.stacks[i];
+      if (!stack) return;
+      plume.position.set(stack.x, height(stack.x, stack.z) + STACK_RIM, stack.z);
+      this.world.add(plume);
+    });
+    for (const block of blocks) {
+      const { x, z, width, depth, kind } = block;
+      if (kind === "barrier") { this.barrierRun(g, block, marks); continue; }
+      if (kind === "prop") continue;
+      if (block.tag === "dish") {
+        // The dish stands in for the building, as on the authored ridge. Only its crossings are drawn.
+        const parts = facility(block).slice(1).filter(Boolean);
+        this.paint.push(...parts.map(mesh => mesh.geometry));
+        this.world.add(...parts);
+      } else if (kind === "silo" && block.tag === "stack") {
+        const landmark = this.stack.clone();
+        landmark.position.set(x, height(x, z), z);
+        const parts = facility(block).slice(1).filter(Boolean);
+        // A generated station's blocks go with its stage, so their geometry goes with the next rebuild.
+        this.paint.push(...parts.map(mesh => mesh.geometry));
+        this.world.add(landmark, ...parts);
+        pool(x, z, 7, "#061c28be");
+      } else if (kind === "wall" || kind === "cargo" || kind === "freight" || kind === "radar" || kind === "silo" || kind === "turbine") {
+        const parts = facility(block).filter(Boolean);
+        this.paint.push(...parts.map(mesh => mesh.geometry));
+        this.world.add(...parts);
+        if (kind !== "wall") pool(x, z, 3.8, "#010810c9");
+      } else {
+        // Wrecks, tanks, tents and crates from the open maps' kit, sat on the slope.
+        const piece = this.placePiece(g, block);
+        if (piece) this.paint.push(piece.geometry);
+        pool(x, z, Math.max(width, depth) / 2 + 1.4, "#010810b0");
+      }
+      c.fillStyle = "#03091691";
+      c.fillRect(x - width / 2 - .45, z - depth / 2 - .8, width + .6, depth + 1);
+    }
+    for (const [i, { x, z, height: tall }] of trees.entries()) {
+      const tree = this.props.add(conifer(i));
+      tree.scale.setScalar(tall / CONIFER_HEIGHT);
+      tree.rotation.y = x * 7 + z;
+      tree.position.set(x, height(x, z) - .06, z);
+      this.world.add(tree);
+      pool(x, z, tall * .62, "#010512f5");
+    }
+    for (const it of g.interact) if (it.kind === "charge") pool(it.x, it.z, 4, "#09988acc");
+    // Old blood, thickest round the helipad where the last stand was.
+    for (let i = 0; i < 60; i++) {
+      const a = i * 2.39996, r = 6 + Math.sqrt(scatter(g.seed, i + 430)) * 140;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      pool(x, z, 1.3, "#4f0608c9");
+      c.fillStyle = "#50060cc2";
+      for (let j = 0; j < 20; j++) {
+        const d = scatter(g.seed, i * 20 + j), turn = j * 2.39;
+        c.beginPath();
+        c.arc(x + Math.cos(turn) * d * 1.6, z + Math.sin(turn) * d, .04 + (.95 - d) * .13, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+  }
+
   private buildYard(g: GameState, marks: Marks) {
     const { c } = marks;
     const pool = marks.pool.bind(marks);
@@ -997,27 +1172,7 @@ export class View {
     for(const {x,z,color} of stations) {
       for(const s of [-1,1]) pool(x+s*9,z-3,6,color+"99");
     }
-    const placed = new THREE.Matrix4(), local = new THREE.Matrix4(), turn = new THREE.Quaternion(), spin = new THREE.Euler(0, 0, 0, "YXZ");
-    const scan = (p: Piece) => {
-      const src = this.models[`ph/${p.name}`];
-      if (!src) return;
-      src.updateMatrixWorld(true);
-      // The far model keeps the near one's primitives in order, so the two pair up by position in the tree.
-      const far: THREE.BufferGeometry[] = [];
-      this.models[`ph/${p.name}-far`]?.traverse(child => { if (child instanceof THREE.Mesh) far.push(child.geometry); });
-      let part = 0;
-      turn.setFromEuler(spin.set(p.roll ?? 0, p.yaw, 0));
-      placed.compose(new THREE.Vector3(p.x, terrainY(g, p.x, p.z) + (p.y ?? 0) - .02, p.z), turn, new THREE.Vector3(1, 1, 1));
-      src.traverse(child => {
-        if (!(child instanceof THREE.Mesh)) return;
-        const mesh = new THREE.Mesh(child.geometry, propSurface(child.material));
-        if (far[part]) mesh.userData.distant = far[part];
-        part++;
-        local.multiplyMatrices(placed, child.matrixWorld).decompose(mesh.position, mesh.quaternion, mesh.scale);
-        this.world.add(this.props.add(mesh));
-      });
-      if (!p.y) pool(p.x, p.z, p.name === "barrier_concrete" ? 1.6 : .9, "#010512b8");
-    };
+    const scan = (p: Piece) => this.scanPiece(g, p, pool);
     const fires = stationLamps().filter(lamp => lamp.fire);
     for (const piece of yardClutter([...g.interact, ...fires], g.seed)) scan(piece);
     if (fires.length) {
@@ -1049,10 +1204,11 @@ export class View {
     const districts = districtDress((x,z)=>terrainY(g,x,z));
     this.paint.push(...districts.map(mesh => mesh.geometry));
     this.world.add(...[...createTown(g.seed).children, skybridge(), ...underpass(g.seed), ...cables((x,z)=>terrainY(g,x,z)), ...districts, ...stationVehicles((x,z)=>terrainY(g,x,z),marks)].filter(Boolean));
-    for (const plume of this.steam) {
-      plume.position.y = terrainY(g, plume.position.x, plume.position.z) + STACK_RIM * (plume.position.x===99 ? 1.08 : 1);
+    this.steam.forEach((plume, i) => {
+      const x = i ? 99 : 77;
+      plume.position.set(x, terrainY(g, x, -88) + STACK_RIM * (x===99 ? 1.08 : 1), -88);
       this.world.add(plume);
-    }
+    });
     for (const lamp of this.lamps) {
       lamp.position.y = terrainY(g, lamp.position.x, lamp.position.z) + (Math.abs(lamp.position.x) > 20 ? 8.1 : 7.4);
       this.world.add(lamp);
@@ -1068,23 +1224,7 @@ export class View {
     for (const block of blocks) {
       if (block.kind==="prop" && block.roof != null) continue;
       if (block.kind==="barrier") {
-        // Precast sections end to end, each set a little off true, as a crane dropped them.
-        const alongX = block.width > block.depth, length = Math.max(block.width, block.depth), n = Math.round(length / 1.6);
-        for (let k = 0; k < n; k++) {
-          const t = ((k + .5) / n - .5) * length, wobble = Math.sin(block.x * 3.1 + block.z * 1.7 + k * 2.3);
-          const x = alongX ? block.x + t : block.x + wobble * .05, z = alongX ? block.z + wobble * .05 : block.z + t;
-          scan({ name: "barrier_concrete", x, z, yaw: (alongX ? 0 : Math.PI / 2) + wobble * .04 + (k % 2) * Math.PI });
-        }
-        if (!this.models["ph/barrier_concrete"]) {
-          // The scan did not load, but the barrier still stops bodies and shots, so it must still be seen.
-          const box = new THREE.BoxGeometry(block.width, BARRIER_HEIGHT, block.depth);
-          this.paint.push(box);
-          const slab = new THREE.Mesh(box, barrierStand);
-          slab.position.set(block.x, BARRIER_HEIGHT / 2, block.z);
-          this.world.add(slab);
-        }
-        c.fillStyle = "#03091691";
-        c.fillRect(block.x-block.width/2-.45,block.z-block.depth/2-.8,block.width+.6,block.depth+1);
+        this.barrierRun(g, block, marks);
         continue;
       }
       const {x,z,width,depth,kind} = block;
@@ -1384,7 +1524,7 @@ export class View {
     this.outerSun.shadow.needsUpdate = cascaded;
     probeStrength.value = graphics.reflections === "off" ? 0 : 1;
     floorState.detail.value = preferences.economy || graphics.reflections === "off" ? 0 : 1;
-    this.checkpointReflection.value = g.map === "yard" && !g.inVault
+    this.checkpointReflection.value = g.map === "yard" && !g.inVault && !yardPlan()
       ? 1 - THREE.MathUtils.smoothstep(Math.hypot(g.px, g.pz - 12), 9, 21) : 0;
     if (g.map === "yard") floorBounce(this.bounce.value, g.inVault, g.px, g.pz);
     else this.bounce.value.setRGB(0,0,0);

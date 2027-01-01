@@ -9,7 +9,7 @@ const DT = 1 / 60;
 
 function quiet(map: "yard" | "dune") {
   const save = defaultSave();
-  const g = startRun({ map, tier: 1, charId: "scout", clock: 1, save, seed: 4 });
+  const g = startRun({ authored: true, map, tier: 1, charId: "scout", clock: 1, save, seed: 4 });
   g.interact = [];
   g.weapons = [];
   g.stats.enemyAmount.mul = 0;

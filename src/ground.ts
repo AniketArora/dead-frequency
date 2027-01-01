@@ -14,7 +14,7 @@ import { far, LOOKS } from "./atmosphere";
 import { FINAL_RING } from "./sim/game";
 import { trails } from "./sim/trails";
 import { yardTrails } from "./sim/yard-trails";
-import { type Block, GROUND_CELL, arenaRadius, serviceRoad, stations } from "./sim/yard";
+import { type Block, GROUND_CELL, arenaRadius, serviceRoad, stations, yardPlan } from "./sim/yard";
 
 /** Side of one culling chunk, in metres. */
 export const CHUNK = 16;
@@ -201,7 +201,8 @@ export function trailMap(map: string, seed: number, lit: { x: number; z: number 
   c.fillStyle = "#000";
   c.fillRect(-splat.span / 2, -splat.span / 2, splat.span, splat.span);
   c.globalCompositeOperation = "lighter";
-  const routes = map === "yard" ? yardTrails(seed) : trails[map] ?? [];
+  const plan = map === "yard" ? yardPlan() : null;
+  const routes = plan ? plan.paths : map === "yard" ? yardTrails(seed) : trails[map] ?? [];
   for (const { half, points } of routes) {
     // Ten nested strokes build a ramp the shader can cut a crisp, ragged edge from.
     for (let i = 0; i < 10; i++) splat.line(points, 2 * half * (1.75 - i * .13), "#1c0000");
@@ -232,6 +233,11 @@ export type GroundLook = {
   detail?: { albedo: THREE.DataArrayTexture; relief: THREE.DataArrayTexture; variation: THREE.Texture };
   haze: THREE.Color;
   actorShadow: Node<"float">;
+  /**
+   * A generated Station 07's paving (`pavingMap`): red, the distance to the nearest road centreline over
+   * `PAVING_REACH` metres; green, the compound floors and station pads; blue, 1 where that road runs along X.
+   */
+  paving?: THREE.Texture;
 };
 
 /** Values the floor reads every frame. */
@@ -276,6 +282,53 @@ function flatDetail() {
 }
 /** One sample of a scan layer. */
 const scan = (map: THREE.DataArrayTexture, at: Node<"vec2">, layer: number) => texture(map, at).depth(int(layer));
+
+/** Metres covered by a generated Station 07's paving map, and how far from a centreline its distances reach. */
+export const PAVING_SPAN = 352;
+export const PAVING_REACH = 8;
+
+/** Bakes a generated Station 07's roads and paved floors, for the floor shader. See `GroundLook.paving`. */
+export function pavingMap(roads: { half: number; points: [number, number][] }[], floors: { x: number; z: number; hw: number; hd: number }[]) {
+  const size = 1024, cell = PAVING_SPAN / size;
+  const distance = new Float32Array(size * size).fill(PAVING_REACH), along = new Uint8Array(size * size);
+  const texel = (v: number) => Math.floor((v + PAVING_SPAN / 2) / cell);
+  for (const { points } of roads) for (let k = 1; k < points.length; k++) {
+    const [ax, az] = points[k - 1], [bx, bz] = points[k], dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz || 1e-9;
+    const alongX = Math.abs(dx) >= Math.abs(dz) ? 1 : 0;
+    const c0 = Math.max(0, texel(Math.min(ax, bx) - PAVING_REACH)), c1 = Math.min(size - 1, texel(Math.max(ax, bx) + PAVING_REACH));
+    const r0 = Math.max(0, texel(Math.min(az, bz) - PAVING_REACH)), r1 = Math.min(size - 1, texel(Math.max(az, bz) + PAVING_REACH));
+    for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
+      const x = (col + .5) * cell - PAVING_SPAN / 2, z = (row + .5) * cell - PAVING_SPAN / 2;
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / len2));
+      const d = Math.hypot(x - ax - dx * t, z - az - dz * t), i = row * size + col;
+      if (d < distance[i]) { distance[i] = d; along[i] = alongX; }
+    }
+  }
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    data[i * 4] = Math.round(255 * Math.min(1, distance[i] / PAVING_REACH));
+    data[i * 4 + 2] = along[i] * 255;
+    data[i * 4 + 3] = 255;
+  }
+  for (const f of floors) {
+    // A soft margin, so the shader's noise can fray the edge of the slab.
+    const c0 = Math.max(0, texel(f.x - f.hw - 2)), c1 = Math.min(size - 1, texel(f.x + f.hw + 2));
+    const r0 = Math.max(0, texel(f.z - f.hd - 2)), r1 = Math.min(size - 1, texel(f.z + f.hd + 2));
+    for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
+      const x = (col + .5) * cell - PAVING_SPAN / 2, z = (row + .5) * cell - PAVING_SPAN / 2;
+      const out = Math.max(Math.abs(x - f.x) - f.hw, Math.abs(z - f.z) - f.hd);
+      const i = (row * size + col) * 4 + 1;
+      data[i] = Math.max(data[i], Math.round(255 * Math.min(1, Math.max(0, (1.5 - out) / 3))));
+    }
+  }
+  const map = new THREE.DataTexture(data, size, size);
+  map.name = "Generated Station 07 paving";
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
 
 /** Metres covered by the variation map: the whole fenced compound and its approaches. */
 export const VARIATION_SPAN = 256;
@@ -334,7 +387,9 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   ink.mulAssign(grit.mul(1.7).add(.73));
   const wear = smoothstep(.045,.19,grit).mul(.27).add(.14);
   const perimeter = smoothstep(161,173,along.add(grit.mul(5)));
-  const road = smoothstep(4,4.65,side.add(grit.mul(.36))).oneMinus().mul(perimeter.oneMinus());
+  const pave = look.paving ? texture(look.paving, xy.div(PAVING_SPAN).add(.5)) : undefined;
+  const lane = pave ? pave.r.mul(PAVING_REACH) : side;
+  const road = smoothstep(4,4.65,lane.add(grit.mul(.36))).oneMinus().mul(perimeter.oneMinus());
   const concrete = texture(concreteMap(),xy.div(12).add(.125).add(floorState.seed));
   const slabs = concrete.r;
   // Scanned asphalt at its real scale, sampled twice at unrelated periods so the tile never repeats visibly.
@@ -356,7 +411,8 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   const slabColor = mix(scan(d.albedo,us,SCAN_LAYER.slab), scan(d.albedo,us2,SCAN_LAYER.slab), swap), slabRelief = mix(scan(d.relief,us,SCAN_LAYER.slab), scan(d.relief,us2,SCAN_LAYER.slab), swap);
   // Poured concrete on the helipad, and repair patches that change from run to run.
   const pad = smoothstep(15,13,r0(xy));
-  const patch = smoothstep(.34,.46,patchNoise.add(slabRelief.a.mul(.1))).mul(road.oneMinus()).max(pad).toVar();
+  const slab = pave ? smoothstep(.4,.62,pave.g.add(drift.sub(.5).mul(.3))) : undefined;
+  const patch = smoothstep(.34,.46,patchNoise.add(slabRelief.a.mul(.1))).mul(road.oneMinus()).mul(slab ?? 1).max(pad).toVar();
   const albedo = mix(tarColor, slabColor.mul(vec4(.82,.82,.84,1)), patch);
   const relief = mix(tarRelief, slabRelief, patch).toVar();
   // Old and new tar: broad tone changes, then the photo's own stones and cracks.
@@ -364,7 +420,7 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
   // Lift the aggregate against the binder, so the stones read at night.
   const pavement = albedo.rgb.mul(albedo.rgb.dot(vec3(.3,.59,.11)).mul(13).add(.8)).mul(tone).add(vec3(.004,.006,.009)).toVar();
   // Everything inside the fence is paved; past it the scans only tint the old ground.
-  const paved = road.max(patch).max(smoothstep(66,58,along.add(drift.mul(6)))).toVar();
+  const paved = (slab ? road.max(slab).max(pad) : road.max(patch).max(smoothstep(66,58,along.add(drift.mul(6))))).toVar();
   base.assign(mix(base.mul(vec3(.78,.78,.85)).mul(albedo.rgb.mul(1.6).add(.35)),pavement,paved));
   const r = p.length();
   base.assign(mix(pavement,base,smoothstep(8,15,r)));
@@ -377,21 +433,30 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
     const letter = line(p.x.sub(1.42).abs(),.34).mul(line(p.y,2.15)).max(line(p.x,1.38).mul(line(p.y,.33)));
     base.assign(mix(base,vec3(.75,.79,.72),letter.mul(wear).mul(.19)));
     base.assign(mix(base,vec3(1,.47,.045),rim.mul(wear)));
-  }).ElseIf(along.greaterThan(6.45), () => {
+  });
+  if (pave) If(r.greaterThan(6.6).and(lane.lessThan(4.2)), () => {
+    // Generated roads: kerb lines and a dashed centre, along whichever axis the road runs.
+    const mileage = mix(xy.y, xy.x, pave.b);
+    const edge = line(lane.sub(3.72).abs(),.057);
+    const stripe = line(lane.sub(.135).abs(),.044).mul(dash(mileage.div(5),5,.38));
+    base.assign(mix(base,vec3(.7,.74,.64),edge.mul(wear).mul(.66)));
+    base.assign(mix(base,vec3(.98,.44,.03),stripe.mul(wear).mul(smoothstep(9,12,r))));
+  });
+  else If(along.greaterThan(6.45).and(r.greaterThan(6.6)), () => {
     const edge = line(side.sub(3.72).abs(),.057);
     const stripe = line(side.sub(.135).abs(),.044).mul(dash(along.div(5),5,.38));
     const crossing = line(along,7.45).mul(dash(side.mul(1.72),1/1.72,.38)).mul(line(side,3.54));
     base.assign(mix(base,vec3(.7,.74,.64),edge.max(crossing).mul(wear).mul(.66)));
     base.assign(mix(base,vec3(.98,.44,.03),step(7.7,along).mul(stripe).mul(wear)));
   });
-  If(xy.y.greaterThan(14).and(xy.y.lessThan(22.5)), () => {
+  if (!pave) If(xy.y.greaterThan(14).and(xy.y.lessThan(22.5)), () => {
     const u = p.x.sub(1.95).abs();
     const v = xy.y.sub(14).mod(3);
     const arrow = line(v.sub(2).add(u.mul(.74)).abs(),.155).mul(line(u,1.35));
     base.assign(mix(base,vec3(1,.56,.11),arrow.mul(wear).mul(1.35)));
   });
   const sheen = smoothstep(.042,.19,grit);
-  const shoulder = smoothstep(2.85,4.35,side.add(grain.mul(.5)));
+  const shoulder = smoothstep(2.85,4.35,lane.add(grain.mul(.5)));
   base.mulAssign(shoulder.mul(.21).oneMinus());
   // Wind-scoured shale on steep faces, ochre scree to the east and moss in the hollows.
   if (look.trails) {
@@ -410,14 +475,15 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
     const rut = smoothstep(.06,.16,splat.r.sub(.73).abs()).oneMinus();
     const dirt = vec3(.222,.16,.096).mul(grit.mul(2.9).add(.65)).mul(rut.mul(.32).oneMinus());
     const town = xy.x.add(81).abs().sub(17).max(p.y.sub(68));
-    const blend = smoothstep(25,41,r).mul(smoothstep(4.3,6.6,side)).mul(smoothstep(0,5,town));
+    // A generated station is wild ground wherever it isn't paved.
+    const blend = pave ? smoothstep(15,23,r).mul(paved.oneMinus()) : smoothstep(25,41,r).mul(smoothstep(4.3,6.6,side)).mul(smoothstep(0,5,town));
     base.assign(mix(base,mix(hillside,dirt,trail),blend.max(perimeter)));
   }
   const runway = vec2(p.x.sub(4.42).mul(2.8),xy.y.add(2).mod(4).sub(2));
   const flare = runway.dot(runway).mul(-.82).exp().mul(step(6.7,p.y)).mul(perimeter.oneMinus());
-  base.addAssign(vec3(.16,.049,.015).mul(flare).mul(sheen.add(.32)));
+  if (!pave) base.addAssign(vec3(.16,.049,.015).mul(flare).mul(sheen.add(.32)));
   // Recessed expansion joints and perimeter drains in the sunken lab.
-  If(xy.y.lessThan(-17).and(xy.y.greaterThan(-43)).and(p.x.lessThan(21)), () => {
+  if (!pave) If(xy.y.lessThan(-17).and(xy.y.greaterThan(-43)).and(p.x.lessThan(21)), () => {
     const panel = xy.div(2).fract().sub(.5).abs();
     const joint = smoothstep(.482,.498,panel.x.max(panel.y));
     const drain = p.x.sub(3.76).abs().lessThan(.19);
@@ -428,7 +494,7 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
     base.assign(mix(base,floor,smoothstep(17,25,p.y).mul(smoothstep(39,43,p.y).oneMinus())));
   });
   // The centreline is symmetric across both axes. Trace only one quadrant.
-  If(r.greaterThan(98).and(r.lessThan(139)), () => {
+  if (!pave) If(r.greaterThan(98).and(r.lessThan(139)), () => {
     const distance = float(200).toVar();
     const mileage = float(0).toVar();
     let start = 0;
@@ -529,7 +595,7 @@ const yardSurface = (map: THREE.Texture, ink: any, look: GroundLook, splat: Node
     const blur = mix(.4, 3.2, grit.mul(4).add(ripples.length().mul(6)).saturate());
     specular.addAssign(siteReflection(waterNormal, blur).mul(standing).mul(grazing.mul(1.6).add(.35)).mul(wetness.add(.5)));
   });
-  If(probeStrength.greaterThan(0).and(puddle.add(wet).greaterThan(0)).and(checkpoint.lessThan(24)), () => {
+  if (!pave) If(probeStrength.greaterThan(0).and(puddle.add(wet).greaterThan(0)).and(checkpoint.lessThan(24)), () => {
     const region = smoothstep(13, 24, checkpoint).oneMinus();
     const probe = localReflection(false, waterNormal, mix(1.3, 3.8, grit.mul(5).saturate()));
     // A film of water over all the wet tar reflects too, just blurrier than the puddles.

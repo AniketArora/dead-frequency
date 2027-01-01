@@ -1,4 +1,4 @@
-import { blocks, blockTop, trees } from "./sim/yard";
+import { blocks, blockTop, trees, yardPlan } from "./sim/yard";
 
 // The yard reserves the blue channel of its existing route texture for static sunlight.
 export function bakeYardShade(c: CanvasRenderingContext2D, sun: readonly number[]) {
@@ -14,15 +14,17 @@ export function bakeYardShade(c: CanvasRenderingContext2D, sun: readonly number[
   }
   for(const block of blocks){
     const {x,z,width,depth,kind}=block;
-    const stack=kind==="silo" && z===-88 && x>0;
+    const stack=kind==="silo" && (block.tag==="stack" || (!yardPlan() && z===-88 && x>0));
     footprint(x,z,width,depth,stack?25:block.roof??blockTop(kind));
   }
   // Elevated decks cast a strip of shade that leaves the road below them open.
-  for(const [x,z,w,d,h] of [[0,12,9.5,1.5,6.37],[0,-12,9.5,1.5,4.6],[55,0,14,10.8,4.4]]){
-    c.fillRect(x+dx*h-w/2,z+dz*h-d/2,w,d);
+  if (!yardPlan()) {
+    for(const [x,z,w,d,h] of [[0,12,9.5,1.5,6.37],[0,-12,9.5,1.5,4.6],[55,0,14,10.8,4.4]]){
+      c.fillRect(x+dx*h-w/2,z+dz*h-d/2,w,d);
+    }
+    c.lineWidth=3.2;
+    c.beginPath();c.moveTo(-87.5+dx*3.65,32+dz*3.65);c.lineTo(-72+dx*6.5,32+dz*6.5);c.stroke();
   }
-  c.lineWidth=3.2;
-  c.beginPath();c.moveTo(-87.5+dx*3.65,32+dz*3.65);c.lineTo(-72+dx*6.5,32+dz*6.5);c.stroke();
   c.lineWidth=.25;
   for(const [i,{x,z,height:h}] of trees.entries()){
     c.save();

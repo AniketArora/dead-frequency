@@ -5,7 +5,7 @@ import { signalColor } from "./palette";
 import { FINAL_RING } from "./sim/game";
 import { trails } from "./sim/trails";
 import type { GameState, Interact } from "./sim/types";
-import { arenaRadius, blocksFor, serviceRoad } from "./sim/yard";
+import { arenaRadius, blocksFor, serviceRoad, yardPlan } from "./sim/yard";
 
 /** Metres from the middle of the radar to its rim. */
 export const RADAR_RANGE = 34;
@@ -84,7 +84,9 @@ export function drawRadar(ctx: CanvasRenderingContext2D, g: GameState): void {
     ctx.strokeStyle = "#b0ced5";
     ctx.strokeRect(-15.9, -15.9, 31.8, 31.8);
   } else {
-    if (g.map === "yard") line(serviceRoad.map(({ x, z }) => [x, z] as const), 4, "#f6c8822b", true);
+    const plan = g.map === "yard" ? yardPlan() : null;
+    if (plan) for (const { half, points } of plan.roads) line(points, half * 2, "#f6c8822b");
+    else if (g.map === "yard") line(serviceRoad.map(({ x, z }) => [x, z] as const), 4, "#f6c8822b", true);
     for (const { half, points } of trails[g.map] ?? []) line(points, half * 2, "#f6c8822b");
     // Include the canvas corners at every rotation, even for long walls crossing the edge.
     const reach = MID * Math.SQRT2 / scale;

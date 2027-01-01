@@ -37,7 +37,7 @@ test("every item explains its effect, including tradeoffs and stacked totals", (
 
 test("the entire service road has operator clearance and a paid cache at every station", () => {
   layoutYard(0); // The authored cover, whatever run came before.
-  const g=startRun({map:"yard",tier:1,charId:"scout",save:defaultSave(),clock:1,seed:123});
+  const g=startRun({authored:true,map:"yard",tier:1,charId:"scout",save:defaultSave(),clock:1,seed:123});
   for (const [i,a] of serviceRoad.entries()) {
     const b=serviceRoad[(i+1)%serviceRoad.length];
     assert.ok(!blockedShot(a.x,a.z,b.x,b.z,"yard",.48),JSON.stringify({a,b}));

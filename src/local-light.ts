@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { cameraPosition, cubeTexture, float, normalize, positionWorld, reflect, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
-import { blocksFor, obstructed } from "./sim/yard";
+import { blocksFor, obstructed, yardLayout, yardPlan } from "./sim/yard";
 import type { Node } from "three/webgpu";
 
 const amber = [.48, .17, .044] as const;
@@ -42,6 +42,8 @@ const lab = {
 };
 
 const maps = new Map<boolean, THREE.DataTexture>();
+/** Whether the authored checkpoint stands at the helipad. A generated station has no gate there, so no gate light. */
+let gateOn = true;
 
 function accumulateLamps(out: THREE.Color, lamps: typeof lab.lamps | typeof gate.lamps, x: number, z: number) {
   for (const lamp of lamps) {
@@ -54,7 +56,7 @@ function accumulateLamps(out: THREE.Color, lamps: typeof lab.lamps | typeof gate
 
 // Average a small patch of illuminated floor beneath the operator once per frame.
 export function floorBounce(out: THREE.Color, interior: boolean, x: number, z: number) {
-  const lamps = interior ? lab.lamps : gate.lamps;
+  const lamps = interior ? lab.lamps : gateOn ? gate.lamps : [];
   out.setRGB(0,0,0);
   for (const side of [-1,1]) {
     accumulateLamps(out, lamps, x + side, z);
@@ -63,11 +65,11 @@ export function floorBounce(out: THREE.Color, interior: boolean, x: number, z: n
   return out.multiplyScalar((interior ? .34 : .24) / 4);
 }
 
-function bakeLightmap(interior: boolean) {
-  const { center, span, boxes, lamps } = interior ? lab : gate;
+function bakeLightmap(interior: boolean, into?: THREE.DataTexture) {
+  const { center, span, boxes, lamps } = interior || gateOn ? (interior ? lab : gate) : { ...gate, boxes: [], lamps: [] };
   const size = 128;
   const light = new THREE.Color();
-  const pixels = new Uint8Array(size * size * 4);
+  const pixels = into ? into.image.data as Uint8Array : new Uint8Array(size * size * 4);
   for (let row = 1; row < size - 1; row++) for (let col = 1; col < size - 1; col++) {
     const x = ((col + .5) / size - .5) * span;
     const z = center + ((row + .5) / size - .5) * span;
@@ -85,6 +87,10 @@ function bakeLightmap(interior: boolean) {
     pixels[index + 2] = 255 * Math.min(1, light.b * fade);
     pixels[index + 3] = 255 * occlusion * fade;
   }
+  if (into) {
+    into.needsUpdate = true;
+    return into;
+  }
   const map = new THREE.DataTexture(pixels, size, size);
   map.name = interior ? "Research Lab lightmap" : "Station 07 checkpoint lightmap";
   map.minFilter = map.magFilter = THREE.LinearFilter;
@@ -94,10 +100,16 @@ function bakeLightmap(interior: boolean) {
 
 /** Sodium wall packs that stayed on after the evacuation, two per facility wall face, plus the four searchlight masts. */
 export type SiteLamp = { x: number; z: number; y: number; nx: number; nz: number; reach: number; color: readonly [number, number, number]; dead?: boolean; fire?: boolean };
-const SITE_SPAN = 136;
+/** Metres covered by the site lightmap: the whole playable disk, so a generated station is lit wherever its walls stand. */
+const SITE_SPAN = 352;
+/** About 0.27 m a texel, the detail the authored courtyard was baked at. */
+const SITE_SIZE = 1280;
+let lightSum: Float32Array | undefined, lensSum: Float32Array | undefined;
+/** The authored compound only lights the walls round the courtyard, as it always has. */
+const AUTHORED_REACH = 62;
 const sodium = [.62, .3, .085] as const;
 const failing = [.5, .09, .035] as const;
-let siteLamps: SiteLamp[] | undefined, lampSeed = 0;
+let siteLamps: SiteLamp[] | undefined, lampSeed = 0, lampLayout = "";
 /** Which fixtures survived the evacuation changes with each run: some are dark, some failed to red. */
 export function stationLamps(): SiteLamp[] {
   if (siteLamps) return siteLamps;
@@ -108,10 +120,11 @@ export function stationLamps(): SiteLamp[] {
     h = Math.imul(h ^ (h >>> 15), 2246822519);
     return ((h ^ (h >>> 13)) >>> 0) / 4294967295;
   };
+  const generated = !!yardPlan();
   for (const b of blocksFor("yard")) {
-    if (b.kind !== "wall" || Math.max(Math.abs(b.x), Math.abs(b.z)) > SITE_SPAN / 2 - 6) continue;
+    if (b.kind !== "wall" || (!generated && Math.max(Math.abs(b.x), Math.abs(b.z)) > AUTHORED_REACH)) continue;
     // The checkpoint gate has its own fixtures.
-    if (Math.abs(b.z - 12) < 1 && Math.abs(b.x) < 16) continue;
+    if (!generated && Math.abs(b.z - 12) < 1 && Math.abs(b.x) < 16) continue;
     const alongX = b.width > b.depth, length = Math.max(b.width, b.depth);
     const count = length > 14 ? 2 : 1;
     for (const face of [-1, 1]) for (let i = 0; i < count; i++) {
@@ -123,11 +136,11 @@ export function stationLamps(): SiteLamp[] {
         color: luck < .24 ? failing : sodium, dead: luck < .1 });
     }
   }
-  for (const [x, z] of [[-9, 29], [9, 29]]) siteLamps.push({ x, z, y: 7.4, nx: 0, nz: -1, reach: 9, color: [.36, .3, .22] });
+  for (const [x, z] of generated ? yardPlan()!.towers.map(t => [t.x, t.z]) : [[-9, 29], [9, 29]]) siteLamps.push({ x, z, y: 7.4, nx: 0, nz: -1, reach: 9, color: [.36, .3, .22] });
   // Survivors left a few fires burning in drums by the walls. Where, and how many, changes with the run.
   // Not in the gate corridor, where a drum would stand in the only lane.
-  const walls = siteLamps.filter(lamp => lamp.reach === 7.5 && !(Math.abs(lamp.x) < 6 && lamp.z > 13 && lamp.z < 25));
-  const fires = 2 + Math.floor(roll(900) * 3);
+  const walls = siteLamps.filter(lamp => lamp.reach === 7.5 && (generated || !(Math.abs(lamp.x) < 6 && lamp.z > 13 && lamp.z < 25)));
+  const fires = generated ? 4 + Math.floor(roll(900) * 4) : 2 + Math.floor(roll(900) * 3);
   for (let i = 0; i < fires && walls.length; i++) {
     const wall = walls.splice(Math.floor(roll(901 + i) * walls.length), 1)[0];
     // Set to one side of the fixture, so its own light shaft doesn't swallow the fire.
@@ -142,16 +155,22 @@ export function stationLamps(): SiteLamp[] {
 
 /** Picks this run's surviving fixtures and rebakes the pools and lenses in place, so built materials keep working. */
 export function reseedSite(seed: number) {
-  if (seed === lampSeed && siteLamps) return;
+  if (gateOn !== !yardPlan()) {
+    gateOn = !yardPlan();
+    const gateMap = maps.get(false);
+    if (gateMap) bakeLightmap(false, gateMap);
+  }
+  if (seed === lampSeed && lampLayout === yardLayout() && siteLamps) return;
   lampSeed = seed;
+  lampLayout = yardLayout();
   siteLamps = undefined;
   if (siteMap) bakeSiteLightmap(siteMap);
   if (lensMap) bakeLensMap(lensMap);
 }
 
 function bakeSiteLightmap(into?: THREE.DataTexture) {
-  const size = 512, scale = size / SITE_SPAN;
-  const light = new Float32Array(size * size * 3);
+  const size = SITE_SIZE, scale = size / SITE_SPAN;
+  const light = (lightSum ??= new Float32Array(size * size * 3)).fill(0);
   for (const lamp of stationLamps()) {
     if (lamp.dead) continue;
     // The pool sits a little out from the wall, in the direction the fixture faces.
@@ -187,8 +206,8 @@ function bakeSiteLightmap(into?: THREE.DataTexture) {
 }
 /** The lamp lenses themselves, seen from below: small soft blobs at each fixture. Wet ground reflects these. */
 function bakeLensMap(into?: THREE.DataTexture) {
-  const size = 512, scale = size / SITE_SPAN;
-  const glow = new Float32Array(size * size * 4);
+  const size = SITE_SIZE, scale = size / SITE_SPAN;
+  const glow = (lensSum ??= new Float32Array(size * size * 4)).fill(0);
   for (const lamp of stationLamps()) {
     if (lamp.dead) continue;
     const radius = lamp.y > 5 ? 1.5 : .9;

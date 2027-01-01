@@ -3604,7 +3604,7 @@ test("spawn target grows with stage progress and keeps listed enemy speed", () =
 
 test("checkpoint panels stop the player and walkers detour around their ends", () => {
   const save = defaultSave();
-  const g = startRun({map:"yard",tier:1,charId:"scout",save,clock:1,seed:5});
+  const g = startRun({authored:true,map:"yard",tier:1,charId:"scout",save,clock:1,seed:5});
   muteSpawn(g);
   g.px = 10.5;
   g.pz = 9;
@@ -3625,7 +3625,7 @@ test("checkpoint panels stop the player and walkers detour around their ends", (
 
 test("the station ramp is walkable in both directions and the trench is lower", () => {
   const save = defaultSave();
-  const g = startRun({map:"yard",tier:1,charId:"scout",save,clock:1,seed:6});
+  const g = startRun({authored:true,map:"yard",tier:1,charId:"scout",save,clock:1,seed:6});
   muteSpawn(g);
   for (const direction of [1,-1]) {
     for (let i=0;i<200;i++) {
@@ -3642,7 +3642,7 @@ test("the station ramp is walkable in both directions and the trench is lower", 
 
 test("the crates below the north wall provide solid cover", () => {
   const save = defaultSave();
-  const g = startRun({map:"yard",tier:1,charId:"scout",save,clock:1,seed:5});
+  const g = startRun({authored:true,map:"yard",tier:1,charId:"scout",save,clock:1,seed:5});
   muteSpawn(g);
   g.px = 8;
   g.pz = 9;
@@ -3809,7 +3809,7 @@ test("new weapons start at base damage and rarity only scales the upgrade", () =
 
 test("Link Beam waits for contact, splits links and drops stale endpoints", () => {
   const save = defaultSave();
-  const g = startRun({map:"yard",tier:1,charId:"scout",save,clock:1,seed:3});
+  const g = startRun({authored:true,map:"yard",tier:1,charId:"scout",save,clock:1,seed:3});
   muteSpawn(g);
   g.weapons = [];
   g.overlay = {kind:"level",offers:[{kind:"newWeapon",id:"beam",rarity:"common"}]};
