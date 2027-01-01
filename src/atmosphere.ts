@@ -2,6 +2,7 @@ import { brushMap } from "./reclamation";
 import { activeEvent } from "./sim/dead-air";
 import { cloudMask } from "./clouds";
 import { alpineSkyline } from "./alpine";
+import { sitePools } from "./local-light";
 import * as THREE from "three";
 import { MeshBasicNodeMaterial, SpriteNodeMaterial } from "three/webgpu";
 import {
@@ -275,7 +276,9 @@ export class Atmosphere {
     air.positionNode = this.anchor.add(place).add(vec3(0, 2.8, 0));
     const twinkle = sin(time.mul(seed.x.mul(3).add(1.2)).add(id)).mul(.35).add(.65);
     const edge = smoothstep(.5, .32, place.y.div(box.y).abs().max(place.x.div(box.x).abs()));
-    const glint = drop.select(this.grain, this.tint.mul(twinkle));
+    // Drops falling through a Station 07 lamp pool catch its sodium light.
+    const lit = sitePools(this.anchor.xz.add(place.xz)).mul(this.grain.y.mul(2.4));
+    const glint = drop.select(this.grain.add(lit), this.tint.mul(twinkle));
     air.colorNode = texture(spark).mul(varying(glint.mul(edge)));
     air.scaleNode = varying(drop.select(this.streak, vec2(this.size)).mul(seed.y.mul(1.1).add(.6)));
     air.rotationNode = varying(drop.select(this.lean, 0));
@@ -377,7 +380,8 @@ export class Atmosphere {
     const clouds = final ? 0 : smooth(progress,.46,.61) - smooth(progress,.76,.93);
     dawn.value=(1-night)*(1-clouds*.84);
     if(!this.blind) clear.value=1-clouds*.54;
-    this.blow("yard", smooth(clouds, .25, 1));
+    // A drizzle never quite stops over Station 07. A front brings the real rain.
+    this.blow("yard", Math.max(.22, smooth(clouds, .25, 1)));
     this.tint.value.setFromColor(ember).multiplyScalar(1 - this.weather);
     const blend = (out: THREE.Color, key: "haze" | "top" | "sun" | "sky") =>
       out.lerpColors(daylight[key], sunset[key], evening).lerp(moonlight[key], night);
