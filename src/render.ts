@@ -39,7 +39,7 @@ import { graphics } from "./graphics";
 import { checkpointPuddle } from "./puddle";
 import { steamPlume } from "./steam";
 import { Zones } from "./zones";
-import { arenaRadius, stations, reactorFootprint, blocks, blocksFor, trees, type Block } from "./sim/yard";
+import { arenaRadius, stations, reactorFootprint, blocks, blocksFor, trees, layoutYard, type Block } from "./sim/yard";
 import { Atmosphere, LOOKS } from "./atmosphere";
 import { ChaseCamera } from "./camera";
 import { floorRadius, floorState, groundMaterial, groundVariation, GroundMesh, Marks, marksSpan, trailMap } from "./ground";
@@ -621,6 +621,7 @@ export class View {
 
   buildMap(g: GameState): void {
     this.preparedMap = undefined;
+    if (g.map === "yard") layoutYard(g.seed);
     const height = (x: number, z: number) => g.inVault ? 0 : terrainY(g, x, z);
     const floorY = height(g.px, g.pz);
     const look = this.atmosphere.set(g.inVault ? "crypt" : g.map, height, !!(g.challenge && CHALLENGE_BY_ID[g.challenge]?.blind), g.inVault && g.map === "yard");
@@ -852,7 +853,7 @@ export class View {
         case "cactus": placeOne("dune_cactus", b.x, b.z, 2.3, i * 1.3); break;
         case "stone": placeOne("rubble", b.x, b.z, 0.95, i * 0.9); break;
         case "pine": placeOne("fog_deadpine", b.x, b.z, 4.6, i * 1.1); break;
-        case "arch": case "prop": break; // these stand under the landmarks below
+        case "arch": case "prop": case "barrier": break; // these stand under the landmarks below
         default: this.placePiece(g, b);
       }
     }
@@ -992,6 +993,18 @@ export class View {
     c.fillRect(48,-5.4,14,10.8);
     for (const block of blocks) {
       if (block.kind==="prop" && block.roof != null) continue;
+      if (block.kind==="barrier") {
+        // Precast sections end to end, each set a little off true, as a crane dropped them.
+        const alongX = block.width > block.depth, length = Math.max(block.width, block.depth), n = Math.round(length / 1.6);
+        for (let k = 0; k < n; k++) {
+          const t = ((k + .5) / n - .5) * length, wobble = Math.sin(block.x * 3.1 + block.z * 1.7 + k * 2.3);
+          const x = alongX ? block.x + t : block.x + wobble * .05, z = alongX ? block.z + wobble * .05 : block.z + t;
+          scan({ name: "barrier_concrete", x, z, yaw: (alongX ? 0 : Math.PI / 2) + wobble * .04 + (k % 2) * Math.PI });
+        }
+        c.fillStyle = "#03091691";
+        c.fillRect(block.x-block.width/2-.45,block.z-block.depth/2-.8,block.width+.6,block.depth+1);
+        continue;
+      }
       const {x,z,width,depth,kind} = block;
       if ((kind==="radar" && x===11 && z===124) || (kind==="radar" && z===88 && x===-99)) {
         for (const crossing of facility(block).slice(1)) this.world.add(crossing);

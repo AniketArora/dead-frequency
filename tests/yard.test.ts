@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arenaRadius, serviceRoad, stations, blockedShot, obstructed } from "../src/sim/yard.ts";
+import { arenaRadius, serviceRoad, stations, blockedShot, obstructed, blocks } from "../src/sim/yard.ts";
 import { startRun, step, tryUse, closeOverlay } from "../src/sim/game.ts";
 import { defaultSave, purchaseSlot, slotUpgrade } from "../src/save.ts";
 import { ITEMS, ITEM_BY_ID } from "../src/data/items.ts";
@@ -128,4 +128,33 @@ test("slot purchases respect milestones, funds, sequence and repeated taps", () 
     assert.equal(slotUpgrade(save,track).owned,4);
     assert.equal(slotUpgrade(save,track).canBuy,false);
   }
+});
+
+test("each run moves the Yard's loose cover but never walls off an objective", () => {
+  const radius = arenaRadius("yard"), width = 2*radius+1;
+  const layouts = new Set<string>();
+  for (const seed of [3, 17, 256, 9001, 123456, 777777]) {
+    const g = startRun({map:"yard",tier:1,charId:"scout",clock:1,save:defaultSave(),seed});
+    const loose = blocks.filter(b => b.kind === "barrier" || b.kind === "cargo" || b.kind === "freight");
+    assert.ok(loose.some(b => b.kind === "barrier"), `seed ${seed} has barrier runs`);
+    layouts.add(loose.map(b => `${b.x.toFixed(1)},${b.z.toFixed(1)}`).join(" "));
+    const seen = new Uint8Array(width*width), queue = [[0,0]];
+    while (queue.length) {
+      const [x,z] = queue.pop()!;
+      const index = (x+radius)*width+z+radius;
+      if (seen[index]) continue;
+      seen[index]=1;
+      if (Math.hypot(Math.abs(x)+.5,Math.abs(z)+.5)>radius || obstructed(x,z,.6)) { seen[index]=2; continue; }
+      queue.push([x-1,z],[x+1,z],[x,z-1],[x,z+1]);
+    }
+    const reached = (px: number, pz: number) => {
+      for (let dx=-2;dx<=2;dx++) for (let dz=-2;dz<=2;dz++) {
+        const x=Math.round(px)+dx, z=Math.round(pz)+dz;
+        if (Math.abs(x)<=radius && Math.abs(z)<=radius && seen[(x+radius)*width+z+radius]===1) return true;
+      }
+      return false;
+    };
+    for (const it of g.interact) assert.ok(reached(it.x,it.z), `seed ${seed}: ${JSON.stringify(it)}`);
+  }
+  assert.equal(layouts.size, 6);
 });

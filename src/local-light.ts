@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { cameraPosition, cubeTexture, float, normalize, positionWorld, reflect, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
-import { blocksFor } from "./sim/yard";
+import { blocksFor, obstructed } from "./sim/yard";
 import type { Node } from "three/webgpu";
 
 const amber = [.48, .17, .044] as const;
@@ -132,6 +132,9 @@ export function stationLamps(): SiteLamp[] {
     const wall = walls.splice(Math.floor(roll(901 + i) * walls.length), 1)[0];
     // Set to one side of the fixture, so its own light shaft doesn't swallow the fire.
     const along = (roll(950 + i) < .5 ? -1 : 1) * (2.6 + roll(970 + i) * 1.8);
+    const x = wall.x + wall.nx * 1.3 + wall.nz * along, z = wall.z + wall.nz * 1.3 + wall.nx * along;
+    // This run's containers or barriers may stand there.
+    if (obstructed(x, z, .9)) { i--; continue; }
     siteLamps.push({ x: wall.x + wall.nx * 1.3 + wall.nz * along, z: wall.z + wall.nz * 1.3 + wall.nx * along, y: 1.1, nx: 0, nz: 0, reach: 5.2, color: [.78, .32, .07], fire: true });
   }
   return siteLamps;

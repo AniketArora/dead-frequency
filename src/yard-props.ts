@@ -3,7 +3,7 @@ import { diffuseColor, normalWorld, vec3 } from "three/tsl";
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import { mulberry32 } from "./math";
 import { actorPools, outdoorProbe } from "./local-light";
-import { blocksFor } from "./sim/yard";
+import { blocksFor, obstructed } from "./sim/yard";
 
 export type Piece = { name: string; x: number; z: number; yaw: number; y?: number; roll?: number };
 type Cluster = (at: (along: number, out: number) => [number, number], yaw: number, random: () => number) => Piece[];
@@ -62,6 +62,9 @@ export function yardClutter(avoid: { x: number; z: number }[], seed: number): Pi
           : [b.x + face * (thick + out), b.z + t + along];
         const [cx, cz] = at(0, 0);
         if (avoid.some(p => (p.x - cx) ** 2 + (p.z - cz) ** 2 < 16)) continue;
+        // Nor against this run's containers and barriers, where it would fill the last gap.
+        const [ox, oz] = at(0, 1.1);
+        if (obstructed(ox, oz, .8)) continue;
         const yaw = alongX ? (face > 0 ? 0 : Math.PI) : (face > 0 ? Math.PI / 2 : -Math.PI / 2);
         pieces.push(...CLUSTERS[Math.floor(random() * CLUSTERS.length)](at, yaw, random));
       }

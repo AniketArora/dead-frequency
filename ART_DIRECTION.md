@@ -66,6 +66,6 @@ Software rasterisation runs at about 1.4 FPS, so frame-rate figures from this ma
 
 - **Characters.** The operator and the infected share stylized CC0 low-poly bodies. To reach realistic anatomy and tactical clothing, a new rigged character source is needed: a licensed pack, a Mixamo account, or Blender sculpts made for this project. That decision belongs to the project owner.
 - **Exterior detail.** Distant facility blocks are still simple kit geometry. Doors, roofs and signage need modelling to the same standard as the gate.
-- **Layout variety.** Walls, containers and lanes are still the same every run. Seeding them would change pathing and the simulation, which is a design decision.
+- **Layout variety (done, 2027-01-01).** The run seed now lays out the Yard's loose cover: containers shift along their rows, turn, pair up or are missing, and 9–14 precast barrier runs (some L-shaped) close and open lanes. Walls, plants, gates and landmarks stay authored, so the compound still reads the same. Layouts keep 2.4–2.8 m lanes, stay off the crossroads, ring road, pads, secrets, cables and Dead Air machines, and a test flood-fills six seeds to prove every objective is still reachable. Seed 0 is the authored layout.
 - **Ground cost on phones.** The scan surface takes about 11 texture reads before the optional relief and reflections. It needs a GPU timing on a real phone.
 - **Effects and HUD.** Muzzle and hit effects and the HUD are unchanged in this pass.
