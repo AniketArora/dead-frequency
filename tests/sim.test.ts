@@ -1557,14 +1557,37 @@ test("a hit blocks the next hit for 0.15 seconds", () => {
   assert.ok(lost < 30);
 });
 
-test("a Magnet powerup pulls every XP shard at once", () => {
+test("a Magnet powerup sends every XP shard and coin flying in", () => {
   const save = defaultSave();
   const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
   muteSpawn(g);
   g.pickups.push({ x: g.px + 40, z: g.pz, kind: "xp", value: 1 });
+  g.pickups.push({ x: g.px - 60, z: g.pz, kind: "gold", value: 5 });
   g.pickups.push({ x: g.px, z: g.pz, kind: "power", value: 1, power: "magnet" });
+  const gold = g.gold;
   step(g, idle, 1 / 30, save);
-  assert.ok(g.xp > 0 || g.pickups.some((p) => p.kind === "xp" && Math.hypot(p.x - g.px, p.z - g.pz) < 2));
+  // Caught, not teleported.
+  assert.ok(g.pickups.every((p) => p.drawn !== undefined));
+  assert.ok(g.pickups.every((p) => Math.hypot(p.x - g.px, p.z - g.pz) > 30));
+  for (let i = 0; i < 45 && g.pickups.length; i++) step(g, idle, 1 / 30, save);
+  assert.equal(g.pickups.length, 0);
+  assert.ok(g.xp > 0);
+  assert.equal(g.gold, gold + 5);
+});
+
+test("the magnet shrine reels in loot from across the map within about a second and a half", () => {
+  const save = defaultSave();
+  const g = startRun({ map: "yard", tier: 1, charId: "scout", save, clock: 1, seed: 3 });
+  muteSpawn(g);
+  g.pickups = [
+    { x: g.px + 180, z: g.pz, kind: "xp", value: 1 },
+    { x: g.px, z: g.pz - 120, kind: "gold", value: 3 },
+    { x: g.px + 50, z: g.pz + 50, kind: "borgar", value: 1 },
+  ];
+  g.interact = [{ kind: "magnet", x: g.px, z: g.pz, used: false }];
+  tryUse(g, save);
+  for (let i = 0; i < 45; i++) step(g, idle, 1 / 30, save);
+  assert.deepEqual(g.pickups.map((p) => p.kind), ["borgar"]);
 });
 
 test("Root Warden phase 3 deals less than phase 1", () => {

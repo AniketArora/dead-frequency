@@ -1411,7 +1411,7 @@ function mergeLoot(g: GameState): void {
     if (g.pickups.length <= LOOT_LIMIT) return;
     const heaps = new Map<string, Pickup>();
     g.pickups = g.pickups.filter((p) => {
-      if ((p.kind !== "xp" && p.kind !== "gold") || dist2(p.x, p.z, g.px, g.pz) < near * near) return true;
+      if ((p.kind !== "xp" && p.kind !== "gold") || p.drawn !== undefined || dist2(p.x, p.z, g.px, g.pz) < near * near) return true;
       const key = `${p.kind}${Math.floor(p.x / cell)},${Math.floor(p.z / cell)}`;
       const heap = heaps.get(key);
       if (heap) heap.value += p.value;
@@ -1419,6 +1419,29 @@ function mergeLoot(g: GameState): void {
       return !heap;
     });
   }
+}
+
+/** What the magnet shrine and the magnet power-up pull in. */
+const MAGNET_LOOT: readonly Pickup["kind"][] = ["xp", "gold"];
+/** How long caught loot hops away before it rushes in. */
+export const DRAW_HOP = 0.16;
+
+/** Catches loot for the magnet. It lifts off in a short ripple rather than all in one frame. */
+function drawLoot(g: GameState, kinds: readonly Pickup["kind"][]): void {
+  for (const p of g.pickups) {
+    if (p.drawn === undefined && kinds.includes(p.kind)) p.drawn = -Math.random() * 0.14;
+  }
+}
+
+/**
+ * Metres per second for loot a magnet caught `t` seconds ago, `d` metres out.
+ * A brief recoil, then a rush that builds with time and distance, so the far edge of the map arrives within about a second.
+ */
+function drawSpeed(g: GameState, t: number, d: number): number {
+  if (t <= 0) return 0;
+  if (t < DRAW_HOP) return -4 * (1 - t / DRAW_HOP);
+  const s = t - DRAW_HOP;
+  return Math.max(Math.hypot(g.vx, g.vz) + 12, 10 + 70 * s + 160 * s * s + 2.5 * d * s);
 }
 
 function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void {
@@ -1548,10 +1571,7 @@ function killEnemy(g: GameState, e: Enemy, save: SaveData, weapon: string): void
   if (!g.air && (e.boss || e.miniboss) && g.phase !== "bossmap") {
     g.interact.push({ kind: "chest", x: e.x, z: e.z, free: true });
     if (e.kind === "stageboss") {
-      for (const p of g.pickups) if (p.kind === "xp") {
-        p.x = g.px;
-        p.z = g.pz;
-      }
+      drawLoot(g, ["xp"]);
     }
   }
   if (!g.killWeapons.includes(weapon)) g.killWeapons.push(weapon);
@@ -2995,10 +3015,7 @@ function applyInteract(g: GameState, it: Interact, save: SaveData): boolean {
   }
   if (it.kind === "magnet" && !it.used) {
     it.used = true;
-    for (const p of g.pickups) if (p.kind === "xp") {
-      p.x = g.px;
-      p.z = g.pz;
-    }
+    drawLoot(g, MAGNET_LOOT);
     g.usedShrine = true;
     save.counters.magnet = (save.counters.magnet ?? 0) + 1;
     if ((save.counters.magnet ?? 0) >= 8) completeQuest(save, "q-attr");
@@ -4490,16 +4507,22 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
   for (const p of g.pickups) {
     const d = Math.hypot(p.x - g.px, p.z - g.pz);
     const reach = g.items.magnet && p.kind === "xp" ? 100 : pickupR;
-    if (p.kind !== "power" && d < reach) {
+    if (p.drawn !== undefined) {
+      p.drawn += dt;
+      const inv = d || 1;
+      const stepLen = Math.min(d, drawSpeed(g, p.drawn, d) * dt);
+      p.x += ((g.px - p.x) / inv) * stepLen;
+      p.z += ((g.pz - p.z) / inv) * stepLen;
+    } else if (p.kind !== "power" && d < reach) {
       const pull = Math.max(16, Math.hypot(g.vx, g.vz) + 12);
       const stepLen = Math.min(d, pull * dt);
       const inv = d || 1;
       p.x += ((g.px - p.x) / inv) * stepLen;
       p.z += ((g.pz - p.z) / inv) * stepLen;
-      if (g.items.shard && p.kind === "xp") {
-        for (const e of foesWithin(p.x, p.z, Math.sqrt(1.4))) {
-          if (e.hp > 0) deal(g, e, (4 + g.items.shard) * S(g, "damage"), save, "shard", 0, false);
-        }
+    }
+    if (g.items.shard && p.kind === "xp" && (p.drawn !== undefined || d < reach)) {
+      for (const e of foesWithin(p.x, p.z, Math.sqrt(1.4))) {
+        if (e.hp > 0) deal(g, e, (4 + g.items.shard) * S(g, "damage"), save, "shard", 0, false);
       }
     }
     if (Math.hypot(p.x - g.px, p.z - g.pz) < 1.1) {
@@ -4526,10 +4549,7 @@ export function step(g: GameState, input: Input, dtRaw: number, save: SaveData):
         }
         if (p.power === "stonks") g.powerT.stonks = 15 * boost;
         if (p.power === "magnet") {
-          for (const xp of g.pickups) if (xp.kind === "xp") {
-            xp.x = g.px;
-            xp.z = g.pz;
-          }
+          drawLoot(g, MAGNET_LOOT);
         }
       }
       p.value = -1;

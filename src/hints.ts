@@ -61,7 +61,7 @@ export function describeUse(g: GameState, it: Interact): string {
     case "vendor": return "Black market · One sale only";
     case "moai": return it.mode === 3 ? "Gold Moai · Pick a Legendary item" : "Moai · Pick an item";
     case "greed": return `Greed shrine · +${Math.round(nextChestPrice(g) * 0.1)} gold, +5% difficulty`;
-    case "magnet": return "Magnet shrine · Pulls in all XP";
+    case "magnet": return "Magnet shrine · Pulls in all XP and gold";
     case "curse": return "Boss curse · One more boss, more HP";
     case "challenge": return "Challenge shrine · Beat the pack for a free chest";
     case "balance": return "Balance shrine · Double one stat, halve another";

@@ -57,8 +57,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CHALLENGE_BY_ID } from "./data/challenges";
 import type { MapId } from "./data/maps";
 import { finalStat } from "./math";
-import type { GameState, Interact } from "./sim/types";
-import { FINAL_RING, GIRTH, SPIT_WINDUP, STRIKE_WINDUP, lavaHot, terrainY, floorY } from "./sim/game";
+import type { GameState, Interact, Pickup } from "./sim/types";
+import { DRAW_HOP, FINAL_RING, GIRTH, SPIT_WINDUP, STRIKE_WINDUP, lavaHot, terrainY, floorY } from "./sim/game";
 import { chart } from "./sim/navigation";
 import { rehearsal } from "./rehearsal";
 import { propSurface, yardClutter, type Piece } from "./yard-props";
@@ -142,6 +142,19 @@ const BARRIER_HEIGHT = 1.05;
 /** An emptied fuel drum, one per drum surface, so each run's drums share it. */
 const DRAINED = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
 const barrierStand = new THREE.MeshLambertMaterial({ color: 0x55524b });
+
+/**
+ * How loot the magnet caught rides through the air: it pops up off the floor, sails in at chest height
+ * and dips into the operator over the last few metres.
+ */
+function magnetFlight(p: Pickup, g: GameState): { lift: number; up: number; spin: number } {
+  const t = p.drawn;
+  if (t === undefined || t <= 0) return { lift: 0, up: 0, spin: 0 };
+  const rise = Math.min(1, t / DRAW_HOP);
+  const up = rise * (2 - rise);
+  const near = Math.min(1, Math.hypot(p.x - g.px, p.z - g.pz) / 3.5);
+  return { lift: up * (.25 + .95 * near), up, spin: t * t * 40 };
+}
 
 export class View {
   renderer: WebGPURenderer;
@@ -1600,15 +1613,16 @@ export class View {
     for (const p of g.pickups) {
       const drops = this.pickups[p.kind];
       if (drops.count >= drops.instanceMatrix.count || (p.x-g.px) ** 2 + (p.z-g.pz) ** 2 > 32 ** 2) continue;
-      this.enemyBounds.center.set(p.x,terrainY(g,p.x,p.z)+.55,p.z);
+      const flight = magnetFlight(p, g);
+      this.enemyBounds.center.set(p.x,terrainY(g,p.x,p.z)+.55+flight.lift,p.z);
       this.enemyBounds.radius = .55;
       if (!this.frustum.intersectsSphere(this.enemyBounds)) continue;
       const phase = now / 400 + p.x + p.z;
       transform.position.copy(this.enemyBounds.center);
-      transform.position.y += Math.sin(phase * 2) * 0.08;
-      transform.scale.setScalar(p.kind === "xp" || p.kind === "gold" ? .83 : 1);
+      transform.position.y += Math.sin(phase * 2) * 0.08 * (1 - flight.up);
+      transform.scale.setScalar((p.kind === "xp" || p.kind === "gold" ? .83 : 1) * (1 + .18 * flight.up));
       transform.rotation.x = p.kind === "gold" ? .5 : 0;
-      transform.rotation.y = p.kind === "gold" || p.kind === "borgar" ? Math.sin(phase) * .68 : phase;
+      transform.rotation.y = (p.kind === "gold" || p.kind === "borgar" ? Math.sin(phase) * .68 : phase) + flight.spin;
       transform.updateMatrix();
       drops.setMatrixAt(drops.count++, transform.matrix);
       if (p.kind === "xp" && effects) {

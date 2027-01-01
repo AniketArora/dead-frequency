@@ -129,6 +129,8 @@ export type Pickup = {
   kind: "xp" | "gold" | "power" | "borgar";
   value: number;
   power?: string;
+  /** Seconds since a magnet caught it. Below zero it is still waiting its turn to lift off. */
+  drawn?: number;
 };
 
 export type Bolt = {
