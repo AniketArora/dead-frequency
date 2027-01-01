@@ -1108,15 +1108,15 @@
     "file": "models/runtime/zombie-lod.bin",
     "shipped": true,
     "source": "project: scripts/walker-lod.mjs, a shorter triangle list for zombie.glb",
-    "sha256": "bac63e5452fa00a50e66da0261c318797dd610acc00f55f0777ba2ef0f05100b",
+    "sha256": "9643a696e3b03da060d4bfdcf86addb9402fff1b2a55a36017912dae02ea556c",
     "bytes": 3600
   },
   {
     "file": "models/runtime/zombie.glb",
     "shipped": true,
     "source": "project: body modelled by scripts/build-walker.sh on the CC0 Mint rig and clips (assets/rigs/walker-rig.glb)",
-    "sha256": "314adf07ea45f14cfec40265c9864384a5d73dcc8864ea33c5b5a23b090348e8",
-    "bytes": 302072,
+    "sha256": "edfde98e1cffddcbbae038f627220cf1dd382c718a492f7df064d9340eda1e0d",
+    "bytes": 292196,
     "meshes": 1,
     "animations": [
       "jog",

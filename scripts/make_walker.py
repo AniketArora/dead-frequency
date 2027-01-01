@@ -12,6 +12,8 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 rig_file, out_dir = argv[0], argv[1]
 TRIANGLES = int(argv[2]) if len(argv) > 2 else 4200
 TEXTURE = 1024
+# Shading only: the game dresses the walker in a shader (src/outfits.ts). Pass --colour for a painted body.
+SHADE = "--colour" not in argv
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=rig_file)
@@ -96,14 +98,14 @@ skull.scale = (.082, .1, .1)
 bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=1, location=(0, .0, 1.725))
 cranium = bpy.context.object
 cranium.scale = (.078, .085, .085)
-bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, radius=1, location=(0, -.09, 1.588))
+bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, radius=1, location=(0, -.088, 1.575))
 chin = bpy.context.object
 chin.scale = (.03, .028, .026)
 ears = []
 for s in (1, -1):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1, location=(s * .082, -.02, 1.685))
     ear = bpy.context.object; ear.scale = (.012, .022, .03); ears.append(ear)
-bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=1, location=(0, -.06, 1.622))
+bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=1, location=(0, -.06, 1.606))
 jaw = bpy.context.object
 jaw.scale = (.064, .06, .052)
 jaw.rotation_euler = (math.radians(-18), 0, 0)
@@ -145,13 +147,13 @@ for vert in bm.verts:
     push = 0.0
     if z > 1.55:
         front = smooth(-.03, -.11, y)
-        push -= .016 * bell((ax - .036) / .022, (z - 1.705) / .018) * front        # eye sockets
-        push += .007 * bell((ax - .038) / .04, (z - 1.728) / .012) * front         # brow ridge
-        push -= .011 * bell((ax - .058) / .02, (z - 1.655) / .025) * front         # hollow cheeks
-        push += .006 * bell(x / .012, (z - 1.675) / .02) * front                   # nose bridge, the tip rotted away
-        push -= .018 * bell(x / .028, (z - 1.618) / .012) * smooth(-.07, -.13, y)   # a slack, open mouth
-        push += .004 * bell((ax - .068) / .012, (z - 1.6) / .03) * front           # cheekbones under the skin
-        push -= .004 * bell((ax - .084) / .01, (z - 1.69) / .02)                   # sunken temples
+        push -= .016 * bell((ax - .045) / .022, (z - 1.688) / .018) * front        # eye sockets
+        push += .007 * bell((ax - .046) / .04, (z - 1.712) / .012) * front         # brow ridge
+        push -= .011 * bell((ax - .064) / .02, (z - 1.64) / .025) * front         # hollow cheeks
+        push += .006 * bell(x / .012, (z - 1.656) / .02) * front                   # nose bridge, the tip rotted away
+        push -= .018 * bell(x / .028, (z - 1.595) / .012) * smooth(-.07, -.13, y)   # a slack, open mouth
+        push += .004 * bell((ax - .07) / .012, (z - 1.6) / .03) * front           # cheekbones under the skin
+        push -= .004 * bell((ax - .09) / .01, (z - 1.636) / .02)                   # sunken temples
     elif z > 1.48:
         push -= .006 * bell((ax - .022) / .01, (z - 1.53) / .04) * smooth(0, -.05, y)  # neck cords
     if b and .98 < z < 1.42 and ax < .2:
@@ -188,8 +190,8 @@ for vert in body.data.vertices:
         hair = smooth(1.72, 1.77, z + .5 * max(0.0, y + .02)) * smooth(.25, .45, noise.noise(Vector((x * 11, y * 11, z * 11))) * .5 + .5)
         c = mix(c, [.03, .028, .025], hair * .9)
         if z > 1.55 and y < -.05:
-            c = mix(c, [.05, .04, .04], bell((ax - .036) / .016, (z - 1.705) / .013))  # sockets dark
-            c = mix(c, [.03, .012, .012], bell(x / .026, (z - 1.618) / .011))           # mouth
+            c = mix(c, [.05, .04, .04], bell((ax - .045) / .016, (z - 1.688) / .013))  # sockets dark
+            c = mix(c, [.03, .012, .012], bell(x / .026, (z - 1.595) / .011))           # mouth
     else:
         c = mix([.04, .045, .03], [.075, .078, .05], n1)
         band = (ax > .25 and abs(z - 1.08) < .018) or (ax < .22 and abs(z - .3) < .02)
@@ -198,6 +200,11 @@ for vert in body.data.vertices:
         c = mix(c, [.11, .09, .06], smooth(.55, .9, n2) * .55)             # mud
         c = mix(c, [.16, .03, .025], smooth(.7, .95, noise.noise(Vector((x * 9 + 5, y * 9, z * 9))) * .5 + .5) * .7)  # old blood
         if z < .09: c = [.05, .045, .04]                                   # boots
+    if SHADE:
+        # The game paints the clothes and the face itself, and reads this map only for its shading.
+        # Keep the hue out and the brightness where the shader expects cloth to sit.
+        lum = .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+        c = [.17 * (.82 + .36 * n2) * min(1.3, .45 + lum * (3 if b else 9))] * 3
     colors.data[vert.index].color = (*c, 1)
 
 # ---------------------------------------------------------------- the game mesh
