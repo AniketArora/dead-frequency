@@ -41,7 +41,6 @@ export function revealChest(root: Element, rarity: ItemRarity, winner: string, p
   panel.prepend(stage);
   const prize = stage.querySelector<HTMLElement>(".prize")!;
   const skip = document.createElement("button");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let timer = 0;
   let done = false;
   function reveal(animate = false) {
@@ -55,8 +54,9 @@ export function revealChest(root: Element, rarity: ItemRarity, winner: string, p
     panel.querySelector<HTMLElement>("#ok")?.focus({ preventScroll: true });
     cue("item");
   }
-  if (reduced) return reveal();
 
+  // The reveal plays everywhere. Desktops often report reduced motion from an OS performance
+  // setting, so skipping it there left PC players with a static case. The stylesheet calms it instead.
   panel.classList.add("spinning");
   skip.type = "button";
   skip.id = "skip-spin";

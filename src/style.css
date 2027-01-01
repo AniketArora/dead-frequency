@@ -534,6 +534,16 @@ details[open] summary { margin-bottom: 8px; }
 .burst i { opacity:1; }
 .burst i::before { content:""; position:absolute; width:100%; aspect-ratio:1/2; background:white; box-shadow:0 0 6px 2px currentColor; animation:loot-spark .62s var(--delay) ease-out both; }
 @keyframes loot-spark { from { top:100%; transform:scale(.3,2); } 55% { opacity:1; } to { top:0; opacity:0; transform:rotate(120deg) scale(.5); } }
+/* Reduced motion keeps the whole reveal but drops the wobble, the spin and the sparks. */
+@media (prefers-reduced-motion: reduce) {
+  .spinning .decoder:not(.rolling) .case-shell { animation-name:case-arrive-calm; }
+  .burst .prize { animation-name:loot-launch-calm; }
+  .burst .rays { animation-name:case-rays-calm; }
+  .burst i { display:none; }
+}
+@keyframes case-arrive-calm { from { transform:translateY(-6%) scale(1.13,.91); opacity:0; } to { transform:scale(1.13,.91); } }
+@keyframes loot-launch-calm { from { transform:translateY(20%) scale(.7); opacity:0; } }
+@keyframes case-rays-calm { from { opacity:.6; } }
 .drop h2 { font-size:clamp(28px,5vh,58px); }
 .drop .itemstats { max-width:32ch; }
 #skip-spin { position:absolute; inset:0; width:100%; height:100%; background:transparent; color:var(--ink); border:0; cursor:pointer; }
