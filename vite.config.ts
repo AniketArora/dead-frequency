@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { defineConfig, type Plugin } from "vite";
 import { shipped } from "./src/assets.ts";
+import { pwa } from "./scripts/vite-pwa.ts";
 
 /**
  * Copies only the files the game asks for. `public` also holds source models, full-size textures and test pages,
@@ -34,5 +35,5 @@ export default defineConfig({
       },
     },
   },
-  plugins: [publicFiles()],
+  plugins: [publicFiles(), pwa()],
 });
